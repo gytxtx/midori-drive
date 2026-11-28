@@ -1,0 +1,200 @@
+import { Alert, Button, Snackbar } from '@mui/material';
+import { Link } from 'react-router-dom';
+import { entryKey } from '../../browse-directory';
+import type { Entry, FileEntry, Space } from '../../types';
+import MoveDialog from '../MoveDialog';
+import PreviewDialog from '../PreviewDialog';
+import PublishDialog from '../PublishDialog';
+import ShareDialog from '../ShareDialog';
+import { DeleteConfirmDialog, MkdirDialog } from './BrowseDialogs';
+import EntryContextMenu, { type ContextMenuState } from './EntryContextMenu';
+
+interface BrowseOverlaysProps {
+  space: Space;
+  path: string;
+  privateSpace: boolean;
+  canManage: boolean;
+  canShare: boolean;
+  canPublish: boolean;
+  contextMenu: ContextMenuState | null;
+  selected: Set<string>;
+  contextMenuCanDelete: boolean;
+  contextMenuCanShare: boolean;
+  contextMenuCanPublish: boolean;
+  contextMenuCanMove: boolean;
+  preview: FileEntry | null;
+  adjacentPreview: { previous?: () => void; next?: () => void } | undefined;
+  shareTarget: { file: FileEntry; path: string } | null;
+  publishTarget: { file: FileEntry; path: string } | null;
+  moveFiles: FileEntry[] | null;
+  pendingDelete: Entry[] | null;
+  deleting: boolean;
+  mkdirOpen: boolean;
+  folderNameInput: string;
+  creating: boolean;
+  snack: { message: string; severity: 'success' | 'error'; queued?: boolean } | null;
+  onCloseContextMenu: () => void;
+  onOpen: (entry: Entry) => void;
+  onDownload: (entry: Entry) => void;
+  onCopyLink: (entry: Entry) => void;
+  onShare: (file: FileEntry) => void;
+  onPublish: (file: FileEntry) => void;
+  onMove: (files: FileEntry[]) => void;
+  onToggleSelect: (entry: Entry) => void;
+  onInfo: (entry: Entry) => void;
+  onDelete: (entry: Entry) => void;
+  onClosePreview: () => void;
+  onCloseShare: () => void;
+  onClosePublish: () => void;
+  onCloseMove: () => void;
+  onMoved: () => void;
+  onPublishQueued: () => void;
+  onCloseMkdir: () => void;
+  onFolderNameChange: (value: string) => void;
+  onCreateFolder: () => void;
+  onCloseDelete: () => void;
+  onConfirmDelete: () => void;
+  onCloseSnack: () => void;
+}
+
+/** All portal overlays for the browse page: context menu, preview, share/publish/move, mkdir, delete, snackbar. */
+export default function BrowseOverlays({
+  space,
+  path,
+  privateSpace,
+  canManage,
+  canShare,
+  canPublish,
+  contextMenu,
+  selected,
+  contextMenuCanDelete,
+  contextMenuCanShare,
+  contextMenuCanPublish,
+  contextMenuCanMove,
+  preview,
+  adjacentPreview,
+  shareTarget,
+  publishTarget,
+  moveFiles,
+  pendingDelete,
+  deleting,
+  mkdirOpen,
+  folderNameInput,
+  creating,
+  snack,
+  onCloseContextMenu,
+  onOpen,
+  onDownload,
+  onCopyLink,
+  onShare,
+  onPublish,
+  onMove,
+  onToggleSelect,
+  onInfo,
+  onDelete,
+  onClosePreview,
+  onCloseShare,
+  onClosePublish,
+  onCloseMove,
+  onMoved,
+  onPublishQueued,
+  onCloseMkdir,
+  onFolderNameChange,
+  onCreateFolder,
+  onCloseDelete,
+  onConfirmDelete,
+  onCloseSnack,
+}: BrowseOverlaysProps) {
+  return (
+    <>
+      <EntryContextMenu
+        state={contextMenu}
+        space={space}
+        canDelete={contextMenuCanDelete}
+        canShare={contextMenuCanShare}
+        canPublish={contextMenuCanPublish}
+        canMove={contextMenuCanMove}
+        selected={Boolean(contextMenu && selected.has(entryKey(contextMenu.entry)))}
+        onClose={onCloseContextMenu}
+        onOpen={onOpen}
+        onDownload={onDownload}
+        onCopyLink={onCopyLink}
+        onShare={onShare}
+        onPublish={onPublish}
+        onMove={(entry) => onMove([entry])}
+        onToggleSelect={onToggleSelect}
+        onInfo={onInfo}
+        onDelete={onDelete}
+      />
+
+      <PreviewDialog
+        file={preview}
+        path={path}
+        space={space}
+        navigation={adjacentPreview}
+        onClose={onClosePreview}
+        actions={
+          preview && (canShare || canPublish) ? (
+            <>
+              {canShare && (
+                <Button size="small" variant="outlined" onClick={() => onShare(preview)}>
+                  分享
+                </Button>
+              )}
+              {canPublish && (
+                <Button size="small" variant="outlined" onClick={() => onPublish(preview)}>
+                  发布
+                </Button>
+              )}
+            </>
+          ) : null
+        }
+      />
+
+      {canShare && shareTarget && <ShareDialog {...shareTarget} onClose={onCloseShare} />}
+
+      {privateSpace && canManage && moveFiles && <MoveDialog path={path} files={moveFiles} onClose={onCloseMove} onMoved={onMoved} />}
+
+      {canPublish && publishTarget && <PublishDialog {...publishTarget} onClose={onClosePublish} onQueued={onPublishQueued} />}
+
+      <MkdirDialog
+        open={canManage && mkdirOpen}
+        value={folderNameInput}
+        creating={creating}
+        onChange={onFolderNameChange}
+        onClose={onCloseMkdir}
+        onCreate={onCreateFolder}
+      />
+
+      <DeleteConfirmDialog
+        entries={canManage ? pendingDelete : null}
+        deleting={deleting}
+        onClose={onCloseDelete}
+        onConfirm={onConfirmDelete}
+      />
+
+      <Snackbar
+        open={Boolean(snack)}
+        autoHideDuration={4000}
+        onClose={onCloseSnack}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        sx={{ bottom: { xs: 'calc(78px + env(safe-area-inset-bottom))', md: 24 } }}
+      >
+        <Alert
+          severity={snack?.severity ?? 'info'}
+          onClose={onCloseSnack}
+          variant="filled"
+          action={
+            snack?.queued ? (
+              <Button component={Link} to="/publish" size="small" color="inherit">
+                查看任务
+              </Button>
+            ) : undefined
+          }
+        >
+          {snack?.message}
+        </Alert>
+      </Snackbar>
+    </>
+  );
+}
