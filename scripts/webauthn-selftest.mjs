@@ -1,7 +1,9 @@
 // Offline self-test for the WebAuthn server logic.
 // Bundles worker/webauthn.ts with esbuild, then runs registration + assertion
 // against a synthetic P-256 authenticator and an in-memory KV mock.
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createPrivateKey, sign } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 
 mkdirSync(new URL('../.tmp/', import.meta.url), { recursive: true });
@@ -117,6 +119,7 @@ function makeRequest(cookie) {
 
 const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
 const jwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+const signingKey = createPrivateKey({ key: await crypto.subtle.exportKey('jwk', keyPair.privateKey), format: 'jwk' });
 const rpIdHash = await sha256(encoder.encode(RP_ID));
 
 const credentialId = crypto.getRandomValues(new Uint8Array(16));
@@ -163,17 +166,15 @@ async function register() {
   return credential;
 }
 
-async function authenticate(signCount, tamper = false) {
+async function authenticate(signCount, changeSignature) {
   const challenge = b64u(crypto.getRandomValues(new Uint8Array(32)));
   const clientData = { type: 'webauthn.get', challenge, origin: ORIGIN, crossOrigin: false };
   const clientDataJSON = encoder.encode(JSON.stringify(clientData));
   const authData = concat(rpIdHash, Uint8Array.of(0x01), u32(signCount));
   const signed = concat(authData, await sha256(clientDataJSON));
-  let signature = new Uint8Array(
-    await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keyPair.privateKey, signed),
-  );
-  if (tamper) signature = signature.slice();
-  if (tamper) signature[10] ^= 0xff;
+  // WebAuthn authenticators return ES256 signatures in ASN.1 DER format.
+  const signature = sign('sha256', signed, { key: signingKey, dsaEncoding: 'der' });
+  changeSignature?.(signature);
 
   return verifyAuthentication(makeRequest(await challengeCookie('auth', challenge)), env, {
     id: b64u(credentialId),
@@ -190,23 +191,19 @@ const credential = await register();
 console.log('registration ok:', credential.label, 'alg', credential.alg);
 
 const assertion = await authenticate(1);
-console.log('assertion ok:', assertion.id === credential.id);
+assert.equal(assertion.id, credential.id);
+console.log('DER assertion accepted');
 
-let tamperRejected = false;
-try {
-  await authenticate(2, true);
-} catch (error) {
-  tamperRejected = /BAD_SIGNATURE/.test(String(error));
-}
-console.log('tampered signature rejected:', tamperRejected);
+await assert.rejects(authenticate(2, (signature) => {
+  signature[signature.length - 1] ^= 0xff;
+}), { code: 'BAD_SIGNATURE' });
+console.log('tampered signature rejected');
 
-let staleRejected = false;
-await authenticate(2); // advances the stored counter to 2
-try {
-  await authenticate(2); // replay of the same counter must fail
-} catch (error) {
-  staleRejected = /STALE_COUNTER/.test(String(error));
-}
-console.log('stale counter rejected:', staleRejected);
+await assert.rejects(authenticate(2, (signature) => {
+  signature[1] -= 1;
+}), { code: 'BAD_SIGNATURE' });
+console.log('malformed DER rejected');
 
-if (!tamperRejected || !staleRejected) process.exit(1);
+await authenticate(2);
+await assert.rejects(authenticate(2), { code: 'STALE_COUNTER' });
+console.log('stale counter rejected');

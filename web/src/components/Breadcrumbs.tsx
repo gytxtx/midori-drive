@@ -1,58 +1,87 @@
-import { Breadcrumbs as MuiBreadcrumbs, Link, Typography } from '@mui/material';
+import { Box, Link } from '@mui/material';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import HomeRoundedIcon from '@mui/icons-material/HomeRounded';
 import { Link as RouterLink } from 'react-router-dom';
 import { browseUrl } from '../util';
+import type { Space } from '../types';
 
-export default function Breadcrumbs({ path }: { path: string }) {
+const crumbSx = {
+  display: 'block',
+  minWidth: 0,
+  maxWidth: { xs: 180, sm: 260, md: 320 },
+  px: 1.5,
+  py: 0.75,
+  borderRadius: 999,
+  color: 'var(--md-sys-color-on-surface-variant)',
+  fontSize: { xs: '1rem', md: '1.125rem' },
+  lineHeight: 1.4,
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  textDecoration: 'none',
+  transition: 'background-color 160ms ease',
+  '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
+} as const;
+
+export default function Breadcrumbs({ path, space }: { path: string; space: Space }) {
+  const label = space === 'private' ? '私有区' : '公开区';
   const parts = path ? path.split('/').filter(Boolean) : [];
 
   return (
-    <MuiBreadcrumbs
-      maxItems={4}
-      itemsAfterCollapse={2}
-      itemsBeforeCollapse={1}
-      separator={<ChevronRightRoundedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />}
-      sx={{ '& .MuiBreadcrumbs-ol': { flexWrap: 'nowrap' }, '& .MuiBreadcrumbs-li': { minWidth: 0 } }}
+    <Box
+      component="nav"
+      aria-label="目录路径"
+      className="md-hscroll"
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.25,
+        overflowX: 'auto',
+        minHeight: 40,
+        mx: -1.5,
+        px: 1.5,
+      }}
     >
-      <Link
-        component={RouterLink}
-        to="/"
-        underline="hover"
-        sx={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 0.5,
-          color: parts.length === 0 ? 'text.primary' : 'text.secondary',
-          fontWeight: parts.length === 0 ? 600 : 400,
-        }}
-      >
-        <HomeRoundedIcon sx={{ fontSize: 17 }} />
-        全部文件
-      </Link>
+      {parts.length === 0 ? (
+        <Box component="span" aria-current="page" sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }}>
+          {label}
+        </Box>
+      ) : (
+        <Link component={RouterLink} to={browseUrl('', space)} sx={crumbSx} title={label}>
+          {label}
+        </Link>
+      )}
       {parts.map((part, index) => {
         const target = parts.slice(0, index + 1).join('/');
         const last = index === parts.length - 1;
-        if (last) {
-          return (
-            <Typography key={target} color="text.primary" sx={{ fontWeight: 600 }} noWrap>
-              {part}
-            </Typography>
-          );
-        }
+
         return (
-          <Link
-            key={target}
-            component={RouterLink}
-            to={browseUrl(target)}
-            underline="hover"
-            color="text.secondary"
-            noWrap
-          >
-            {part}
-          </Link>
+          <Box key={target} component="span" sx={{ display: 'inline-flex', alignItems: 'center', minWidth: 0 }}>
+            <ChevronRightRoundedIcon
+              aria-hidden
+              sx={{ fontSize: { xs: 20, md: 22 }, color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}
+            />
+            {last ? (
+              <Box
+                component="span"
+                aria-current="page"
+                sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }}
+                title={part}
+              >
+                {part}
+              </Box>
+            ) : (
+              <Link
+                component={RouterLink}
+                to={browseUrl(target, space)}
+                sx={crumbSx}
+                title={part}
+              >
+                {part}
+              </Link>
+            )}
+          </Box>
         );
       })}
-    </MuiBreadcrumbs>
+    </Box>
   );
 }

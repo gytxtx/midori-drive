@@ -1,0 +1,59 @@
+import { ApiError } from './api';
+
+const messages: Record<string, string> = {
+  ALREADY_EXISTS: '同名文件或文件夹已存在。',
+  BAD_CURSOR: '分页游标无效，请刷新后重试。',
+  BACKEND_UNAVAILABLE: '存储后端暂时不可用。',
+  BACKEND_IN_USE: '仍有挂载使用该后端，无法修改连接配置或删除。',
+  BACKEND_NOT_FOUND: '存储后端不存在。',
+  BACKEND_UNREACHABLE: '无法连接该存储后端。',
+  BACKEND_SECRET_INVALID: '存储凭证无法解密，请重新录入。',
+  BAD_BACKEND_CONFIG: '存储后端配置不完整或无效。',
+  BAD_JSON: '请求内容格式不正确。',
+  BAD_MOUNT_NAME: '存储位置名称无效。',
+  BAD_NAME: '名称无效，请检查是否包含斜杠或控制字符。',
+  BAD_PATH: '路径无效或过长。',
+  BAD_QUERY: '搜索关键词无效。',
+  BAD_REQUEST: '请求参数不正确。',
+  BAD_SIZE: '文件大小必须大于 0，且不能超过上限。',
+  CROSS_MOUNT_MOVE: '暂不支持跨存储位置移动。',
+  DEFAULT_MOUNT_LOCKED: '默认存储位置不能卸载或修改根前缀。',
+  DESTINATION_CHANGED: '目标文件已变更，请刷新后重试。',
+  DESTINATION_NOT_FOUND: '目标存储位置不存在。',
+  DESTINATION_READ_ONLY: '目标存储位置为只读，无法发布。',
+  FAVORITE_LIMIT: '最多可收藏 100 个目录。',
+  FILE_NOT_FOUND: '文件不存在或已被删除。',
+  FILE_TOO_LARGE: '文件过大，无法在线预览，请下载后查看。',
+  FOLDER_NOT_EMPTY: '文件夹不为空，无法删除。',
+  FOLDER_NOT_FOUND: '目标文件夹不存在。',
+  FORBIDDEN: '当前账号没有此操作的权限。',
+  INTERNAL_ERROR: '服务器处理失败，请稍后重试。',
+  INVALID_CREDENTIALS: '用户名或密码不正确。',
+  LINK_UNAVAILABLE: '链接不可用。',
+  METHOD_NOT_ALLOWED: '请求方式不被允许。',
+  MOUNT_NOT_FOUND: '存储位置不存在。',
+  MOUNT_NOT_EMPTY: '存储位置非空，不能修改根前缀。',
+  MOUNT_NAME_TAKEN: '该空间下已有同名存储位置。',
+  MOUNT_PREFIX_OVERLAP: '同一物理存储下的根前缀不能重叠。',
+  MOUNT_READ_ONLY: '该存储位置为只读。',
+  MOUNT_SPACE_MISMATCH: '公开区只能挂载公开桶，私有区只能挂载私有桶。',
+  MOUNT_REQUIRED: '请先进入一个存储位置。',
+  MOUNT_UNAVAILABLE: '存储位置暂时不可用。',
+  NOT_FOUND: '请求的资源不存在。',
+  RATE_LIMITED: '操作过于频繁，请稍后重试。',
+  SHARE_PASSWORD_REQUIRED: '此分享需要密码。',
+  SOURCE_CHANGED: '源文件已变更，请刷新目录后重试。',
+  STORAGE_SECRET_MISSING: 'STORAGE_SECRET 未配置，无法保存或读取存储凭证。',
+  UNAUTHORIZED: '登录状态已失效，请重新登录。',
+  WRONG_SHARE_PASSWORD: '分享密码不正确。',
+};
+
+export function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (messages[error.code]) return messages[error.code];
+    if (error.message && error.message !== error.code) return error.message;
+    return fallback;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}

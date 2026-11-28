@@ -8,9 +8,13 @@
     "dev:web": "vite",
     "build": "vite build",
     "check": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "npm run test:webauthn && npm run test:backend && npm run test:s3 && npm run test:drive",
     "deploy": "npm run build && wrangler deploy",
     "gen:theme": "node scripts/gen-theme.mjs",
-    "test:webauthn": "node scripts/webauthn-selftest.mjs"
+    "test:webauthn": "node scripts/webauthn-selftest.mjs",
+    "test:backend": "node --test scripts/backend-selftest.mjs",
+    "test:s3": "node --test scripts/s3-selftest.mjs",
+    "test:drive": "node --test scripts/drive-selftest.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

@@ -52,6 +52,10 @@ export function withSecurityHeaders(res: Response): Response {
   });
 }
 
+export function requestOrigin(req: Request): string {
+  return new URL(req.url).origin;
+}
+
 export function getCookie(req: Request, name: string): string | null {
   const raw = req.headers.get('cookie');
   if (!raw) return null;

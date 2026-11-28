@@ -6,25 +6,34 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true },
+  "triggers": { "crons": ["0 3 * * *"] },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/file/*"]
   },
-  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "saibamidori" }],
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "saibamidori" },
+    { "binding": "PRIVATE_BUCKET", "bucket_name": "midori-drive-private" }
+  ],
   "kv_namespaces": [{ "binding": "AUTH", "id": "c6d9a9cd726142f9b99ca401443ef253" }],
   "durable_objects": {
-    "bindings": [{ "name": "LIMITER", "class_name": "RateLimiter" }]
+    "bindings": [
+      { "name": "LIMITER", "class_name": "RateLimiter" },
+      { "name": "DRIVE_STATE", "class_name": "DriveState" },
+      { "name": "PUBLISH_QUEUE", "class_name": "PublishQueue" }
+    ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["RateLimiter"] }
+    { "tag": "v1", "new_sqlite_classes": ["RateLimiter"] },
+    { "tag": "v2", "new_sqlite_classes": ["DriveState", "PublishQueue"] }
   ],
   "ratelimits": [
     { "name": "RL_LIST", "namespace_id": "841012", "simple": { "limit": 60, "period": 60 } },
     { "name": "RL_DOWNLOAD", "namespace_id": "841013", "simple": { "limit": 20, "period": 60 } },
     { "name": "RL_RANGE", "namespace_id": "841014", "simple": { "limit": 120, "period": 60 } },
-    { "name": "RL_UPLOAD", "namespace_id": "841015", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RL_UPLOAD", "namespace_id": "841015", "simple": { "limit": 60, "period": 60 } },
     { "name": "RL_LOGIN", "namespace_id": "841016", "simple": { "limit": 5, "period": 60 } }
   ],
   "vars": {

@@ -63,15 +63,16 @@ export async function signJson(secret: string, value: unknown): Promise<string> 
 
 export async function verifyJson<T>(secret: string, token: string | null): Promise<T | null> {
   if (!token) return null;
-  const dot = token.indexOf('.');
-  if (dot <= 0) return null;
-  const body = token.slice(0, dot);
-  const sig = token.slice(dot + 1);
-  const expected = await hmac(secret, body);
-  if (!timingSafeEqual(expected, b64uToBytes(sig))) return null;
   try {
+    const dot = token.indexOf('.');
+    if (dot <= 0) return null;
+    const body = token.slice(0, dot);
+    const sig = token.slice(dot + 1);
+    const expected = await hmac(secret, body);
+    if (!timingSafeEqual(expected, b64uToBytes(sig))) return null;
     return JSON.parse(new TextDecoder().decode(b64uToBytes(body))) as T;
   } catch {
+    // Malformed signatures/body must look like an invalid token, not a 500.
     return null;
   }
 }

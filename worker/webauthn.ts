@@ -1,4 +1,4 @@
-import { HttpError, serializeCookie, getCookie } from './http';
+import { HttpError, serializeCookie, getCookie, requestOrigin } from './http';
 import {
   b64uToBytes,
   bytesToB64u,
@@ -8,12 +8,27 @@ import {
   timingSafeEqual,
   verifyJson,
 } from './crypto';
-import { requestOrigin } from './auth';
 import type { Env } from './types';
 
 const encoder = new TextEncoder();
 const CHALLENGE_COOKIE = 'md_chal';
 const INDEX_KEY = 'passkeys:index';
+
+function challengeState(env: Env) {
+  // The offline WebAuthn self-test has no Durable Object binding.
+  return (env as Partial<Env>).DRIVE_STATE?.getByName('owner');
+}
+
+async function rememberChallenge(env: Env, challenge: string, typ: 'reg' | 'auth', origin: string, expires: number) {
+  const state = challengeState(env);
+  if (state) await state.saveChallenge(challenge, typ, origin, expires * 1000);
+}
+
+async function consumeChallenge(env: Env, challenge: string, typ: 'reg' | 'auth', origin: string) {
+  const state = challengeState(env);
+  if (!state) return true;
+  return state.consumeChallenge(challenge, typ, origin);
+}
 
 export interface StoredCredential {
   id: string;
@@ -165,6 +180,38 @@ function verifyParams(alg: number): Record<string, unknown> {
   throw new HttpError(400, 'UNSUPPORTED_ALG');
 }
 
+function es256SignatureToRaw(der: Uint8Array): Uint8Array {
+  // WebAuthn sends a DER sequence of two integers. Web Crypto expects 32-byte r and s.
+  const scalarLength = 32;
+  if (der.length < 8 || der.length > 72 || der[0] !== 0x30 || der[1] !== der.length - 2) {
+    throw new HttpError(401, 'BAD_SIGNATURE');
+  }
+
+  const raw = new Uint8Array(2 * scalarLength);
+  let offset = 2;
+  for (const rawOffset of [0, scalarLength]) {
+    const length = der[offset + 1];
+    const start = offset + 2;
+    const end = start + length;
+    if (der[offset] !== 0x02 || length < 1 || length > scalarLength + 1 || end > der.length) {
+      throw new HttpError(401, 'BAD_SIGNATURE');
+    }
+
+    const hasSignPadding = der[start] === 0;
+    if ((der[start] & 0x80) !== 0 || (hasSignPadding && (length === 1 || (der[start + 1] & 0x80) === 0))) {
+      throw new HttpError(401, 'BAD_SIGNATURE');
+    }
+
+    const magnitudeStart = hasSignPadding ? start + 1 : start;
+    const magnitudeLength = end - magnitudeStart;
+    if (magnitudeLength > scalarLength) throw new HttpError(401, 'BAD_SIGNATURE');
+    raw.set(der.subarray(magnitudeStart, end), rawOffset + scalarLength - magnitudeLength);
+    offset = end;
+  }
+  if (offset !== der.length) throw new HttpError(401, 'BAD_SIGNATURE');
+  return raw;
+}
+
 function parseClientData(
   encoded: string,
   expectedType: string,
@@ -228,6 +275,7 @@ export async function registrationOptions(
   const cookie = serializeCookie(CHALLENGE_COOKIE, await signJson(env.SESSION_SECRET, payload), {
     maxAge: 300,
   });
+  await rememberChallenge(env, challenge, 'reg', payload.origin, payload.exp);
   return {
     options: {
       challenge,
@@ -253,6 +301,9 @@ async function readChallenge(req: Request, env: Env, typ: 'reg' | 'auth'): Promi
   if (!payload || payload.typ !== typ) throw new HttpError(400, 'CHALLENGE_MISSING');
   if (payload.exp < Math.floor(Date.now() / 1000)) throw new HttpError(400, 'CHALLENGE_EXPIRED');
   if (payload.origin !== requestOrigin(req)) throw new HttpError(400, 'BAD_ORIGIN');
+  if (!(await consumeChallenge(env, payload.ch, typ, payload.origin))) {
+    throw new HttpError(401, 'CHALLENGE_REUSED', '通行密钥 challenge 已使用，请重试。');
+  }
   return payload;
 }
 
@@ -339,6 +390,7 @@ export async function authenticationOptions(
   const cookie = serializeCookie(CHALLENGE_COOKIE, await signJson(env.SESSION_SECRET, payload), {
     maxAge: 300,
   });
+  await rememberChallenge(env, challenge, 'auth', payload.origin, payload.exp);
   return {
     options: {
       challenge,
@@ -386,6 +438,8 @@ export async function verifyAuthentication(
   signed.set(authData, 0);
   signed.set(clientHash, authData.length);
 
+  const signatureBytes = b64uToBytes(signature);
+  const verificationSignature = credential.alg === -7 ? es256SignatureToRaw(signatureBytes) : signatureBytes;
   const key = await crypto.subtle.importKey(
     'jwk',
     credential.jwk as unknown as JsonWebKey,
@@ -396,7 +450,7 @@ export async function verifyAuthentication(
   const valid = await crypto.subtle.verify(
     verifyParams(credential.alg) as never,
     key,
-    b64uToBytes(signature) as unknown as BufferSource,
+    verificationSignature as unknown as BufferSource,
     signed as unknown as BufferSource,
   );
   if (!valid) throw new HttpError(401, 'BAD_SIGNATURE');

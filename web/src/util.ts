@@ -1,4 +1,4 @@
-import type { FileKind } from './types';
+import type { FileKind, Space } from './types';
 
 export function encodePath(path: string): string {
   return path
@@ -8,12 +8,22 @@ export function encodePath(path: string): string {
     .join('/');
 }
 
-export function browseUrl(path: string): string {
+export function browseUrl(path: string, space: Space = 'public'): string {
+  if (space === 'private') return path ? `/private/${encodePath(path)}` : '/private';
   return path ? `/browse/${encodePath(path)}` : '/';
 }
 
-export function fileUrl(path: string, inline = false): string {
-  return `/file/${encodePath(path)}${inline ? '?inline=1' : ''}`;
+export function driveApi(space: Space, suffix: string): string {
+  return `/api${space === 'private' ? '/private' : ''}/${suffix}`;
+}
+
+export function shareUrl(id: string): string {
+  return `/share/${encodeURIComponent(id)}`;
+}
+
+export function fileUrl(path: string, inline = false, space: Space = 'public'): string {
+  const route = space === 'private' ? '/api/private/file/' : '/file/';
+  return `${route}${encodePath(path)}${inline ? '?inline=1' : ''}`;
 }
 
 export function joinPath(base: string, name: string): string {
@@ -38,8 +48,8 @@ export function formatBytes(bytes: number | undefined): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-export function formatDate(iso: string | undefined): string {
-  if (!iso) return '—';
+export function formatDate(iso: string | number | undefined): string {
+  if (iso === undefined) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('zh-CN', {
@@ -49,6 +59,22 @@ export function formatDate(iso: string | undefined): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date);
+}
+
+export function formatShortDate(iso: string | undefined): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(date);
+}
+
+export function fileExtension(name: string): string {
+  const index = name.lastIndexOf('.');
+  return index < 0 ? '' : name.slice(index + 1).toLowerCase();
 }
 
 export function fileKind(name: string, contentType = ''): FileKind {
@@ -66,7 +92,8 @@ export function fileKind(name: string, contentType = ''): FileKind {
   return 'other';
 }
 
-export function isPreviewable(kind: FileKind): boolean {
+export function isPreviewable(kind: FileKind, name = ''): boolean {
+  if (kind === 'image' && ['heic', 'heif'].includes(fileExtension(name))) return false;
   return ['image', 'video', 'audio', 'markdown', 'text', 'pdf'].includes(kind);
 }
 

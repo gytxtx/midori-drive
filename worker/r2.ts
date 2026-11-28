@@ -1,6 +1,25 @@
 import { HttpError } from './http';
-import { baseName, keyFor, normalizeRel } from './paths';
-import type { Env } from './types';
+import { baseName, keyFor, normalizeRel, parentRel } from './paths';
+import type { ObjectBody, ObjectMeta, StorageBackend } from './backends/types';
+
+export type Space = 'public' | 'private';
+
+/** A backend plus the key prefix that represents a logical tree. */
+export interface StorageRef {
+  backend: StorageBackend;
+  prefix: string;
+}
+
+export function headFile(storage: StorageRef, path: string): Promise<ObjectMeta | null> {
+  return storage.backend.head(keyFor(storage.prefix, path));
+}
+
+export async function hasFileAncestor(storage: StorageRef, path: string): Promise<boolean> {
+  for (let parent = parentRel(path); parent; parent = parentRel(parent)) {
+    if (await headFile(storage, parent)) return true;
+  }
+  return false;
+}
 
 export interface FolderEntry {
   type: 'folder';
@@ -13,6 +32,7 @@ export interface FileEntry {
   size: number;
   modified: string;
   contentType: string;
+  version?: string;
 }
 
 export type Entry = FolderEntry | FileEntry;
@@ -53,8 +73,8 @@ export function guessContentType(name: string): string {
   return MIME[ext] ?? 'application/octet-stream';
 }
 
-function toFileEntry(rel: string, object: R2Object): FileEntry {
-  const metadataType = object.httpMetadata?.contentType;
+export function toFileEntry(rel: string, object: ObjectMeta): FileEntry {
+  const metadataType = object.contentType;
   return {
     type: 'file',
     name: baseName(rel),
@@ -65,21 +85,47 @@ function toFileEntry(rel: string, object: R2Object): FileEntry {
   };
 }
 
+export async function searchFiles(storage: StorageRef, folder: string, query: string) {
+  const prefix = keyFor(storage.prefix, folder, true);
+  const terms = query.toLocaleLowerCase('zh-CN').split(/\s+/);
+  const files: Array<FileEntry & { path: string }> = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 5; page += 1) {
+    const result = await storage.backend.list({ prefix, cursor, limit: 1_000 });
+    for (const object of result.objects) {
+      if (object.key.endsWith('/')) continue;
+      const path = object.key.slice(storage.prefix.length);
+      try {
+        if (normalizeRel(path) !== path) continue;
+      } catch (error) {
+        if (error instanceof HttpError) continue;
+        throw error;
+      }
+      const name = baseName(path).toLocaleLowerCase('zh-CN');
+      if (!terms.every((term) => name.includes(term))) continue;
+      if (files.length === 150) return { files, complete: false };
+      files.push({ ...toFileEntry(path, object), path });
+    }
+    if (!result.cursor) return { files, complete: true };
+    cursor = result.cursor;
+  }
+  return { files, complete: false };
+}
+
 export async function listDir(
-  env: Env,
+  env: StorageRef,
   rel: string,
   cursor: string | null,
 ): Promise<{ entries: Entry[]; cursor: string | null }> {
-  const prefix = keyFor(env.BUCKET_PREFIX, rel, true);
-  const result = await env.BUCKET.list({
+  const prefix = keyFor(env.prefix, rel, true);
+  const result = await env.backend.list({
     prefix,
     delimiter: '/',
     limit: 500,
     cursor: cursor ?? undefined,
-    include: ['httpMetadata'],
   });
 
-  const folders: FolderEntry[] = result.delimitedPrefixes
+  const folders: FolderEntry[] = result.prefixes
     .map((item) => item.slice(prefix.length).replace(/\/$/, ''))
     .filter(Boolean)
     .map((name) => ({ type: 'folder', name }));
@@ -88,10 +134,7 @@ export async function listDir(
     .filter((object) => object.key !== prefix && !object.key.endsWith('/'))
     .map((object) => toFileEntry(object.key.slice(prefix.length), object));
 
-  return {
-    entries: [...folders, ...files],
-    cursor: result.truncated ? (result.cursor ?? null) : null,
-  };
+  return { entries: [...folders, ...files], cursor: result.cursor };
 }
 
 export function parseRange(header: string | null, size: number): { offset: number; length: number } | null {
@@ -121,30 +164,55 @@ function contentDisposition(name: string, inline: boolean): string {
   return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
-export async function serveFile(req: Request, env: Env, rel: string): Promise<Response> {
-  const key = keyFor(env.BUCKET_PREFIX, rel, false);
-  const head = await env.BUCKET.head(key);
-  if (!head) throw new HttpError(404, 'FILE_NOT_FOUND');
+const SAFE_INLINE_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml',
+  'image/bmp', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/apng',
+  'application/pdf', 'application/json', 'text/plain', 'text/markdown', 'text/csv', 'text/vtt',
+]);
+
+function ensureFileVersion(object: ObjectBody | null, revision: string): ObjectBody {
+  if (object?.meta.revision === revision) return object;
+  if (object) void object.body.cancel();
+  throw new HttpError(404, 'FILE_NOT_FOUND');
+}
+
+export function serveFile(req: Request, env: StorageRef, rel: string): Promise<Response> {
+  return serveObject(req, env.backend, keyFor(env.prefix, rel), rel, 'public');
+}
+
+export async function serveObject(
+  req: Request, backend: StorageBackend, key: string, rel: string, space: Space, revision?: string,
+): Promise<Response> {
+  const head = await backend.head(key);
+  if (!head || (revision !== undefined && head.revision !== revision)) throw new HttpError(404, 'FILE_NOT_FOUND');
 
   const name = baseName(rel);
-  const metadataType = head.httpMetadata?.contentType;
+  const metadataType = head.contentType;
   const contentType =
     !metadataType || metadataType === 'application/octet-stream' ? guessContentType(rel) : metadataType;
-  const inline = new URL(req.url).searchParams.get('inline') === '1';
+  const mime = contentType.split(';')[0].trim().toLowerCase();
+  const safeInline = /^(?:audio|video)\/[a-z0-9.+-]+$/.test(mime) || SAFE_INLINE_TYPES.has(mime);
+  const inline = safeInline && new URL(req.url).searchParams.get('inline') === '1';
+  const framePolicy = "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+  const csp = mime === 'image/svg+xml' ? `sandbox; ${framePolicy}; style-src 'unsafe-inline'` : framePolicy;
 
   const baseHeaders = new Headers({
     'content-type': contentType,
     'accept-ranges': 'bytes',
-    etag: head.httpEtag,
+    etag: head.etag,
     'last-modified': head.uploaded.toUTCString(),
     'content-disposition': contentDisposition(name, inline),
-    'cache-control': 'public, max-age=300',
+    'cache-control': space === 'public' ? 'public, max-age=300' : 'private, no-store',
+    ...(space === 'private' ? {
+      'x-robots-tag': 'noindex, nofollow',
+      'cross-origin-resource-policy': 'same-origin',
+    } : {}),
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'SAMEORIGIN',
-    'content-security-policy': "frame-ancestors 'self'",
+    'content-security-policy': csp,
   });
 
-  if (req.headers.get('if-none-match') === head.httpEtag) {
+  if (req.headers.get('if-none-match') === head.etag) {
     return new Response(null, { status: 304, headers: baseHeaders });
   }
 
@@ -160,27 +228,27 @@ export async function serveFile(req: Request, env: Env, rel: string): Promise<Re
         'content-range': `bytes */${head.size}`,
       });
     }
-    const object = await env.BUCKET.get(key, { range: { offset: range.offset, length: range.length } });
-    if (!object || !('body' in object) || !object.body) throw new HttpError(404, 'FILE_NOT_FOUND');
+    const object = await backend.get(key, { offset: range.offset, length: range.length });
+    const versioned = ensureFileVersion(object, head.revision);
     baseHeaders.set('content-length', String(range.length));
     baseHeaders.set(
       'content-range',
       `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}`,
     );
-    return new Response(object.body, { status: 206, headers: baseHeaders });
+    return new Response(versioned.body, { status: 206, headers: baseHeaders });
   }
 
-  const object = await env.BUCKET.get(key);
-  if (!object || !('body' in object) || !object.body) throw new HttpError(404, 'FILE_NOT_FOUND');
+  const object = await backend.get(key);
+  const versioned = ensureFileVersion(object, head.revision);
   baseHeaders.set('content-length', String(head.size));
-  return new Response(object.body, { status: 200, headers: baseHeaders });
+  return new Response(versioned.body, { status: 200, headers: baseHeaders });
 }
 
 export async function dirStats(
-  env: Env,
+  env: StorageRef,
   rel: string,
 ): Promise<{ bytes: number; files: number; folders: number; complete: boolean }> {
-  const prefix = keyFor(env.BUCKET_PREFIX, rel, true);
+  const prefix = keyFor(env.prefix, rel, true);
   let cursor: string | undefined;
   let bytes = 0;
   let files = 0;
@@ -189,7 +257,7 @@ export async function dirStats(
   let complete = true;
 
   do {
-    const page = await env.BUCKET.list({ prefix, cursor, limit: 1000 });
+    const page = await env.backend.list({ prefix, cursor, limit: 1000 });
     for (const object of page.objects) {
       if (object.key === prefix || object.key.endsWith('/')) continue;
       bytes += object.size;
@@ -198,9 +266,9 @@ export async function dirStats(
       const slash = rest.lastIndexOf('/');
       if (slash > 0) folders.add(rest.slice(0, slash));
     }
-    cursor = page.truncated ? page.cursor : undefined;
+    cursor = page.cursor ?? undefined;
     pages += 1;
-    if (pages >= 20 && page.truncated) {
+    if (pages >= 20 && page.cursor) {
       complete = false;
       break;
     }
@@ -209,81 +277,72 @@ export async function dirStats(
   return { bytes, files, folders: folders.size, complete };
 }
 
-export async function readText(env: Env, rel: string, maxBytes: number): Promise<string | null> {
-  const key = keyFor(env.BUCKET_PREFIX, rel, false);
-  const head = await env.BUCKET.head(key);
-  if (!head) return null;
-  if (head.size > maxBytes) throw new HttpError(413, 'FILE_TOO_LARGE');
-  const object = await env.BUCKET.get(key);
-  if (!object || !('body' in object) || !object.body) return null;
-  return object.text();
+export function readText(env: StorageRef, rel: string, maxBytes: number): Promise<string | null> {
+  return readObjectText(env.backend, keyFor(env.prefix, rel), maxBytes);
 }
 
-export async function makeFolder(env: Env, rel: string): Promise<string> {
-  const key = keyFor(env.BUCKET_PREFIX, rel, true);
-  const existing = await env.BUCKET.head(key);
-  if (existing) throw new HttpError(409, 'ALREADY_EXISTS');
-  await env.BUCKET.put(key, new Uint8Array(0), {
-    httpMetadata: { contentType: 'application/x-directory' },
+export async function readObjectText(
+  backend: StorageBackend, key: string, maxBytes: number, revision?: string,
+): Promise<string | null> {
+  const head = await backend.head(key);
+  if (!head || (revision !== undefined && head.revision !== revision)) return null;
+  if (head.size > maxBytes) throw new HttpError(413, 'FILE_TOO_LARGE');
+  const object = await backend.get(key);
+  if (!object) return null;
+  const versioned = ensureFileVersion(object, head.revision);
+  return new Response(versioned.body).text();
+}
+
+export async function makeFolder(env: StorageRef, rel: string): Promise<string> {
+  const key = keyFor(env.prefix, rel, true);
+  const [existingFolder, existingFile] = await Promise.all([
+    env.backend.head(key),
+    env.backend.head(keyFor(env.prefix, rel)),
+  ]);
+  if (existingFolder || existingFile || await hasFileAncestor(env, rel)) {
+    throw new HttpError(409, 'ALREADY_EXISTS', '同名文件或文件夹已存在。');
+  }
+  await env.backend.put(key, new Uint8Array(0), {
+    contentType: 'application/x-directory',
   });
   return key;
 }
 
-export async function deleteEntry(env: Env, rel: string, folder: boolean): Promise<void> {
+export async function deleteEntry(env: StorageRef, rel: string, folder: boolean): Promise<void> {
   if (folder) {
-    const prefix = keyFor(env.BUCKET_PREFIX, rel, true);
-    const probe = await env.BUCKET.list({ prefix, limit: 2 });
+    const prefix = keyFor(env.prefix, rel, true);
+    const probe = await env.backend.list({ prefix, limit: 2 });
     const children = probe.objects.filter((object) => object.key !== prefix);
     if (children.length > 0) throw new HttpError(409, 'FOLDER_NOT_EMPTY');
-    await env.BUCKET.delete(prefix);
+    await env.backend.delete(prefix);
     return;
   }
-  const key = keyFor(env.BUCKET_PREFIX, normalizeRel(rel), false);
-  const head = await env.BUCKET.head(key);
+  const key = keyFor(env.prefix, normalizeRel(rel), false);
+  const head = await env.backend.head(key);
   if (!head) throw new HttpError(404, 'FILE_NOT_FOUND');
-  await env.BUCKET.delete(key);
-}
-
-export async function objectExists(env: Env, rel: string): Promise<boolean> {
-  const head = await env.BUCKET.head(keyFor(env.BUCKET_PREFIX, rel, false));
-  return head !== null;
+  await env.backend.delete(key);
 }
 
 export async function startMultipart(
-  env: Env,
-  rel: string,
-  contentType: string,
-): Promise<{ key: string; uploadId: string }> {
-  const key = keyFor(env.BUCKET_PREFIX, rel, false);
-  const upload = await env.BUCKET.createMultipartUpload(key, {
-    httpMetadata: { contentType: contentType || guessContentType(rel) },
+  backend: StorageBackend, key: string, rel: string, contentType: string, customMetadata?: Record<string, string>,
+): Promise<string> {
+  return backend.createMultipart(key, {
+    contentType: contentType || guessContentType(rel),
+    ...(customMetadata ? { customMetadata } : {}),
   });
-  return { key, uploadId: upload.uploadId };
 }
 
 export async function uploadPart(
-  env: Env,
+  backend: StorageBackend,
   key: string,
   uploadId: string,
   partNumber: number,
-  data: ArrayBuffer,
+  data: ReadableStream | ArrayBuffer,
+  contentLength?: number,
 ): Promise<{ partNumber: number; etag: string }> {
-  const upload = env.BUCKET.resumeMultipartUpload(key, uploadId);
-  const part = await upload.uploadPart(partNumber, data);
-  return { partNumber: part.partNumber, etag: part.etag };
+  return backend.uploadPart(key, uploadId, partNumber, data, contentLength);
 }
 
-export async function completeMultipart(
-  env: Env,
-  key: string,
-  uploadId: string,
-  parts: Array<{ partNumber: number; etag: string }>,
-): Promise<void> {
-  const upload = env.BUCKET.resumeMultipartUpload(key, uploadId);
-  await upload.complete(parts);
-}
-
-export async function abortMultipart(env: Env, key: string, uploadId: string): Promise<void> {
-  const upload = env.BUCKET.resumeMultipartUpload(key, uploadId);
-  await upload.abort();
+export async function abortMultipart(backend: StorageBackend, key: string, uploadId: string): Promise<void> {
+  await backend.abortMultipart(key, uploadId);
 }

@@ -1,33 +1,98 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from './api';
+import type { Permission } from '../../shared/access';
 import type { SessionInfo } from './types';
+
+export function hasPermission(session: SessionInfo, permission: Permission): boolean {
+  return session.authenticated && session.permissions?.includes(permission) === true;
+}
+
+const signedOut = { authenticated: false } satisfies SessionInfo;
+const logoutSignal = 'md-logout';
+export const privateUploadPrefix = 'md-private-upload:';
+
+function clearStoredUploads() {
+  for (const storage of [sessionStorage, localStorage]) {
+    try {
+      for (const key of Object.keys(storage)) {
+        if (key.startsWith(privateUploadPrefix) || key.startsWith('md-upload:')) storage.removeItem(key);
+      }
+    } catch {
+      // Browser storage can be disabled.
+    }
+  }
+}
+
+export function announceLogout() {
+  window.dispatchEvent(new Event('md-session-expired'));
+  try {
+    localStorage.setItem(logoutSignal, crypto.randomUUID());
+  } catch {
+    // Other tabs check the session on focus.
+  }
+}
 
 interface SessionContextValue {
   session: SessionInfo;
+  ready: boolean;
   refresh: () => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextValue>({
-  session: { authenticated: false },
+  session: signedOut,
+  ready: false,
   refresh: async () => undefined,
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<SessionInfo>({ authenticated: false });
+  const [session, setSession] = useState<SessionInfo>(signedOut);
+  const [ready, setReady] = useState(false);
+  const revision = useRef(0);
+  const clear = useCallback(() => {
+    revision.current += 1;
+    clearStoredUploads();
+    setSession(signedOut);
+    setReady(true);
+  }, []);
 
   const refresh = useCallback(async () => {
+    const request = ++revision.current;
     try {
-      setSession(await api<SessionInfo>('/api/admin/session'));
+      const current = await api<SessionInfo>('/api/admin/session');
+      if (request !== revision.current) return;
+      if (!current.authenticated) clearStoredUploads();
+      setSession(current);
     } catch {
-      setSession({ authenticated: false });
+      if (request === revision.current) setSession(signedOut);
+    } finally {
+      if (request === revision.current) setReady(true);
     }
   }, []);
 
   useEffect(() => {
+    const onFocus = () => void refresh();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === logoutSignal) void refresh();
+    };
     void refresh();
-  }, [refresh]);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('md-session-expired', clear);
+    return () => {
+      revision.current += 1;
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('md-session-expired', clear);
+    };
+  }, [clear, refresh]);
 
-  const value = useMemo(() => ({ session, refresh }), [session, refresh]);
+  useEffect(() => {
+    if (!session.expiresAt) return;
+    const timer = window.setTimeout(clear, Math.max(0, session.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [clear, session.expiresAt]);
+
+  const value = useMemo(() => ({ session, ready, refresh }), [session, ready, refresh]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

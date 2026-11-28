@@ -1,9 +1,15 @@
+import type { DriveState } from './drive-state';
+import type { PublishQueue } from './publish';
+
 export interface RateLimitBinding {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
 export interface Env {
   BUCKET: R2Bucket;
+  PRIVATE_BUCKET: R2Bucket;
+  DRIVE_STATE: DurableObjectNamespace<DriveState>;
+  PUBLISH_QUEUE: DurableObjectNamespace<PublishQueue>;
   AUTH: KVNamespace;
   ASSETS: Fetcher;
   LIMITER: DurableObjectNamespace;
@@ -18,4 +24,5 @@ export interface Env {
   ADMIN_USERNAME: string;
   ADMIN_PASSWORD_HASH: string;
   SESSION_SECRET: string;
+  STORAGE_SECRET: string;
 }

@@ -1,6 +1,8 @@
 import { HttpError } from './http';
 
 const MAX_SEGMENT = 255;
+const MAX_KEY_BYTES = 1024;
+const encoder = new TextEncoder();
 
 /** Normalizes a site-relative path (no leading slash) and rejects traversal. */
 export function normalizeRel(raw: string): string {
@@ -29,7 +31,7 @@ export function decodePath(raw: string): string {
 export function keyFor(prefix: string, rel: string, isFolder = false): string {
   const norm = normalizeRel(rel);
   const key = `${prefix}${norm}${isFolder && norm ? '/' : ''}`;
-  if (!key.startsWith(prefix)) throw new HttpError(400, 'BAD_PATH');
+  if (encoder.encode(key).byteLength > MAX_KEY_BYTES) throw new HttpError(400, 'BAD_PATH');
   return key;
 }
 
@@ -40,6 +42,11 @@ export function assertObjectName(name: string): string {
   if (trimmed.length > MAX_SEGMENT) throw new HttpError(400, 'BAD_NAME');
   if (/[\/\\\u0000-\u001f]/.test(trimmed)) throw new HttpError(400, 'BAD_NAME');
   return trimmed;
+}
+
+export function accountSegment(username: string): string {
+  const segment = encodeURIComponent(username);
+  return segment === '.' || segment === '..' ? segment.replaceAll('.', '%2E') : segment;
 }
 
 export function parentRel(rel: string): string {

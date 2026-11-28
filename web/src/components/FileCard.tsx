@@ -1,92 +1,395 @@
-import { Box, Card, CardActionArea, IconButton, Tooltip, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Box, Checkbox, IconButton, Menu, MenuItem, Typography } from '@mui/material';
+import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
+import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
+import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
+import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import EntryIcon from './EntryIcon';
-import { fileKind, formatBytes, formatDate } from '../util';
-import type { Entry } from '../types';
+import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
+import type { Entry, Space } from '../types';
+
+export type ViewMode = 'grid' | 'list';
 
 interface Props {
   entry: Entry;
+  path: string;
+  space: Space;
+  view: ViewMode;
   admin: boolean;
+  selected: boolean;
+  selectionMode: boolean;
   onOpen: () => void;
+  onToggleSelect: () => void;
+  onInfo: () => void;
   onDelete: () => void;
+  onDownload: () => void;
+  onShare?: () => void;
+  onPublish?: () => void;
+  onMove?: () => void;
 }
 
-export default function FileCard({ entry, admin, onOpen, onDelete }: Props) {
-  const kind = entry.type === 'folder' ? 'folder' : fileKind(entry.name, entry.contentType);
-  const subtitle =
-    entry.type === 'folder' ? '文件夹' : `${formatBytes(entry.size)} · ${formatDate(entry.modified)}`;
+const cardHover = {
+  bgcolor: 'var(--md-sys-color-surface-container-high)',
+};
 
-  return (
-    <Card
-      variant="outlined"
-      sx={{
-        position: 'relative',
-        borderRadius: 4,
-        borderColor: 'divider',
-        bgcolor: 'background.paper',
-        transition: 'border-color 160ms, transform 160ms, background-color 160ms',
-        '&:hover': { borderColor: alpha('#71dc96', 0.55), transform: 'translateY(-1px)' },
-        '&:focus-within': { borderColor: 'primary.main' },
-      }}
+export default function FileCard({
+  entry,
+  path,
+  space,
+  view,
+  admin,
+  selected,
+  selectionMode,
+  onOpen,
+  onToggleSelect,
+  onInfo,
+  onDelete,
+  onDownload,
+  onShare,
+  onPublish,
+  onMove,
+}: Props) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
+  const folder = entry.type === 'folder';
+  const kind = folder ? 'folder' : fileKind(entry.name, entry.contentType);
+  const showImage = !folder && kind === 'image' && !['heic', 'heif'].includes(fileExtension(entry.name)) && !imageFailed;
+  const subtitle = folder ? '文件夹' : `${formatBytes(entry.size)} · ${formatShortDate(entry.modified)}`;
+
+  const handleOpen = (event?: MouseEvent) => {
+    if (!event || event.detail <= 1) onOpen();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    // Let nested controls (checkbox/menu) handle their own keyboard activation.
+    if (event.target !== event.currentTarget) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleOpen();
+    } else if (event.key === ' ') {
+      event.preventDefault();
+      onToggleSelect();
+    }
+  };
+
+  const stop = (event: MouseEvent) => event.stopPropagation();
+
+  const openMenu = (event: MouseEvent<HTMLElement>) => {
+    event.stopPropagation();
+    setAnchor(event.currentTarget);
+  };
+
+  const closeMenu = () => setAnchor(null);
+
+  const menu = (
+    <Menu
+      anchorEl={anchor}
+      open={Boolean(anchor)}
+      onClose={closeMenu}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      onClick={stop}
+      MenuListProps={{ 'aria-label': `${entry.name} 操作` }}
     >
-      <CardActionArea
-        onClick={onOpen}
-        sx={{
-          p: 2,
-          minHeight: 146,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'flex-start',
-          justifyContent: 'flex-start',
-          gap: 1.25,
+      <MenuItem
+        onClick={() => {
+          closeMenu();
+          handleOpen();
         }}
       >
-        <EntryIcon kind={kind} />
-        <Box sx={{ width: '100%', minWidth: 0 }}>
+        <OpenInNewRoundedIcon fontSize="small" />
+        {folder ? '打开' : '预览'}
+      </MenuItem>
+      {!folder && (
+        <MenuItem
+          onClick={() => {
+            closeMenu();
+            onDownload();
+          }}
+        >
+          <DownloadRoundedIcon fontSize="small" />
+          下载
+        </MenuItem>
+      )}
+      {onShare && <MenuItem onClick={() => { closeMenu(); onShare(); }}><ShareOutlinedIcon fontSize="small" />分享文件</MenuItem>}
+      {onPublish && <MenuItem onClick={() => { closeMenu(); onPublish(); }}><PublishRoundedIcon fontSize="small" />发布到公开区</MenuItem>}
+      {onMove && <MenuItem onClick={() => { closeMenu(); onMove(); }}>移动或重命名</MenuItem>}
+      <MenuItem
+        onClick={() => {
+          closeMenu();
+          onToggleSelect();
+        }}
+      >
+        <CheckCircleOutlineRoundedIcon fontSize="small" />
+        {selected ? '取消选择' : '选择'}
+      </MenuItem>
+      <MenuItem
+        onClick={() => {
+          closeMenu();
+          onInfo();
+        }}
+      >
+        <InfoOutlinedIcon fontSize="small" />
+        详情
+      </MenuItem>
+      {admin && (
+        <MenuItem
+          onClick={() => {
+            closeMenu();
+            onDelete();
+          }}
+          sx={{ color: 'error.main' }}
+        >
+          <DeleteOutlineRoundedIcon fontSize="small" sx={{ color: 'inherit' }} />
+          删除
+        </MenuItem>
+      )}
+    </Menu>
+  );
+
+  const checkbox = (
+    <Checkbox
+      className="md-checkbox"
+      size="small"
+      checked={selected}
+      onChange={onToggleSelect}
+      onClick={stop}
+      inputProps={{ 'aria-label': `${selected ? '取消选择' : '选择'} ${entry.name}` }}
+      sx={{
+        p: 0.5,
+        flexShrink: 0,
+        opacity: selected || selectionMode ? 1 : { xs: 1, md: 0 },
+        transition: 'opacity 150ms ease',
+        color: 'var(--md-sys-color-outline)',
+        '&.Mui-checked': { color: 'var(--md-sys-color-primary)' },
+      }}
+    />
+  );
+
+  const commonSx = {
+    cursor: 'pointer',
+    outline: 'none',
+    '&:focus-visible': {
+      outline: '2px solid var(--md-sys-color-primary)',
+      outlineOffset: 2,
+    },
+    '&:hover .md-checkbox, &:focus-within .md-checkbox': { opacity: 1 },
+  } as const;
+
+  if (view === 'list') {
+    return (
+      <>
+        <Box
+          role="button"
+          tabIndex={0}
+          aria-label={`${folder ? '文件夹' : '文件'} ${entry.name}`}
+          aria-pressed={selected}
+          onClick={handleOpen}
+          onKeyDown={handleKeyDown}
+          sx={{
+            ...commonSx,
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr auto', lg: '1fr 150px 100px 40px' },
+            alignItems: 'center',
+            gap: 2,
+            pl: { xs: 0.5, md: 1 },
+            pr: 0.5,
+            py: 1,
+            borderRadius: '16px',
+            bgcolor: selected ? 'var(--md-sys-color-secondary-container)' : 'transparent',
+            color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
+            transition: 'background-color 150ms ease',
+            '&:hover': {
+              bgcolor: selected
+                ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 6%, var(--md-sys-color-secondary-container))'
+                : 'var(--md-sys-color-surface-container-high)',
+            },
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, md: 1.5 }, minWidth: 0 }}>
+            {checkbox}
+            <EntryIcon kind={kind} size={26} />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ display: 'block', fontWeight: 500 }}>
+                {entry.name}
+              </Typography>
+              <Typography
+                component="span"
+                variant="caption"
+                noWrap
+                sx={{ display: { xs: 'block', lg: 'none' }, opacity: 0.7 }}
+              >
+                {subtitle}
+              </Typography>
+            </Box>
+          </Box>
+          <Typography component="span" variant="body2" sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.7 }} noWrap>
+            {folder ? '—' : formatShortDate(entry.modified)}
+          </Typography>
+          <Typography component="span" variant="body2" sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.7 }} noWrap>
+            {folder ? '—' : formatBytes(entry.size)}
+          </Typography>
+          <IconButton
+            size="small"
+            aria-label={`${entry.name} 更多操作`}
+            onClick={openMenu}
+            sx={{ color: 'inherit', opacity: 0.75, '&:hover': { opacity: 1 } }}
+          >
+            <MoreVertRoundedIcon fontSize="small" />
+          </IconButton>
+        </Box>
+        {menu}
+      </>
+    );
+  }
+
+  if (folder) {
+    return (
+      <>
+        <Box
+          role="button"
+          tabIndex={0}
+          aria-label={`文件夹 ${entry.name}`}
+          aria-pressed={selected}
+          onClick={handleOpen}
+          onKeyDown={handleKeyDown}
+          className="md-morph"
+          sx={{
+            ...commonSx,
+            display: 'flex',
+            alignItems: 'center',
+            gap: { xs: 1, md: 1.5 },
+            height: 56,
+            pl: { xs: 0.5, md: 1 },
+            pr: 0.5,
+            borderRadius: 999,
+            bgcolor: selected ? 'var(--md-sys-color-secondary-container)' : 'var(--md-sys-color-surface-container)',
+            color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
+            '&:hover': {
+              bgcolor: selected
+                ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 6%, var(--md-sys-color-secondary-container))'
+                : cardHover.bgcolor,
+            },
+          }}
+        >
+          {checkbox}
+          <EntryIcon kind="folder" size={26} />
           <Typography
-            variant="subtitle2"
+            component="span"
+            variant="body2"
+            noWrap
             title={entry.name}
-            sx={{
-              fontWeight: 600,
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              wordBreak: 'break-word',
-            }}
+            sx={{ flex: 1, minWidth: 0, fontWeight: 500 }}
           >
             {entry.name}
           </Typography>
-          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mt: 0.25 }}>
-            {subtitle}
-          </Typography>
-        </Box>
-      </CardActionArea>
-      {admin && (
-        <Tooltip title={entry.type === 'folder' ? '删除文件夹' : '删除文件'}>
           <IconButton
             size="small"
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete();
-            }}
-            aria-label={`删除 ${entry.name}`}
+            aria-label={`${entry.name} 更多操作`}
+            onClick={openMenu}
+            sx={{ color: 'inherit', opacity: 0.75, '&:hover': { opacity: 1 } }}
+          >
+            <MoreVertRoundedIcon fontSize="small" />
+          </IconButton>
+        </Box>
+        {menu}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Box
+        role="button"
+        tabIndex={0}
+        aria-label={`文件 ${entry.name}`}
+        aria-pressed={selected}
+        onClick={handleOpen}
+        onKeyDown={handleKeyDown}
+        className="md-morph"
+        sx={{
+          ...commonSx,
+          minWidth: 0,
+          borderRadius: { xs: '24px', md: '28px' },
+          bgcolor: selected ? 'var(--md-sys-color-secondary-container)' : 'var(--md-sys-color-surface-container)',
+          color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
+          '&:hover': {
+            bgcolor: selected
+              ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 6%, var(--md-sys-color-secondary-container))'
+              : cardHover.bgcolor,
+          },
+        }}
+      >
+        <Box
+          sx={{
+            position: 'relative',
+            height: { xs: 112, sm: 128 },
+            m: 1,
+            borderRadius: { xs: '18px', md: '22px' },
+            bgcolor: 'var(--md-sys-color-surface-container-high)',
+            display: 'grid',
+            placeItems: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          {showImage ? (
+            <Box
+              component="img"
+              src={fileUrl(joinPath(path, entry.name), true, space)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={() => setImageFailed(true)}
+              sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          ) : (
+            <EntryIcon kind={kind} size={56} />
+          )}
+          <Checkbox
+            className="md-checkbox"
+            size="small"
+            checked={selected}
+            onChange={onToggleSelect}
+            onClick={stop}
+            inputProps={{ 'aria-label': `${selected ? '取消选择' : '选择'} ${entry.name}` }}
             sx={{
               position: 'absolute',
-              top: 6,
-              right: 6,
-              opacity: { xs: 1, md: 0 },
-              transition: 'opacity 160ms',
-              bgcolor: 'background.paper',
-              '&:hover': { bgcolor: 'errorContainer' },
-              '.MuiCard-root:hover &': { opacity: 1 },
+              top: 4,
+              left: 4,
+              p: 0.5,
+              borderRadius: '8px',
+              bgcolor: 'var(--md-sys-color-surface)',
+              opacity: selected || selectionMode ? 1 : { xs: 1, md: 0 },
+              transition: 'opacity 150ms ease',
+              color: 'var(--md-sys-color-outline)',
+              '&.Mui-checked': { color: 'var(--md-sys-color-primary)' },
             }}
+          />
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 1.5, pr: 0.5, pb: 1, pt: 0.25 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ display: 'block', fontWeight: 500 }}>
+              {entry.name}
+            </Typography>
+            <Typography component="span" variant="caption" noWrap sx={{ display: 'block', opacity: 0.7 }}>
+              {subtitle}
+            </Typography>
+          </Box>
+          <IconButton
+            size="small"
+            aria-label={`${entry.name} 更多操作`}
+            onClick={openMenu}
+            sx={{ color: 'inherit', opacity: 0.75, '&:hover': { opacity: 1 } }}
           >
-            <DeleteOutlineRoundedIcon fontSize="small" />
+            <MoreVertRoundedIcon fontSize="small" />
           </IconButton>
-        </Tooltip>
-      )}
-    </Card>
+        </Box>
+      </Box>
+      {menu}
+    </>
   );
 }

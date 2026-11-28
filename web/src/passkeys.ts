@@ -1,4 +1,4 @@
-import { api, postJson } from './api';
+import { postJson } from './api';
 
 export function b64uToBuffer(value: string): ArrayBuffer {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -79,11 +79,4 @@ export async function loginWithPasskey(): Promise<void> {
       userHandle: response.userHandle ? bufferToB64u(response.userHandle) : null,
     },
   });
-}
-
-export async function listPasskeys(): Promise<Array<{ id: string; label: string; createdAt: string }>> {
-  const session = await api<{ passkeys?: Array<{ id: string; label: string; createdAt: string }> }>(
-    '/api/admin/session',
-  );
-  return session.passkeys ?? [];
 }

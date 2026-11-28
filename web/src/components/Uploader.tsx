@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -14,7 +14,12 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import { api, ApiError, postJson } from '../api';
-import { formatBytes } from '../util';
+import { useConfig } from '../config';
+import { errorMessage } from '../errors';
+import { driveApi, formatBytes, joinPath, parentPath } from '../util';
+import { droppedFiles, selectedFiles, type UploadFile } from '../folder-upload';
+import { privateUploadPrefix } from '../session';
+import type { Space } from '../types';
 
 interface Part {
   partNumber: number;
@@ -42,6 +47,8 @@ type Status = 'queued' | 'uploading' | 'done' | 'error' | 'canceled';
 interface Item {
   id: string;
   file: File;
+  relativePath: string;
+  directory: string;
   status: Status;
   progress: number;
   error?: string;
@@ -50,14 +57,35 @@ interface Item {
 class UploadExpired extends Error {}
 
 const CONCURRENCY = 2;
+const FILE_CONCURRENCY = 2;
 
-function storageKey(path: string, file: File): string {
-  return `md-upload:${path}:${file.name}:${file.size}:${file.lastModified}`;
+function retryDelay(signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      window.clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, 61_000);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
 }
 
-function readSaved(key: string, file: File): SavedUpload | null {
+function storageKey(space: Space, path: string, file: File): string {
+  const prefix = space === 'private' ? privateUploadPrefix : 'md-upload:';
+  return `${prefix}${path}:${file.name}:${file.size}:${file.lastModified}`;
+}
+
+function uploadStorage(space: Space): Storage {
+  return space === 'private' ? sessionStorage : localStorage;
+}
+
+function readSaved(space: Space, key: string, file: File): SavedUpload | null {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = uploadStorage(space).getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SavedUpload;
     if (parsed.name !== file.name || parsed.size !== file.size) return null;
@@ -69,46 +97,50 @@ function readSaved(key: string, file: File): SavedUpload | null {
   }
 }
 
-function writeSaved(key: string, saved: SavedUpload): void {
+function writeSaved(space: Space, key: string, saved: SavedUpload): void {
   try {
-    localStorage.setItem(key, JSON.stringify({ ...saved, savedAt: Date.now() }));
+    uploadStorage(space).setItem(key, JSON.stringify({ ...saved, savedAt: Date.now() }));
   } catch {
     /* storage full: resume is best-effort */
   }
 }
 
-async function initUpload(file: File, path: string, signal: AbortSignal): Promise<InitResponse> {
+async function initUpload(space: Space, file: File, path: string, signal: AbortSignal, onRateLimit: () => void): Promise<InitResponse> {
   const payload = {
     path,
     name: file.name,
     size: file.size,
     contentType: file.type || 'application/octet-stream',
   };
-  try {
-    return await api<InitResponse>('/api/upload/init', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-      signal,
-    });
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 409) {
-      const overwrite = window.confirm(`「${file.name}」已存在，要覆盖吗？`);
-      if (!overwrite) throw new Error('已取消：同名文件已存在');
-      return api<InitResponse>('/api/upload/init', {
+  let overwrite = false;
+  for (;;) {
+    try {
+      return await api<InitResponse>(driveApi(space, 'upload/init'), {
         method: 'POST',
-        body: JSON.stringify({ ...payload, overwrite: true }),
+        body: JSON.stringify({ ...payload, overwrite }),
         signal,
       });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 429) {
+        onRateLimit();
+        await retryDelay(signal);
+        continue;
+      }
+      if (!overwrite && error instanceof ApiError && error.code === 'ALREADY_EXISTS') {
+        overwrite = window.confirm(`「${joinPath(path, file.name)}」已存在，要覆盖吗？`);
+        if (!overwrite) throw new Error('已取消：同名文件已存在');
+        continue;
+      }
+      throw error;
     }
-    throw error;
   }
 }
 
-async function putPart(token: string, partNumber: number, blob: Blob, signal: AbortSignal): Promise<Part> {
+async function putPart(space: Space, token: string, partNumber: number, blob: Blob, signal: AbortSignal): Promise<Part> {
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await fetch(
-      `/api/upload/part?token=${encodeURIComponent(token)}&part=${partNumber}`,
+      `${driveApi(space, 'upload/part')}?token=${encodeURIComponent(token)}&part=${partNumber}`,
       { method: 'PUT', body: blob, credentials: 'same-origin', signal },
     );
     if (response.ok) return (await response.json()) as Part;
@@ -120,15 +152,18 @@ async function putPart(token: string, partNumber: number, blob: Blob, signal: Ab
 }
 
 async function runUpload(
+  space: Space,
   file: File,
   path: string,
   key: string,
   signal: AbortSignal,
   onProgress: (value: number) => void,
+  onRateLimit: () => void,
 ): Promise<void> {
-  let saved = readSaved(key, file);
+  let saved = readSaved(space, key, file);
   if (!saved) {
-    const init = await initUpload(file, path, signal);
+    const init = await initUpload(space, file, path, signal, onRateLimit);
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
     saved = {
       token: init.token,
       partSize: init.partSize,
@@ -137,7 +172,7 @@ async function runUpload(
       name: file.name,
       size: file.size,
     };
-    writeSaved(key, saved);
+    writeSaved(space, key, saved);
   }
   const state = saved;
 
@@ -156,114 +191,180 @@ async function runUpload(
   }
 
   let cursor = 0;
+  let stopped = false;
   const workers = Array.from({ length: Math.min(CONCURRENCY, Math.max(1, pending.length)) }, async () => {
-    while (cursor < pending.length) {
-      if (signal.aborted) throw new DOMException('aborted', 'AbortError');
-      const partNumber = pending[cursor];
-      cursor += 1;
-      const start = (partNumber - 1) * state.partSize;
-      const end = Math.min(start + state.partSize, file.size);
-      const blob = file.slice(start, end);
-      const part = await putPart(state.token, partNumber, blob, signal);
-      done.set(part.partNumber, part);
-      uploadedBytes += blob.size;
-      state.parts = [...done.values()].sort((a, b) => a.partNumber - b.partNumber);
-      writeSaved(key, state);
-      onProgress(Math.min(1, uploadedBytes / file.size));
+    try {
+      while (!stopped && cursor < pending.length) {
+        signal.throwIfAborted();
+        const partNumber = pending[cursor];
+        cursor += 1;
+        const start = (partNumber - 1) * state.partSize;
+        const end = Math.min(start + state.partSize, file.size);
+        const blob = file.slice(start, end);
+        const part = await putPart(space, state.token, partNumber, blob, signal);
+        signal.throwIfAborted();
+        done.set(part.partNumber, part);
+        uploadedBytes += blob.size;
+        state.parts = [...done.values()].sort((a, b) => a.partNumber - b.partNumber);
+        writeSaved(space, key, state);
+        onProgress(Math.min(1, uploadedBytes / file.size));
+      }
+    } catch (error) {
+      stopped = true;
+      throw error;
     }
   });
-  await Promise.all(workers);
+  const results = await Promise.allSettled(workers);
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  signal.throwIfAborted();
 
-  await postJson(`/api/upload/complete?token=${encodeURIComponent(state.token)}`, { parts: state.parts });
-  localStorage.removeItem(key);
+  try {
+    await postJson(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, { parts: state.parts });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'DESTINATION_CHANGED') uploadStorage(space).removeItem(key);
+    if (error instanceof ApiError && error.code === 'BAD_UPLOAD_TOKEN') throw new UploadExpired('上传会话已过期');
+    throw error;
+  }
+  uploadStorage(space).removeItem(key);
 }
 
 export default function Uploader({
+  space,
   path,
   onUploaded,
   onBusyChange,
 }: {
+  space: Space;
   path: string;
   onUploaded: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const { maxUploadBytes } = useConfig();
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const controllers = useRef(new Map<string, AbortController>());
+  const needsRefresh = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const active = controllers.current;
+    return () => {
+      for (const [id, controller] of active) {
+        controller.abort();
+        const item = itemsRef.current.find((entry) => entry.id === id);
+        if (!item) continue;
+        const saved = readSaved(space, storageKey(space, item.directory, item.file), item.file);
+        if (!saved) continue;
+        void postJson(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`)
+          .catch(() => undefined);
+      }
+    };
+  }, [space]);
 
   const busy = items.some((item) => item.status === 'uploading' || item.status === 'queued');
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
 
-  const update = (id: string, patch: Partial<Item>) => {
+  const update = useCallback((id: string, patch: Partial<Item>) => {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
-  };
+  }, []);
 
-  const start = async (item: Item) => {
+  const start = useCallback(async (item: Item) => {
     const controller = new AbortController();
     controllers.current.set(item.id, controller);
     update(item.id, { status: 'uploading', progress: 0, error: undefined });
-    const key = storageKey(path, item.file);
+    const key = storageKey(space, item.directory, item.file);
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-          await runUpload(item.file, path, key, controller.signal, (value) =>
-            update(item.id, { progress: value }),
-          );
+          await runUpload(space, item.file, item.directory, key, controller.signal,
+            (value) => update(item.id, { progress: value, error: undefined }),
+            () => update(item.id, { error: '已达到上传频率限制，稍后自动继续' }));
           break;
         } catch (error) {
           if (attempt === 0 && error instanceof UploadExpired) {
-            localStorage.removeItem(key);
+            uploadStorage(space).removeItem(key);
             continue;
           }
           throw error;
         }
       }
+      needsRefresh.current = true;
       update(item.id, { status: 'done', progress: 1 });
-      onUploaded();
     } catch (error) {
       if (controller.signal.aborted) {
         update(item.id, { status: 'canceled', error: '已取消' });
       } else {
         update(item.id, {
           status: 'error',
-          error: error instanceof Error ? error.message : '上传失败',
+          error: errorMessage(error, '上传失败'),
         });
       }
     } finally {
       controllers.current.delete(item.id);
     }
-  };
+  }, [space, update]);
 
-  const addFiles = (list: FileList | File[]) => {
-    const files = Array.from(list);
-    if (files.length === 0) return;
-    setNotice(null);
-    const next: Item[] = files.map((file) => ({
+  useEffect(() => {
+    if (!busy && needsRefresh.current) {
+      needsRefresh.current = false;
+      onUploaded();
+    }
+  }, [busy, onUploaded]);
+
+  useEffect(() => {
+    for (const item of items) {
+      if (controllers.current.size >= FILE_CONCURRENCY) break;
+      if (item.status === 'queued' && !controllers.current.has(item.id)) void start(item);
+    }
+  }, [items, start]);
+
+  const addFiles = (files: UploadFile[]) => {
+    if (files.length === 0) {
+      setNotice('没有找到可上传的文件。');
+      return;
+    }
+    const accepted = files.filter(({ file }) => file.size > 0 && file.size <= maxUploadBytes);
+    if (accepted.length === 0) {
+      setNotice(`文件必须大于 0 字节，且不能超过 ${formatBytes(maxUploadBytes)}。`);
+      return;
+    }
+    setNotice(accepted.length < files.length
+      ? `已跳过 ${files.length - accepted.length} 个空文件或超过 ${formatBytes(maxUploadBytes)} 的文件。`
+      : null);
+    const next: Item[] = accepted.map(({ file, relativePath }) => ({
       id: crypto.randomUUID(),
       file,
+      relativePath,
+      directory: parentPath(relativePath) ? joinPath(path, parentPath(relativePath)) : path,
       status: 'queued',
       progress: 0,
     }));
     setItems((current) => [...current, ...next]);
-    for (const item of next) void start(item);
   };
 
   const cancel = (item: Item) => {
+    if (item.status === 'queued') {
+      update(item.id, { status: 'canceled', error: '已取消' });
+      return;
+    }
     controllers.current.get(item.id)?.abort();
-    const key = storageKey(path, item.file);
-    const saved = readSaved(key, item.file);
+    const key = storageKey(space, item.directory, item.file);
+    const saved = readSaved(space, key, item.file);
     if (saved) {
-      void postJson(`/api/upload/abort?token=${encodeURIComponent(saved.token)}`).catch(() => undefined);
-      localStorage.removeItem(key);
+      void postJson(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`).catch(() => undefined);
+      uploadStorage(space).removeItem(key);
     }
   };
 
   const retry = (item: Item) => {
-    void start(item);
+    update(item.id, { status: 'queued', progress: 0, error: undefined });
   };
 
   const remove = (id: string) => {
@@ -298,38 +399,46 @@ export default function Uploader({
         onDrop={(event) => {
           event.preventDefault();
           setDragging(false);
-          if (event.dataTransfer.files.length > 0) addFiles(event.dataTransfer.files);
+          void droppedFiles(event.dataTransfer).then(addFiles, () => setNotice('无法读取拖入的文件夹，请重新选择。'));
         }}
         sx={{
-          border: '1.5px dashed',
-          borderColor: dragging ? 'primary.main' : 'divider',
-          borderRadius: 3,
-          p: 3,
+          border: '1px dashed',
+          borderColor: dragging ? 'primary.main' : 'var(--md-sys-color-outline-variant)',
+          borderRadius: '24px',
+          p: { xs: 2, sm: 3 },
           textAlign: 'center',
-          bgcolor: dragging ? 'action.hover' : 'transparent',
+          bgcolor: dragging ? 'var(--md-sys-color-secondary-container)' : 'var(--md-sys-color-surface-container)',
           transition: 'border-color 160ms, background-color 160ms',
         }}
       >
         <CloudUploadRoundedIcon sx={{ fontSize: 40, color: 'primary.main' }} />
         <Typography variant="subtitle2" sx={{ mt: 1 }}>
-          拖拽文件到这里
+          拖拽文件或文件夹到这里
         </Typography>
-        <Typography variant="caption" color="text.secondary" display="block">
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>
           分片 25 MB · 支持断点续传 · 目标目录 {path ? `/${path}` : '（根目录）'}
         </Typography>
         <Button variant="outlined" sx={{ mt: 1.5 }} onClick={() => inputRef.current?.click()}>
           选择文件
         </Button>
+        <Button sx={{ mt: 1.5, ml: 1 }} onClick={() => {
+          folderRef.current?.setAttribute('webkitdirectory', '');
+          folderRef.current?.click();
+        }}>选择文件夹</Button>
         <input
           ref={inputRef}
           type="file"
           multiple
           hidden
           onChange={(event) => {
-            if (event.target.files) addFiles(event.target.files);
+            if (event.target.files) addFiles(selectedFiles(event.target.files));
             event.target.value = '';
           }}
         />
+        <input ref={folderRef} type="file" multiple hidden onChange={(event) => {
+          if (event.target.files) addFiles(selectedFiles(event.target.files));
+          event.target.value = '';
+        }} />
       </Box>
 
       {items.length > 0 && (
@@ -338,8 +447,8 @@ export default function Uploader({
             <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.75 }}>
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-                  <Typography variant="body2" noWrap title={item.file.name}>
-                    {item.file.name}
+                  <Typography variant="body2" noWrap title={item.relativePath}>
+                    {item.relativePath}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
                     {formatBytes(item.file.size)}
@@ -367,7 +476,7 @@ export default function Uploader({
                   </Typography>
                 )}
               </Box>
-              {item.status === 'uploading' && (
+              {(item.status === 'uploading' || item.status === 'queued') && (
                 <Tooltip title="取消">
                   <IconButton size="small" onClick={() => cancel(item)} aria-label="取消上传">
                     <CloseRoundedIcon fontSize="small" />
