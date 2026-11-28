@@ -31,16 +31,22 @@ a {
   text-decoration: none;
 }
 
+.md-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
 .skip-link {
   position: absolute;
-  z-index: 1;
+  z-index: 60;
   top: 8px;
   left: 8px;
-  padding: 12px 16px;
-  border-radius: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
-  transform: translateY(-150%);
+  font-weight: 500;
+  transform: translateY(-160%);
+  transition: transform 160ms ease;
 }
 
 .skip-link:focus {
@@ -66,24 +72,26 @@ a {
 
 .md-morph {
   transition:
-    border-radius 0.45s cubic-bezier(0.34, 1.56, 0.64, 1),
-    transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1),
-    background-color 0.2s ease,
-    color 0.2s ease;
+    border-radius 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 0.25s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    color 0.16s ease;
 }
 
 .md-morph:active {
-  transform: scale(0.975);
+  transform: scale(0.985);
 }
 
 .md-fade-in {
-  animation: md-fade-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: md-fade-in 0.22s cubic-bezier(0.2, 0, 0, 1);
 }
 
 @keyframes md-fade-in {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: translateY(4px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -173,15 +181,15 @@ a {
 
 .md-body code {
   background: var(--md-sys-color-surface-container-highest);
-  padding: 2px 5px;
+  padding: 2px 6px;
   border-radius: 6px;
   font-size: 0.9em;
 }
 
 .md-body pre {
   background: var(--md-sys-color-surface-container-highest);
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
   overflow: auto;
 }
 
@@ -192,7 +200,7 @@ a {
 
 .md-body img {
   max-width: 100%;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .md-body table {
@@ -204,13 +212,13 @@ a {
 .md-body th,
 .md-body td {
   border: 1px solid var(--md-sys-color-outline-variant);
-  padding: 6px 10px;
+  padding: 7px 11px;
   text-align: left;
 }
 
 .md-body blockquote {
   margin: 10px 0;
-  padding-left: 12px;
+  padding: 2px 0 2px 14px;
   border-left: 3px solid var(--md-sys-color-primary);
   color: var(--md-sys-color-on-surface-variant);
 }

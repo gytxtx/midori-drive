@@ -1,10 +1,12 @@
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
+import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import EntryIcon from './EntryIcon';
 import { useAccountScope } from '../account-scope';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
@@ -46,16 +48,16 @@ function Row({ label, value }: { label: string; value: string }) {
       sx={{
         display: 'flex',
         gap: 2,
-        py: 1.25,
+        py: 1.15,
         borderBottom: '1px solid var(--md-sys-color-outline-variant)',
-        fontSize: '0.875rem',
+        fontSize: '0.84375rem',
         '&:last-of-type': { borderBottom: 0 },
       }}
     >
       <Box component="span" sx={{ color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}>
         {label}
       </Box>
-      <Box component="span" sx={{ textAlign: 'right', wordBreak: 'break-word', minWidth: 0, ml: 'auto' }}>
+      <Box component="span" className="md-tabular" sx={{ textAlign: 'right', wordBreak: 'break-word', minWidth: 0, ml: 'auto' }}>
         {value}
       </Box>
     </Box>
@@ -66,8 +68,8 @@ function PreviewBox({ kind, imageUrl }: { kind: FileKind; imageUrl?: string }) {
   return (
     <Box
       sx={{
-        height: 160,
-        borderRadius: '24px',
+        height: 156,
+        borderRadius: '20px',
         bgcolor: 'var(--md-sys-color-surface-container-high)',
         display: 'grid',
         placeItems: 'center',
@@ -78,7 +80,7 @@ function PreviewBox({ kind, imageUrl }: { kind: FileKind; imageUrl?: string }) {
       {imageUrl ? (
         <Box component="img" src={imageUrl} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       ) : (
-        <EntryIcon kind={kind} size={64} />
+        <EntryIcon kind={kind} size={60} />
       )}
     </Box>
   );
@@ -110,16 +112,17 @@ function ActionButton({
       };
 
   return href ? (
-    <Button component="a" href={href} download={download} sx={{ minHeight: 36, px: 1.5, fontSize: '0.8125rem', gap: 0.75, ...sx }}>
+    <Button component="a" href={href} download={download} size="small" sx={{ gap: 0.75, ...sx }}>
       {children}
     </Button>
   ) : (
-    <Button onClick={onClick} sx={{ minHeight: 36, px: 1.5, fontSize: '0.8125rem', gap: 0.75, ...sx }}>
+    <Button onClick={onClick} size="small" sx={{ gap: 0.75, ...sx }}>
       {children}
     </Button>
   );
 }
 
+/** Right-hand M3 inspector showing details and quick actions for the active directory or selection. */
 export default function DetailsPanel({
   folderName,
   path,
@@ -147,10 +150,10 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind="other" />
-        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 500, mb: 1 }}>
+        <Typography component="h2" className="md-tabular" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.5 }}>
           已选择 {selected.length} 项
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
           {selected.length - files.length} 个文件夹 · {files.length} 个文件 · {formatBytes(totalBytes)}
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, mb: 2 }}>
@@ -171,7 +174,7 @@ export default function DetailsPanel({
         {admin && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
             <ActionButton danger onClick={() => onDelete(selected)}>
-              <DeleteOutlineRoundedIcon sx={{ fontSize: 18 }} />
+              <DeleteOutlineRoundedIcon sx={{ fontSize: 17 }} />
               删除所选
             </ActionButton>
           </Box>
@@ -188,54 +191,64 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind={kind} imageUrl={imageUrl} />
-        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 500, mb: 1.5, wordBreak: 'break-word' }}>
+        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 1.5, wordBreak: 'break-word' }}>
           {single.name}
         </Typography>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2.5 }}>
           <ActionButton onClick={() => onOpen(single)}>
-            <OpenInNewRoundedIcon sx={{ fontSize: 18 }} />
+            <OpenInNewRoundedIcon sx={{ fontSize: 17 }} />
             {single.type === 'folder' ? '打开' : '预览'}
           </ActionButton>
           {single.type === 'file' && (
             <>
               <ActionButton href={fileUrl(joinPath(path, single.name), false, space, accountId)} download>
-                <DownloadRoundedIcon sx={{ fontSize: 18 }} />
+                <DownloadRoundedIcon sx={{ fontSize: 17 }} />
                 下载
               </ActionButton>
-              {onShare && <ActionButton onClick={() => onShare(single)}>分享文件</ActionButton>}
-              {onPublish && <ActionButton onClick={() => onPublish(single)}>发布到公开区</ActionButton>}
-              {space === 'public' && <Tooltip title="复制链接">
-                <IconButton
-                  size="small"
-                  onClick={() => onCopyLink(single)}
-                  aria-label="复制链接"
-                  sx={{
-                    width: 36,
-                    height: 36,
-                    bgcolor: 'var(--md-sys-color-surface-container-high)',
-                    color: 'var(--md-sys-color-on-surface-variant)',
-                  }}
-                >
-                  <ContentCopyRoundedIcon sx={{ fontSize: 18 }} />
-                </IconButton>
-              </Tooltip>}
+              {onShare && (
+                <ActionButton onClick={() => onShare(single)}>
+                  <ShareOutlinedIcon sx={{ fontSize: 17 }} />
+                  分享
+                </ActionButton>
+              )}
+              {onPublish && (
+                <ActionButton onClick={() => onPublish(single)}>
+                  <PublishRoundedIcon sx={{ fontSize: 17 }} />
+                  发布
+                </ActionButton>
+              )}
+              {space === 'public' && (
+                <Tooltip title="复制链接">
+                  <IconButton
+                    size="small"
+                    onClick={() => onCopyLink(single)}
+                    aria-label="复制链接"
+                    sx={{
+                      bgcolor: 'var(--md-sys-color-surface-container-high)',
+                      color: 'var(--md-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    <ContentCopyRoundedIcon sx={{ fontSize: 17 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
             </>
           )}
           {admin && (
             <ActionButton danger onClick={() => onDelete([single])}>
-              <DeleteOutlineRoundedIcon sx={{ fontSize: 18 }} />
+              <DeleteOutlineRoundedIcon sx={{ fontSize: 17 }} />
               删除
             </ActionButton>
           )}
         </Box>
-        <Typography variant="caption" sx={{ fontWeight: 600, color: 'var(--md-sys-color-on-surface-variant)' }}>
+        <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
           {kindLabels[kind]}详情
         </Typography>
-        <Box sx={{ mt: 0.5 }}>
+        <Box>
           <Row label="类型" value={kindLabels[kind]} />
           {single.type === 'file' && <Row label="大小" value={formatBytes(single.size)} />}
           {single.type === 'file' && <Row label="修改时间" value={formatDate(single.modified)} />}
-          <Row label="位置" value={path || '全部文件'} />
+          <Row label="位置" value={path ? `/${path}` : '根目录'} />
         </Box>
       </>
     );
@@ -243,43 +256,37 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind="folder" />
-        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 500, mb: 1 }}>
+        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.75 }}>
           {folderName}
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
           当前页 {folderCount} 个文件夹 · {fileCount} 个文件
           {stats
             ? ` · 含子目录 ${stats.folders} 个文件夹 · ${stats.files} 个文件 · ${formatBytes(stats.bytes)}${stats.complete ? '' : '（部分）'}`
             : ''}
         </Typography>
-        <Typography variant="caption" sx={{ fontWeight: 600, color: 'var(--md-sys-color-on-surface-variant)' }}>
+        <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
           文件夹详情
         </Typography>
-        <Box sx={{ mt: 0.5 }}>
+        <Box>
           <Row label="类型" value="文件夹" />
           <Row label="当前页" value={`${folderCount} 个文件夹 · ${fileCount} 个文件`} />
           {stats && <Row label="含子目录" value={`${stats.folders} 个文件夹 · ${stats.files} 个文件`} />}
           {stats && <Row label="合计大小" value={`${formatBytes(stats.bytes)}${stats.complete ? '' : '（部分）'}`} />}
-          <Row label="位置" value={path || '全部文件'} />
+          <Row label="位置" value={path ? `/${path}` : '根目录'} />
         </Box>
       </>
     );
   }
 
   return (
-    <Box
-      sx={{
-        p: { xs: 2.5, md: 2.5 },
-        borderRadius: '28px',
-        bgcolor: 'transparent',
-      }}
-    >
+    <Box sx={{ p: 2.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: '1.125rem', fontWeight: 500 }}>
+        <Typography component="h2" sx={{ flex: 1, fontSize: '1rem', fontWeight: 600 }}>
           详情
         </Typography>
         <IconButton size="small" onClick={onClose} aria-label="关闭详情">
-          <CloseRoundedIcon sx={{ fontSize: 20 }} />
+          <CloseRoundedIcon fontSize="small" />
         </IconButton>
       </Box>
       {body}

@@ -1,22 +1,8 @@
 import type { Permission } from '../../shared/access';
+import type { Entry } from '../../shared/browse';
+export type { Entry, FileEntry, FileKind, FolderEntry } from '../../shared/browse';
 
 export type Space = 'public' | 'private';
-
-export interface FolderEntry {
-  type: 'folder';
-  name: string;
-}
-
-export interface FileEntry {
-  type: 'file';
-  name: string;
-  size: number;
-  modified: string;
-  contentType: string;
-  version?: string;
-}
-
-export type Entry = FolderEntry | FileEntry;
 
 export interface FolderShortcut {
   space: Space;
@@ -32,6 +18,7 @@ export interface ListResponse {
   path: string;
   entries: Entry[];
   cursor: string | null;
+  rootMount?: { writable: boolean; namedMounts: string[] };
 }
 
 export interface Stats {
@@ -105,5 +92,3 @@ export interface PublishJob {
   error: 'SOURCE_CHANGED' | 'DESTINATION_CHANGED' | 'COPY_FAILED' | null;
   createdAt: number;
 }
-
-export type FileKind = 'folder' | 'image' | 'video' | 'audio' | 'markdown' | 'text' | 'pdf' | 'archive' | 'apk' | 'other';

@@ -5,13 +5,7 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   Divider,
   IconButton,
   Stack,
@@ -19,22 +13,23 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
-import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
-import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import DevicesRoundedIcon from '@mui/icons-material/DevicesRounded';
+import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
+import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { deleteJson, postJson, putJson } from '../api';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
+import PageHeader from '../components/ui/PageHeader';
+import StatusChip from '../components/ui/StatusChip';
 import { useConfig } from '../config';
 import { errorMessage } from '../errors';
-import { announceLogout, useSession } from '../session';
 import { passkeysSupported, registerPasskey } from '../passkeys';
-import { formatDate } from '../util';
+import { announceLogout, useSession } from '../session';
 import type { PasskeyInfo } from '../types';
-
-const card = { borderRadius: '24px', bgcolor: 'var(--md-sys-color-surface-container)' };
+import { formatDate } from '../util';
 
 export default function AccountPage() {
   const { ready, session, refresh } = useSession();
@@ -56,7 +51,13 @@ export default function AccountPage() {
     setDisplayName(session.displayName ?? '');
   }, [session.displayName]);
 
-  if (!ready) return <Box sx={{ p: 4 }}><CircularProgress size={28} aria-label="正在验证登录状态" /></Box>;
+  if (!ready) {
+    return (
+      <Box sx={{ p: 4, display: 'grid', placeItems: 'center' }}>
+        <CircularProgress size={28} aria-label="正在验证登录状态" />
+      </Box>
+    );
+  }
   if (!session.authenticated) return <Navigate to="/login?next=/account" replace />;
 
   const saveProfile = async () => {
@@ -159,72 +160,106 @@ export default function AccountPage() {
   const passkeys = session.passkeys ?? [];
 
   return (
-    <Box sx={{ maxWidth: 860, mx: 'auto', px: { xs: 2, md: 4 }, pt: 2, pb: { xs: 12, md: 4 } }}>
+    <Box sx={{ maxWidth: 880, mx: 'auto', px: { xs: 2, md: 3 }, pt: { xs: 1.5, md: 2.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 } }}>
       <Stack spacing={2.5}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '1.5rem', sm: '2rem' } }}>账号</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
-              已登录为 {session.username} · {session.role === 'administrator' ? '管理员' : '成员'}
-            </Typography>
-          </Box>
-          <Button variant="outlined" startIcon={<LogoutRoundedIcon />} onClick={() => void logout()} disabled={busy !== null}>
-            退出登录
-          </Button>
-        </Box>
+        <PageHeader
+          title="个人账号与安全"
+          subtitle={`已登录为 ${session.username}`}
+          badge={
+            <StatusChip
+              label={session.role === 'administrator' ? '管理员' : '成员'}
+              tone={session.role === 'administrator' ? 'primary' : 'neutral'}
+            />
+          }
+          actions={
+            <Button variant="outlined" startIcon={<LogoutRoundedIcon />} onClick={() => void logout()} disabled={busy !== null}>
+              退出登录
+            </Button>
+          }
+        />
 
         {forced && <Alert severity="warning">管理员已重置你的密码，请先设置新密码再继续使用。</Alert>}
         {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
         {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
 
-        <Card component="section" elevation={0} sx={card}>
-          <CardContent>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <PersonOutlineRoundedIcon color="primary" />
-              <Typography component="h2" variant="h6">资料</Typography>
-            </Stack>
-            <Stack spacing={2} sx={{ mt: 2, maxWidth: 420 }}>
-              <TextField label="用户名" value={session.username ?? ''} slotProps={{ input: { readOnly: true } }}
-                helperText="用户名用于登录，创建后不可修改" />
-              <TextField label="显示名" value={displayName} onChange={(event) => setDisplayName(event.target.value)}
-                helperText="留空则显示用户名" />
-              <Box>
-                <Button variant="contained" onClick={() => void saveProfile()} disabled={busy !== null}>保存资料</Button>
-              </Box>
-            </Stack>
-          </CardContent>
-        </Card>
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
+          <Card component="section">
+            <CardContent sx={{ p: 3 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <PersonOutlineRoundedIcon color="primary" />
+                <Typography component="h2" variant="h6">基本资料</Typography>
+              </Stack>
+              <Stack spacing={2} sx={{ mt: 2 }}>
+                <TextField
+                  label="用户名"
+                  value={session.username ?? ''}
+                  slotProps={{ input: { readOnly: true } }}
+                  helperText="用户名用于登录，创建后不可修改"
+                />
+                <TextField
+                  label="显示名"
+                  value={displayName}
+                  onChange={(event) => setDisplayName(event.target.value)}
+                  helperText="留空则显示用户名"
+                />
+                <Box>
+                  <Button variant="contained" onClick={() => void saveProfile()} disabled={busy !== null}>
+                    保存资料
+                  </Button>
+                </Box>
+              </Stack>
+            </CardContent>
+          </Card>
 
-        <Card component="section" elevation={0} sx={card}>
-          <CardContent>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <KeyRoundedIcon color="primary" />
-              <Typography component="h2" variant="h6">修改密码</Typography>
-            </Stack>
-            <Stack spacing={2} sx={{ mt: 2, maxWidth: 420 }}>
-              <TextField label="当前密码" type="password" value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" />
-              <TextField label="新密码" type="password" value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password"
-                helperText={`至少 ${passwordMinLength} 个字符`} />
-              <TextField label="确认新密码" type="password" value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" />
-              <Box>
-                <Button variant="contained" onClick={() => void changePassword()}
-                  disabled={busy !== null || !currentPassword || newPassword.length < passwordMinLength || !confirmPassword}>
-                  更新密码
-                </Button>
-              </Box>
-            </Stack>
-          </CardContent>
-        </Card>
+          <Card component="section">
+            <CardContent sx={{ p: 3 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <KeyRoundedIcon color="primary" />
+                <Typography component="h2" variant="h6">修改密码</Typography>
+              </Stack>
+              <Stack spacing={2} sx={{ mt: 2 }}>
+                <TextField
+                  label="当前密码"
+                  type="password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  autoComplete="current-password"
+                />
+                <TextField
+                  label="新密码"
+                  type="password"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  autoComplete="new-password"
+                  helperText={`至少 ${passwordMinLength} 个字符`}
+                />
+                <TextField
+                  label="确认新密码"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  autoComplete="new-password"
+                />
+                <Box>
+                  <Button
+                    variant="contained"
+                    onClick={() => void changePassword()}
+                    disabled={busy !== null || !currentPassword || newPassword.length < passwordMinLength || !confirmPassword}
+                  >
+                    更新密码
+                  </Button>
+                </Box>
+              </Stack>
+            </CardContent>
+          </Card>
+        </Box>
 
-        <Card component="section" elevation={0} sx={card}>
-          <CardContent>
+        <Card component="section">
+          <CardContent sx={{ p: 3 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <FingerprintRoundedIcon color="primary" />
               <Typography component="h2" variant="h6" sx={{ flex: 1 }}>通行密钥</Typography>
-              <Chip size="small" label={`${passkeys.length} 把`} />
+              <StatusChip label={`${passkeys.length} 把`} tone={passkeys.length > 0 ? 'primary' : 'neutral'} />
             </Box>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               使用系统指纹、面容、PIN 或硬件安全密钥登录。密码始终保留，作为恢复手段。
@@ -234,11 +269,13 @@ export default function AccountPage() {
             ) : (
               <Stack divider={<Divider flexItem />} sx={{ mt: 2 }}>
                 {passkeys.map((item) => (
-                  <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1 }}>
+                  <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
                     <FingerprintRoundedIcon color="primary" fontSize="small" />
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography variant="body2" noWrap>{item.label}</Typography>
-                      <Typography variant="caption" color="text.secondary">添加于 {formatDate(item.createdAt)}</Typography>
+                      <Typography variant="body2" fontWeight={500} noWrap>{item.label}</Typography>
+                      <Typography variant="caption" color="text.secondary" className="md-tabular">
+                        添加于 {formatDate(item.createdAt)}
+                      </Typography>
                     </Box>
                     <Tooltip title="删除">
                       <IconButton onClick={() => setPendingPasskey(item)} aria-label={`删除通行密钥 ${item.label}`}>
@@ -249,11 +286,20 @@ export default function AccountPage() {
                 ))}
               </Stack>
             )}
-            <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap' }}>
-              <TextField label="名称（可选）" value={passkeyLabel} onChange={(event) => setPasskeyLabel(event.target.value)}
-                sx={{ flex: '1 1 180px' }} />
-              <Button variant="contained" startIcon={<FingerprintRoundedIcon />} onClick={() => void addPasskey()}
-                disabled={busy !== null || !passkeysSupported()}>
+            <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+              <TextField
+                size="small"
+                label="名称（可选）"
+                value={passkeyLabel}
+                onChange={(event) => setPasskeyLabel(event.target.value)}
+                sx={{ flex: '1 1 200px', maxWidth: 320 }}
+              />
+              <Button
+                variant="contained"
+                startIcon={<FingerprintRoundedIcon />}
+                onClick={() => void addPasskey()}
+                disabled={busy !== null || !passkeysSupported()}
+              >
                 {busy === 'passkey-add' ? '等待验证…' : '添加通行密钥'}
               </Button>
             </Box>
@@ -265,35 +311,32 @@ export default function AccountPage() {
           </CardContent>
         </Card>
 
-        <Card component="section" elevation={0} sx={card}>
-          <CardContent>
+        <Card component="section">
+          <CardContent sx={{ p: 3 }}>
             <Stack direction="row" spacing={1} alignItems="center">
               <DevicesRoundedIcon color="primary" />
-              <Typography component="h2" variant="h6">会话</Typography>
+              <Typography component="h2" variant="h6">设备会话</Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               如果怀疑密码泄露，可以退出除当前设备以外的所有会话。修改密码也会自动执行。
             </Typography>
-            <Button sx={{ mt: 1.5 }} variant="outlined" onClick={() => void revokeOthers()} disabled={busy !== null}>
+            <Button sx={{ mt: 2 }} variant="outlined" onClick={() => void revokeOthers()} disabled={busy !== null}>
               退出其他会话
             </Button>
           </CardContent>
         </Card>
       </Stack>
 
-      <Dialog open={Boolean(pendingPasskey)} onClose={() => busy === null && setPendingPasskey(null)}
-        fullWidth maxWidth="xs" aria-labelledby="remove-passkey-title">
-        <DialogTitle id="remove-passkey-title">删除通行密钥</DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ overflowWrap: 'anywhere' }}>
-            确定要删除「{pendingPasskey?.label}」吗？
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button autoFocus onClick={() => setPendingPasskey(null)} disabled={busy !== null}>取消</Button>
-          <Button variant="contained" color="error" onClick={() => void removePasskey()} disabled={busy !== null}>删除</Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={Boolean(pendingPasskey)}
+        title="删除通行密钥"
+        description={`确定要删除「${pendingPasskey?.label ?? ''}」吗？`}
+        confirmLabel="删除"
+        danger
+        busy={busy !== null}
+        onClose={() => setPendingPasskey(null)}
+        onConfirm={() => void removePasskey()}
+      />
     </Box>
   );
 }

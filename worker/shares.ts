@@ -3,6 +3,7 @@ import { backendForMount } from './storage-runtime';
 import type { StorageBackend } from './backends/types';
 import { bytesToHex, hexToBytes, hmac, signJson, timingSafeEqual, verifyJson } from './crypto';
 import { getCookie, HttpError, serializeCookie } from './http';
+import { catalogMountPath, logicalCatalogPath } from './mounts';
 import { serveObject, toFileEntry, type FileEntry } from './r2';
 import type { Env } from './types';
 import type { Account } from './accounts';
@@ -30,16 +31,18 @@ export async function createShare(
   password?: string,
 ) {
   const state = driveState(env);
-  const reference = await state.privateFile(ownerId, path);
-  if (!reference || reference.version !== version) throw new HttpError(409, 'SOURCE_CHANGED');
-  const mount = await state.mountById(reference.mountId);
-  if (!mount?.enabled) throw new HttpError(409, 'SOURCE_CHANGED');
+  const target = await state.locatePath('private', path);
+  if (!target?.rel) throw new HttpError(409, 'SOURCE_CHANGED');
+  const { mount, rel } = target;
+  const catalogPath = catalogMountPath(mount.name, rel);
+  const reference = await state.privateFile(ownerId, catalogPath);
+  if (!reference || reference.mountId !== mount.id || reference.version !== version) throw new HttpError(409, 'SOURCE_CHANGED');
   const file = await (await backendForMount(env, mount)).head(reference.objectKey);
   if (file?.revision !== version) throw new HttpError(409, 'SOURCE_CHANGED');
   const id = crypto.randomUUID();
   const proof = password ? bytesToHex(await passwordProof(env, id, password)) : null;
   const share = await state.createShare(
-    ownerId, path, version, days, createdBy, reference.objectKey, reference.mountId, id, proof,
+    ownerId, catalogPath, version, days, createdBy, reference.objectKey, reference.mountId, id, proof,
   );
   if (!share) throw new HttpError(409, 'SOURCE_CHANGED');
   return shareView({ ...share, ownerUsername }, 'active');
@@ -49,7 +52,7 @@ function shareView(share: ShareRecord, status: 'active' | 'revoked' | 'expired' 
   const { id, path, createdAt, createdBy, expiresAt, views, passwordProof, ownerUsername } = share;
   return {
     id,
-    path,
+    path: logicalCatalogPath(path),
     createdAt,
     createdBy,
     owner: ownerUsername ?? createdBy,

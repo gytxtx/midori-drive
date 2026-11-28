@@ -1,80 +1,148 @@
+import { useEffect, useState } from 'react';
 import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
-import GroupRoundedIcon from '@mui/icons-material/GroupRounded';
-import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
+import GroupRoundedIcon from '@mui/icons-material/GroupRounded';
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
+import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
 import { Link } from 'react-router-dom';
+import { api } from '../api';
+import AdminShell from '../components/AdminShell';
+import { hasPermission, useSession } from '../session';
+import type { AccountSummary, Invite } from '../types';
+import { formatBytes } from '../util';
 
-const card = { borderRadius: '24px', bgcolor: 'var(--md-sys-color-surface-container)' };
+interface StorageSnapshot {
+  backends: { id: string }[];
+  mounts: { id: string; enabled: boolean }[];
+}
 
 export default function AdminPage() {
+  const { session } = useSession();
+  const canAccounts = hasPermission(session, 'accounts:manage');
+  const canStorage = hasPermission(session, 'storage:manage');
+  const [userStats, setUserStats] = useState<{ accounts: number; activeInvites: number; bytes: number } | null>(null);
+  const [storageStats, setStorageStats] = useState<{ backends: number; mounts: number; activeMounts: number } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (canAccounts) {
+      api<{ accounts: AccountSummary[]; invites: Invite[] }>('/api/admin/accounts')
+        .then((data) => {
+          if (cancelled) return;
+          const now = Date.now();
+          setUserStats({
+            accounts: data.accounts.length,
+            activeInvites: data.invites.filter((inv) => !inv.usedAt && !inv.revokedAt && inv.expiresAt > now).length,
+            bytes: data.accounts.reduce((sum, acc) => sum + acc.usage.bytes, 0),
+          });
+        })
+        .catch(() => undefined);
+    }
+    if (canStorage) {
+      api<StorageSnapshot>('/api/admin/storage')
+        .then((data) => {
+          if (cancelled) return;
+          setStorageStats({
+            backends: data.backends.length,
+            mounts: data.mounts.length,
+            activeMounts: data.mounts.filter((m) => m.enabled).length,
+          });
+        })
+        .catch(() => undefined);
+    }
+    return () => { cancelled = true; };
+  }, [canAccounts, canStorage]);
+
   return (
-    <Box sx={{ maxWidth: 960, mx: 'auto', px: { xs: 2, md: 4 }, pt: 2, pb: { xs: 12, md: 4 } }}>
-      <Stack spacing={2.5}>
-        <Box>
-          <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '1.5rem', sm: '2rem' } }}>管理</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            管理账号、邀请链接与存储位置。
-          </Typography>
-        </Box>
-
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
-          <Card component="section" elevation={0} sx={card}>
-            <CardContent>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <GroupRoundedIcon color="primary" />
-                <Typography component="h2" variant="h6">账号</Typography>
+    <AdminShell title="管理控制台" subtitle="管理账号权限、邀请链接、存储后端与空间挂载。">
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+        {canAccounts && (
+          <Card component="section">
+            <CardContent sx={{ p: 3 }}>
+              <Stack direction="row" spacing={1.25} alignItems="center">
+                <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-primary-container)', color: 'var(--md-sys-color-on-primary-container)' }}>
+                  <GroupRoundedIcon />
+                </Box>
+                <Box sx={{ flex: 1 }}>
+                  <Typography component="h2" variant="h6">账号与邀请</Typography>
+                  <Typography variant="caption" color="text.secondary" className="md-tabular">
+                    {userStats
+                      ? `${userStats.accounts} 个账号 · ${userStats.activeInvites} 条可用邀请 · 私有已用 ${formatBytes(userStats.bytes)}`
+                      : '创建邀请链接、管理成员角色与密码重置'}
+                  </Typography>
+                </Box>
               </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                创建邀请链接、禁用账号、重置密码、调整角色，或打开某个账号的空间。
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                创建一次性邀请链接，禁用账号、调整角色、重置密码或进入任意成员的私有空间协助整理文件。
               </Typography>
-              <Button component={Link} to="/admin/users" variant="contained" sx={{ mt: 2 }}>管理账号</Button>
+              <Button component={Link} to="/admin/users" variant="contained" sx={{ mt: 2.5 }}>
+                管理账号
+              </Button>
             </CardContent>
           </Card>
+        )}
 
-          <Card component="section" elevation={0} sx={card}>
-            <CardContent>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <StorageRoundedIcon color="primary" />
-                <Typography component="h2" variant="h6">存储</Typography>
+        {canStorage && (
+          <Card component="section">
+            <CardContent sx={{ p: 3 }}>
+              <Stack direction="row" spacing={1.25} alignItems="center">
+                <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-secondary-container)', color: 'var(--md-sys-color-on-secondary-container)' }}>
+                  <StorageRoundedIcon />
+                </Box>
+                <Box sx={{ flex: 1 }}>
+                  <Typography component="h2" variant="h6">存储与挂载</Typography>
+                  <Typography variant="caption" color="text.secondary" className="md-tabular">
+                    {storageStats
+                      ? `${storageStats.backends} 个后端 · ${storageStats.activeMounts}/${storageStats.mounts} 个挂载启用中`
+                      : '配置 R2 原生绑定与 S3 兼容存储后端'}
+                  </Typography>
+                </Box>
               </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                添加 S3 兼容后端、管理挂载、设置只读或卸载存储位置。
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                添加 R2 或 S3 兼容后端、管理公开区/私有区挂载前缀、设置只读策略、导入已有对象或卸载恢复。
               </Typography>
-              <Button component={Link} to="/admin/storage" variant="contained" sx={{ mt: 2 }}>管理存储</Button>
+              <Button component={Link} to="/admin/storage" variant="contained" sx={{ mt: 2.5 }}>
+                管理存储
+              </Button>
             </CardContent>
           </Card>
+        )}
 
-          <Card component="section" elevation={0} sx={card}>
-            <CardContent>
-              <Stack direction="row" spacing={1} alignItems="center">
+        <Card component="section">
+          <CardContent sx={{ p: 3 }}>
+            <Stack direction="row" spacing={1.25} alignItems="center">
+              <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-surface-container-high)' }}>
                 <FolderRoundedIcon color="primary" />
-                <Typography component="h2" variant="h6">我的空间</Typography>
-              </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                进入自己的私有区；管理员也可以在账号页打开其他成员的空间。
-              </Typography>
-              <Button component={Link} to="/private" sx={{ mt: 2 }}>打开我的空间</Button>
-            </CardContent>
-          </Card>
+              </Box>
+              <Typography component="h2" variant="h6">我的空间</Typography>
+            </Stack>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              进入自己的私有空间管理文件；如需查看其他成员的目录，可在左侧栏「切换其他账号空间」快速切换。
+            </Typography>
+            <Button component={Link} to="/private" variant="outlined" sx={{ mt: 2.5 }}>
+              打开我的空间
+            </Button>
+          </CardContent>
+        </Card>
 
-          <Card component="section" elevation={0} sx={card}>
-            <CardContent>
-              <Stack direction="row" spacing={1} alignItems="center">
+        <Card component="section">
+          <CardContent sx={{ p: 3 }}>
+            <Stack direction="row" spacing={1.25} alignItems="center">
+              <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-surface-container-high)' }}>
                 <PublicRoundedIcon color="primary" />
-                <Typography component="h2" variant="h6">公开区</Typography>
-              </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                公开区对访客开放；发布任务会把私有文件复制到这里。
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-                <Button component={Link} to="/">浏览公开区</Button>
-                <Button component={Link} to="/publish">发布任务</Button>
-              </Stack>
-            </CardContent>
-          </Card>
-        </Box>
-      </Stack>
-    </Box>
+              </Box>
+              <Typography component="h2" variant="h6">公开区与发布</Typography>
+            </Stack>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              公开区对访客开放浏览与下载；私有文件可通过后台发布任务复制到公开区。
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ mt: 2.5 }}>
+              <Button component={Link} to="/" variant="outlined">浏览公开区</Button>
+              <Button component={Link} to="/publish" variant="outlined">发布任务</Button>
+            </Stack>
+          </CardContent>
+        </Card>
+      </Box>
+    </AdminShell>
   );
 }

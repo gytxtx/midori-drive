@@ -30,17 +30,19 @@ export type MountRecord = {
   name: string;
   backendId: string;
   rootPrefix: string;
+  prefixRevision: number;
   writable: boolean;
   enabled: boolean;
   sortOrder: number;
 };
 
+export type MountInput = Pick<MountRecord, 'space' | 'name' | 'rootPrefix'> & { writable?: boolean };
+
 /** A mount plus the backend fields needed to build an adapter. */
 export type ResolvedMount = MountRecord & { kind: BackendKind; config: BackendConfig };
 
-export const DEFAULT_PUBLIC_MOUNT_ID = 'mount-r2-public';
-export const DEFAULT_PRIVATE_MOUNT_ID = 'mount-r2-private';
-export const DEFAULT_MOUNT_NAME = 'r2';
+export const LEGACY_PRIVATE_MOUNT_ID = 'mount-r2-private';
+export const ROOT_MOUNT_NAME = '/';
 
 export function ensurePrefix(value: string): string {
   if (!value || value.endsWith('/')) return value;
@@ -55,11 +57,25 @@ export function splitMountPath(path: string): { mountName: string; rel: string }
   return { mountName: path.slice(0, slash), rel: path.slice(slash + 1) };
 }
 
-/** Path inside the mount; throws when the path has no mount segment. */
-export function relInMount(path: string): { mountName: string; rel: string } {
-  const split = splitMountPath(path);
-  if (!split) throw new HttpError(400, 'MOUNT_REQUIRED', '请先进入一个存储位置。');
-  return split;
+export function logicalMountPath(name: string, rel: string): string {
+  return name === ROOT_MOUNT_NAME ? rel : catalogMountPath(name, rel);
+}
+
+export function mountRelativePath(name: string, logicalPath: string): string | null {
+  if (name === ROOT_MOUNT_NAME) return logicalPath;
+  if (logicalPath === name) return '';
+  const prefix = `${name}/`;
+  return logicalPath.startsWith(prefix) ? logicalPath.slice(prefix.length) : null;
+}
+
+/** Root catalog paths start with two slashes so named mounts keep their own keys. */
+export function catalogMountPath(name: string, rel: string): string {
+  return rel ? `${name}/${rel}` : name;
+}
+
+export function logicalCatalogPath(path: string): string {
+  if (path === ROOT_MOUNT_NAME) return '';
+  return path.startsWith('//') ? path.slice(2) : path;
 }
 
 export function mountKeyPrefix(mount: MountRecord, username?: string): string {
@@ -75,7 +91,9 @@ export function backendFor(env: Env, backend: BackendRecord, credentials?: S3Cre
     if (binding !== 'BUCKET' && binding !== 'PRIVATE_BUCKET') {
       throw new HttpError(503, 'BACKEND_UNAVAILABLE', '存储后端配置不完整。');
     }
-    return r2Backend(env[binding]);
+    const bucket = env[binding];
+    if (!bucket) throw new HttpError(503, 'BACKEND_UNAVAILABLE', 'Worker 尚未配置该 R2 绑定。');
+    return r2Backend(bucket);
   }
   if (backend.kind === 's3') {
     const { endpoint, region, bucket, addressingMode, signPayload } = backend.config;

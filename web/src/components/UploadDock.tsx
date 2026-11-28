@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import { Alert, Box, Button, Collapse, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
+import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
+import { useUploadQueue, type UploadItem } from '../upload-queue';
+import { formatBytes } from '../util';
+
+function statusText(item: UploadItem): string {
+  switch (item.status) {
+    case 'queued':
+      return '等待中';
+    case 'uploading':
+      return `${Math.round(item.progress * 100)}%`;
+    case 'done':
+      return '已完成';
+    case 'canceled':
+      return '已取消';
+    case 'error':
+      return '失败';
+  }
+}
+
+/** Floating bottom-right upload dock allowing non-blocking directory browsing. */
+export default function UploadDock() {
+  const { items, notice, clearNotice, busy, cancelItem, retryItem, removeItem, clearCompleted } = useUploadQueue();
+  const [collapsed, setCollapsed] = useState(false);
+
+  if (items.length === 0 && !notice) return null;
+
+  const doneCount = items.filter((item) => item.status === 'done').length;
+  const errorCount = items.filter((item) => item.status === 'error').length;
+  const activeCount = items.filter((item) => item.status === 'uploading' || item.status === 'queued').length;
+  const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0);
+  const uploadedBytes = items.reduce((sum, item) => {
+    if (item.status === 'done') return sum + item.file.size;
+    if (item.status === 'uploading') return sum + item.file.size * item.progress;
+    return sum;
+  }, 0);
+  const overallProgress = totalBytes > 0 ? Math.round((uploadedBytes / totalBytes) * 100) : 0;
+
+  const headerTitle = busy
+    ? `正在上传 ${activeCount} 项 (${overallProgress}%)`
+    : errorCount > 0
+      ? `上传结束 · ${doneCount} 成功，${errorCount} 失败`
+      : items.length > 0
+        ? `已完成 ${doneCount} 项上传`
+        : '上传提示';
+
+  return (
+    <Paper
+      role="region"
+      aria-label="上传队列"
+      elevation={0}
+      className="md-fade-in"
+      sx={{
+        position: 'fixed',
+        right: { xs: 12, sm: 24 },
+        bottom: { xs: 'calc(76px + env(safe-area-inset-bottom))', md: 20 },
+        width: { xs: 'calc(100vw - 24px)', sm: 380 },
+        maxWidth: 'calc(100vw - 24px)',
+        zIndex: 50,
+        borderRadius: '24px',
+        overflow: 'hidden',
+        bgcolor: 'var(--md-sys-color-surface-container-high)',
+        border: '1px solid var(--md-sys-color-outline-variant)',
+        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.2)',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          px: 2,
+          py: 1.25,
+          bgcolor: 'var(--md-sys-color-surface-container-highest)',
+        }}
+      >
+        <CloudUploadRoundedIcon sx={{ fontSize: 20, color: 'var(--md-sys-color-primary)', flexShrink: 0 }} />
+        <Typography variant="subtitle2" noWrap className="md-tabular" sx={{ flex: 1, minWidth: 0 }}>
+          {headerTitle}
+        </Typography>
+        {items.length > 0 && (
+          <Tooltip title={collapsed ? '展开队列' : '收起队列'}>
+            <IconButton size="small" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? '展开队列' : '收起队列'}>
+              {collapsed ? <ExpandLessRoundedIcon fontSize="small" /> : <ExpandMoreRoundedIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+        )}
+        {!busy && (
+          <Tooltip title="关闭">
+            <IconButton size="small" onClick={clearCompleted} aria-label="关闭上传队列">
+              <CloseRoundedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Box>
+
+      {busy && collapsed && (
+        <LinearProgress variant="determinate" value={overallProgress} sx={{ height: 3, borderRadius: 0 }} />
+      )}
+
+      <Collapse in={!collapsed}>
+        {notice && (
+          <Alert severity="info" onClose={clearNotice} sx={{ m: 1.5, mb: items.length ? 0.5 : 1.5 }}>
+            {notice}
+          </Alert>
+        )}
+
+        {items.length > 0 && (
+          <>
+            <Box sx={{ maxHeight: 280, overflowY: 'auto', px: 2, py: 1 }}>
+              {items.map((item) => (
+                <Box
+                  key={item.id}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    py: 1,
+                    borderBottom: '1px solid var(--md-sys-color-outline-variant)',
+                    '&:last-of-type': { borderBottom: 0 },
+                  }}
+                >
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1 }}>
+                      <Typography variant="body2" noWrap title={item.relativePath} sx={{ fontWeight: 500 }}>
+                        {item.relativePath}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" className="md-tabular" sx={{ flexShrink: 0 }}>
+                        {formatBytes(item.file.size)}
+                      </Typography>
+                    </Box>
+                    {(item.status === 'uploading' || item.status === 'queued') && (
+                      <LinearProgress
+                        variant="determinate"
+                        value={Math.round(item.progress * 100)}
+                        sx={{ mt: 0.75 }}
+                      />
+                    )}
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 0.35, gap: 1 }}>
+                      <Typography variant="caption" color={item.status === 'error' ? 'error' : 'text.secondary'} noWrap>
+                        {item.error || `${item.target.space === 'private' ? '我的空间' : '公开区'} · ${item.directory ? `/${item.directory}` : '根目录'}`}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" className="md-tabular" sx={{ flexShrink: 0 }}>
+                        {statusText(item)}
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  {(item.status === 'uploading' || item.status === 'queued') && (
+                    <Tooltip title="取消">
+                      <IconButton size="small" onClick={() => cancelItem(item)} aria-label="取消上传">
+                        <CloseRoundedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  {item.status === 'error' && (
+                    <Tooltip title="重试">
+                      <IconButton size="small" onClick={() => retryItem(item)} aria-label="重试上传">
+                        <ReplayRoundedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  {item.status === 'done' && <CheckCircleRoundedIcon color="success" sx={{ fontSize: 18 }} />}
+                  {(item.status === 'done' || item.status === 'canceled' || item.status === 'error') && (
+                    <Tooltip title="移除">
+                      <IconButton size="small" onClick={() => removeItem(item.id)} aria-label="移除">
+                        <CloseRoundedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                </Box>
+              ))}
+            </Box>
+
+            {doneCount + errorCount > 0 && (
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 2, pb: 1.25 }}>
+                <Button size="small" onClick={clearCompleted}>
+                  {busy ? '清理已完成' : '清空列表'}
+                </Button>
+              </Box>
+            )}
+          </>
+        )}
+      </Collapse>
+    </Paper>
+  );
+}

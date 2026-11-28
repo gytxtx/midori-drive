@@ -1,22 +1,35 @@
 import { useEffect, useState } from 'react';
-import { Box, IconButton, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  IconButton,
+  Menu,
+  MenuItem,
+  Select,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import AddRoundedIcon from '@mui/icons-material/AddRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
+import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
+import DriveFolderUploadOutlinedIcon from '@mui/icons-material/DriveFolderUploadOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import LockRoundedIcon from '@mui/icons-material/LockRounded';
+import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
-import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
-import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded';
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
-import { hasPermission, useSession } from '../session';
 import { useConfig } from '../config';
+import { hasPermission, useSession } from '../session';
 import type { AccountSummary, Stats } from '../types';
+import { useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
 
 interface Props {
@@ -30,12 +43,12 @@ const navSx = (active: boolean) => ({
   display: 'flex',
   alignItems: 'center',
   gap: 1.5,
-  height: 48,
-  px: 2.5,
+  height: 44,
+  px: 2,
   borderRadius: 999,
   textDecoration: 'none',
   fontSize: '0.875rem',
-  fontWeight: 500,
+  fontWeight: active ? 600 : 500,
   color: active ? 'var(--md-sys-color-on-secondary-container)' : 'var(--md-sys-color-on-surface-variant)',
   bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
   transition: 'background-color 160ms ease, color 160ms ease',
@@ -50,21 +63,41 @@ const navSx = (active: boolean) => ({
   },
 });
 
+function SectionLabel({ children }: { children: string }) {
+  return (
+    <Typography
+      variant="overline"
+      color="text.secondary"
+      sx={{ display: 'block', px: 2, pt: 1.5, pb: 0.5, letterSpacing: '0.06em' }}
+    >
+      {children}
+    </Typography>
+  );
+}
+
+/** Primary desktop sidebar and mobile drawer with '+ 新建' action, categorized nav, and usage summary. */
 export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { session } = useSession();
   const { siteName } = useConfig();
+  const { activeTarget, openFilePicker, openFolderPicker } = useUploadQueue();
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  const [newAnchor, setNewAnchor] = useState<HTMLElement | null>(null);
+
   const onFiles = pathname === '/' || pathname.startsWith('/browse');
   const onPrivate = pathname === '/private' || pathname.startsWith('/private/');
   const onAdmin = pathname.startsWith('/admin');
-  const onAccount = pathname === '/account';
   const selectedAccount = onPrivate ? (params.get('account') ?? '') : '';
   const canManageAccounts = hasPermission(session, 'accounts:manage');
   const canManageStorage = hasPermission(session, 'storage:manage');
   const canManage = canManageAccounts || canManageStorage;
+  const canUploadPrivate = hasPermission(session, 'private:upload');
+  const hasActivityLinks =
+    hasPermission(session, 'shortcuts:manage') ||
+    hasPermission(session, 'shares:manage') ||
+    hasPermission(session, 'publish:manage');
 
   useEffect(() => {
     if (!canManageAccounts) return;
@@ -80,11 +113,20 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
     navigate(accountId ? `/private?account=${encodeURIComponent(accountId)}` : '/private');
   };
 
+  const canNewInBrowse = Boolean(activeTarget && (activeTarget.canUpload || activeTarget.canManage));
+  const fallbackPrivateUpload = !activeTarget && canUploadPrivate;
+  const canTriggerNew = canNewInBrowse || fallbackPrivateUpload;
+  const uploadDestination = activeTarget
+    ? { space: activeTarget.space, path: activeTarget.path, accountId: activeTarget.accountId }
+    : { space: 'private' as const, path: '' };
+
   const usage = session.authenticated ? privateTotal : total;
   const usageLabel = session.authenticated ? '我的空间' : '公开区存储';
 
+  const closeMenu = () => setNewAnchor(null);
+
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, width: '100%' }}>
       {onClose && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 0.5 }}>
           <IconButton onClick={onClose} aria-label="关闭导航">
@@ -102,9 +144,9 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
           display: 'flex',
           alignItems: 'center',
           gap: 1.5,
-          height: 56,
-          px: 2,
-          mb: 2,
+          height: 52,
+          px: 1.5,
+          mb: 1.5,
           borderRadius: 999,
           textDecoration: 'none',
           color: 'inherit',
@@ -114,9 +156,9 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
       >
         <Box
           sx={{
-            width: 40,
-            height: 40,
-            borderRadius: '12px',
+            width: 38,
+            height: 38,
+            borderRadius: '13px',
             display: 'grid',
             placeItems: 'center',
             bgcolor: 'var(--md-sys-color-primary-container)',
@@ -124,114 +166,205 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
             flexShrink: 0,
           }}
         >
-          <CloudQueueRoundedIcon sx={{ fontSize: 26 }} />
+          <CloudQueueRoundedIcon sx={{ fontSize: 23 }} />
         </Box>
-        <Typography component="span" variant="h6" sx={{ fontSize: '1.25rem', fontWeight: 500 }} noWrap>
+        <Typography component="span" variant="h6" sx={{ fontSize: '1.15rem', fontWeight: 600 }} noWrap>
           {siteName}
         </Typography>
       </Box>
 
-      <Box component="nav" aria-label="主导航" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+      <Box sx={{ px: 0.5, mb: 1.5 }}>
+        <Tooltip title={canTriggerNew ? '' : '当前目录只读或需要登录'}>
+          <span>
+            <Button
+              fullWidth
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              disabled={!canTriggerNew}
+              onClick={(event) => setNewAnchor(event.currentTarget)}
+              sx={{
+                justifyContent: 'flex-start',
+                px: 2.25,
+                height: 46,
+                borderRadius: '16px',
+                fontWeight: 600,
+                bgcolor: 'var(--md-sys-color-primary-container)',
+                color: 'var(--md-sys-color-on-primary-container)',
+                '&:hover': {
+                  bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container))',
+                },
+                '&.Mui-disabled': {
+                  bgcolor: 'var(--md-sys-color-surface-container-high)',
+                  color: 'var(--md-sys-color-on-surface-variant)',
+                },
+              }}
+            >
+              新建
+            </Button>
+          </span>
+        </Tooltip>
+
+        <Menu
+          anchorEl={newAnchor}
+          open={Boolean(newAnchor)}
+          onClose={closeMenu}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+          transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+          slotProps={{ paper: { sx: { minWidth: 210, mt: 0.75 } } }}
+        >
+          {(!activeTarget || activeTarget.canUpload) && (
+            <MenuItem
+              onClick={() => {
+                closeMenu();
+                onNavigate?.();
+                openFilePicker(uploadDestination);
+              }}
+            >
+              <UploadFileOutlinedIcon fontSize="small" />
+              {activeTarget ? '上传文件' : '上传文件到我的空间'}
+            </MenuItem>
+          )}
+          {(!activeTarget || activeTarget.canUpload) && (
+            <MenuItem
+              onClick={() => {
+                closeMenu();
+                onNavigate?.();
+                openFolderPicker(uploadDestination);
+              }}
+            >
+              <DriveFolderUploadOutlinedIcon fontSize="small" />
+              {activeTarget ? '上传文件夹' : '上传文件夹到我的空间'}
+            </MenuItem>
+          )}
+          {activeTarget?.canManage && (
+            <MenuItem
+              onClick={() => {
+                closeMenu();
+                onNavigate?.();
+                activeTarget.openMkdir();
+              }}
+            >
+              <CreateNewFolderOutlinedIcon fontSize="small" />
+              新建文件夹
+            </MenuItem>
+          )}
+        </Menu>
+      </Box>
+
+      <Box component="nav" aria-label="主导航" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <SectionLabel>空间</SectionLabel>
         <Box component={RouterLink} to="/" onClick={onNavigate} aria-current={onFiles ? 'page' : undefined} sx={navSx(onFiles)}>
-          {onFiles ? <FolderRoundedIcon sx={{ fontSize: 22 }} /> : <FolderOutlinedIcon sx={{ fontSize: 22 }} />}
+          {onFiles ? <FolderRoundedIcon sx={{ fontSize: 21 }} /> : <FolderOutlinedIcon sx={{ fontSize: 21 }} />}
           <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             公开区
           </Box>
         </Box>
 
-        {canManageAccounts && (
-          <Box sx={{ px: 1, pt: 0.5, pb: 0.25 }}>
-            <Typography component="label" htmlFor="account-switcher" variant="caption" color="text.secondary" sx={{ display: 'block', px: 1.5, mb: 0.5 }}>
-              查看账号空间
-            </Typography>
-            <Box
-              id="account-switcher"
-              component="select"
+        {hasPermission(session, 'private:read') && (
+          <Box component={RouterLink} to="/private" onClick={onNavigate} aria-current={onPrivate && !selectedAccount ? 'page' : undefined} sx={navSx(onPrivate && !selectedAccount)}>
+            {onPrivate ? <LockRoundedIcon sx={{ fontSize: 21 }} /> : <LockOutlinedIcon sx={{ fontSize: 21 }} />}
+            <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              我的空间
+            </Box>
+          </Box>
+        )}
+
+        {canManageAccounts && accounts.some((account) => account.id !== session.id) && (
+          <Box sx={{ px: 0.5, pt: 0.75, pb: 0.5 }}>
+            <Select
+              size="small"
+              fullWidth
+              displayEmpty
               value={selectedAccount}
               onChange={(event) => switchAccount(event.target.value)}
-              aria-label="查看账号空间"
+              inputProps={{ 'aria-label': '查看其他账号空间' }}
               sx={{
-                width: '100%',
-                height: 40,
-                px: 1.5,
-                borderRadius: '12px',
-                border: '1px solid var(--md-sys-color-outline-variant)',
+                borderRadius: '14px',
                 bgcolor: 'var(--md-sys-color-surface-container)',
-                color: 'var(--md-sys-color-on-surface)',
-                font: 'inherit',
-                fontSize: '0.875rem',
+                fontSize: '0.8125rem',
+                '& .MuiSelect-select': { py: 1 },
               }}
             >
-              <option value="">我的空间</option>
-              {accounts.filter((account) => account.id !== session.id).map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.displayName || account.username}{account.status === 'disabled' ? '（已禁用）' : ''}
-                </option>
-              ))}
-            </Box>
+              <MenuItem value="">切换其他账号空间…</MenuItem>
+              {accounts
+                .filter((account) => account.id !== session.id)
+                .map((account) => (
+                  <MenuItem key={account.id} value={account.id}>
+                    {account.displayName || account.username}
+                    {account.status === 'disabled' ? '（已禁用）' : ''}
+                  </MenuItem>
+                ))}
+            </Select>
           </Box>
         )}
 
-        {hasPermission(session, 'private:read') && (
-          <Box component={RouterLink} to="/private" onClick={onNavigate} aria-current={onPrivate ? 'page' : undefined} sx={navSx(onPrivate)}>
-            <LockOutlinedIcon sx={{ fontSize: 22 }} /> 我的空间
-          </Box>
+        {hasActivityLinks && (
+          <>
+            <SectionLabel>常用与活动</SectionLabel>
+            {hasPermission(session, 'shortcuts:manage') && (
+              <Box component={RouterLink} to="/shortcuts" onClick={onNavigate} aria-current={pathname === '/shortcuts' ? 'page' : undefined} sx={navSx(pathname === '/shortcuts')}>
+                <StarOutlineRoundedIcon sx={{ fontSize: 21 }} /> 收藏与最近
+              </Box>
+            )}
+            {hasPermission(session, 'shares:manage') && (
+              <Box component={RouterLink} to="/shares" onClick={onNavigate} aria-current={pathname === '/shares' ? 'page' : undefined} sx={navSx(pathname === '/shares')}>
+                <ShareOutlinedIcon sx={{ fontSize: 21 }} /> 我的分享
+              </Box>
+            )}
+            {hasPermission(session, 'publish:manage') && (
+              <Box component={RouterLink} to="/publish" onClick={onNavigate} aria-current={pathname === '/publish' ? 'page' : undefined} sx={navSx(pathname === '/publish')}>
+                <PublishRoundedIcon sx={{ fontSize: 21 }} /> 发布任务
+              </Box>
+            )}
+          </>
         )}
-        {hasPermission(session, 'shortcuts:manage') && (
-          <Box component={RouterLink} to="/shortcuts" onClick={onNavigate} aria-current={pathname === '/shortcuts' ? 'page' : undefined} sx={navSx(pathname === '/shortcuts')}>
-            <StarOutlineRoundedIcon sx={{ fontSize: 22 }} /> 收藏与最近目录
-          </Box>
-        )}
-        {hasPermission(session, 'shares:manage') && (
-          <Box component={RouterLink} to="/shares" onClick={onNavigate} aria-current={pathname === '/shares' ? 'page' : undefined} sx={navSx(pathname === '/shares')}>
-            <ShareOutlinedIcon sx={{ fontSize: 22 }} /> 我的分享
-          </Box>
-        )}
-        {hasPermission(session, 'publish:manage') && (
-          <Box component={RouterLink} to="/publish" onClick={onNavigate} aria-current={pathname === '/publish' ? 'page' : undefined} sx={navSx(pathname === '/publish')}>
-            <PublishRoundedIcon sx={{ fontSize: 22 }} /> 发布任务
-          </Box>
-        )}
+
         {canManage && (
-          <Box component={RouterLink} to="/admin" onClick={onNavigate} aria-current={onAdmin ? 'page' : undefined} sx={navSx(onAdmin)}>
-            {onAdmin ? <SettingsRoundedIcon sx={{ fontSize: 22 }} /> : <SettingsOutlinedIcon sx={{ fontSize: 22 }} />}
-            <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              管理
+          <>
+            <SectionLabel>系统管理</SectionLabel>
+            <Box component={RouterLink} to="/admin" onClick={onNavigate} aria-current={onAdmin ? 'page' : undefined} sx={navSx(onAdmin)}>
+              {onAdmin ? <SettingsRoundedIcon sx={{ fontSize: 21 }} /> : <SettingsOutlinedIcon sx={{ fontSize: 21 }} />}
+              <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                管理控制台
+              </Box>
             </Box>
-          </Box>
+          </>
         )}
-        <Box
-          component={RouterLink}
-          to={session.authenticated ? '/account' : '/login'}
-          onClick={onNavigate}
-          aria-current={onAccount ? 'page' : undefined}
-          sx={navSx(onAccount)}
-        >
-          {onAccount ? <PersonRoundedIcon sx={{ fontSize: 22 }} /> : <PersonOutlineRoundedIcon sx={{ fontSize: 22 }} />}
-          {session.authenticated ? '账号' : '登录'}
-        </Box>
       </Box>
 
-      <Box sx={{ mt: 'auto', pt: 2, pb: 1 }}>
-        <Box sx={{ p: 2, borderRadius: '24px', bgcolor: 'var(--md-sys-color-surface-container)' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.25 }}>
-            <CloudQueueRoundedIcon sx={{ fontSize: 18, color: 'var(--md-sys-color-primary)' }} />
-            <Typography component="span" variant="caption" sx={{ fontWeight: 600, letterSpacing: 0.2 }}>
-              {usageLabel}
+      <Box sx={{ mt: 'auto', pt: 2, pb: 0.5 }}>
+        <Box
+          sx={{
+            p: 2,
+            borderRadius: '22px',
+            bgcolor: 'var(--md-sys-color-surface-container)',
+            border: '1px solid var(--md-sys-color-outline-variant)',
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+              <CloudQueueRoundedIcon sx={{ fontSize: 17, color: 'var(--md-sys-color-primary)' }} />
+              <Typography component="span" variant="caption" sx={{ fontWeight: 600 }}>
+                {usageLabel}
+              </Typography>
+            </Box>
+            <Typography component="span" variant="caption" color="text.secondary">
+              {session.authenticated ? '私有' : '公开'}
             </Typography>
           </Box>
-          <Typography component="p" sx={{ fontSize: '1.25rem', fontWeight: 500, lineHeight: 1.2, wordBreak: 'break-word' }}>
+          <Typography
+            component="p"
+            className="md-tabular"
+            sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.2, wordBreak: 'break-word' }}
+          >
             {usage ? formatBytes(usage.bytes) : '统计中…'}
           </Typography>
-          <Typography component="p" variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+          <Typography component="p" variant="caption" color="text.secondary" className="md-tabular" sx={{ mt: 0.5 }}>
             {usage
               ? `${usage.files} 个文件 · ${usage.folders} 个文件夹${usage.complete ? '' : '（部分）'}`
               : '正在读取存储用量'}
           </Typography>
         </Box>
-        <Typography component="p" variant="caption" color="text.secondary" sx={{ mt: 1.5, textAlign: 'center', letterSpacing: 0.2 }}>
-          {siteName} · Cloudflare R2
-        </Typography>
       </Box>
     </Box>
   );

@@ -1,0 +1,174 @@
+import { useState } from 'react';
+import {
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  TextField,
+} from '@mui/material';
+import type { BrowseOptions, FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
+import { entryKey } from '../../browse-directory';
+import type { Entry } from '../../types';
+import ConfirmDialog from '../ui/ConfirmDialog';
+import { BROWSE_FILTERS, SORT_KEYS, SORT_LABELS } from './BrowseToolbar';
+
+export function BrowseOptionsDialog({
+  options,
+  onClose,
+  onApply,
+}: {
+  options: BrowseOptions;
+  onClose: () => void;
+  onApply: (options: BrowseOptions) => void;
+}) {
+  const [draft, setDraft] = useState(options);
+  return (
+    <Dialog open fullWidth maxWidth="xs" onClose={onClose} aria-labelledby="browse-options-title">
+      <DialogTitle id="browse-options-title">筛选与排序</DialogTitle>
+      <DialogContent sx={{ display: 'grid', gap: 2, '&&': { pt: 1 } }}>
+        <TextField
+          select
+          fullWidth
+          label="文件类型"
+          value={draft.filter}
+          onChange={(event) => setDraft({ ...draft, filter: event.target.value as FilterKey })}
+        >
+          {BROWSE_FILTERS.map(({ key, label }) => (
+            <MenuItem key={key} value={key}>
+              {label}
+            </MenuItem>
+          ))}
+        </TextField>
+        <Box sx={{ display: 'flex', gap: 1.5 }}>
+          <TextField
+            select
+            fullWidth
+            label="排序字段"
+            value={draft.sort}
+            onChange={(event) => setDraft({ ...draft, sort: event.target.value as SortKey })}
+          >
+            {SORT_KEYS.map((key) => (
+              <MenuItem key={key} value={key}>
+                {SORT_LABELS[key]}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            fullWidth
+            label="排序方向"
+            value={draft.order}
+            onChange={(event) => setDraft({ ...draft, order: event.target.value as SortOrder })}
+          >
+            <MenuItem value="asc">升序</MenuItem>
+            <MenuItem value="desc">降序</MenuItem>
+          </TextField>
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>取消</Button>
+        <Button variant="contained" onClick={() => onApply(draft)}>
+          应用
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function MkdirDialog({
+  open,
+  value,
+  creating,
+  onChange,
+  onClose,
+  onCreate,
+}: {
+  open: boolean;
+  value: string;
+  creating: boolean;
+  onChange: (value: string) => void;
+  onClose: () => void;
+  onCreate: () => void;
+}) {
+  return (
+    <Dialog open={open} onClose={() => !creating && onClose()} fullWidth maxWidth="xs" aria-labelledby="mkdir-dialog-title">
+      <DialogTitle id="mkdir-dialog-title">新建文件夹</DialogTitle>
+      <DialogContent>
+        <TextField
+          autoFocus
+          fullWidth
+          label="文件夹名称"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && !creating) onCreate();
+          }}
+          sx={{ mt: 1 }}
+        />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={creating}>
+          取消
+        </Button>
+        <Button variant="contained" onClick={onCreate} disabled={creating || !value.trim()}>
+          创建
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function DeleteConfirmDialog({
+  entries,
+  deleting,
+  onClose,
+  onConfirm,
+}: {
+  entries: Entry[] | null;
+  deleting: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const count = entries?.length ?? 0;
+  const title =
+    count > 1
+      ? `删除 ${count} 项`
+      : entries?.[0]?.type === 'folder'
+        ? '删除文件夹'
+        : '删除文件';
+  const hasFolder = entries?.some((entry) => entry.type === 'folder') ?? false;
+  const description = (
+    <>
+      {count > 1
+        ? `确定要删除所选的 ${count} 项吗？此操作不可恢复。`
+        : `确定要删除「${entries?.[0]?.name ?? ''}」吗？此操作不可恢复。`}
+      {hasFolder && ' 文件夹必须为空才能删除。'}
+    </>
+  );
+
+  return (
+    <ConfirmDialog
+      open={count > 0}
+      title={title}
+      description={description}
+      confirmLabel="删除"
+      danger
+      busy={deleting}
+      onClose={onClose}
+      onConfirm={onConfirm}
+    >
+      {entries && entries.length > 1 && (
+        <Box sx={{ mt: 1.5, maxHeight: 160, overflowY: 'auto', fontSize: 13, color: 'text.secondary' }}>
+          {entries.map((entry) => (
+            <Box key={entryKey(entry)} sx={{ overflowWrap: 'anywhere', py: 0.25 }}>
+              {entry.name}
+            </Box>
+          ))}
+        </Box>
+      )}
+    </ConfirmDialog>
+  );
+}

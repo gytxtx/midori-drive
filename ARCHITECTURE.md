@@ -2,7 +2,7 @@
 
 > 基于当前工作区（含未提交改动）整理，日期：2026-11-28。
 > 验证结果：`npm run check`、`npm test`（webauthn 1 + backend 1 + s3 15 + drive 27）、`npm run build` 均通过。
-> **v2 多存储改造见第 12 节**；第 4–6 节的路径示例仍按单挂载书写，实际路径现在以挂载名开头。
+> 多存储与路径规则见第 12 节。第 4–6 节的单挂载路径示例省略了具名挂载的路径首段。
 > 2026-11-28 存储加固：挂载改名改为二进制前缀匹配、`enabled`/`writable` 统一在数据面强制、后端连接配置在挂载期间锁定、删除后端会级联清理私有索引、S3 分片上传携带 `Content-Length`。
 > **v3 多用户改造见第 13 节**；第 4–8 节中「全站共用一棵私有树」「单管理员」「ADMIN_PASSWORD_HASH 决定登录」等描述以第 13 节为准。
 > 已知问题与改进建议见 [ISSUES.md](./ISSUES.md)。
@@ -14,7 +14,7 @@
 小绿网盘是部署在 **Cloudflare Workers** 上的轻量网盘：
 
 - **公开区**：匿名可浏览、搜索、预览、下载，数据位于 `saibamidori` R2 桶的 `public/` 前缀。
-- **私有区**：登录后可读写，默认数据位于独立的 `midori-drive-private` R2 桶，对象键按上传账号放在 `uploads/<account>/` 下；也可以通过挂载把其他 R2/S3 前缀暴露为私有目录。
+- **私有区**：登录后可读写。管理员选择 R2 或 S3 前缀作为私有挂载，对象键按账号隔离。
 - **分享**：为私有区的单个文件生成免登录链接，支持密码、1/7/30 天有效期、逐条撤销、打开次数统计。
 - **发布**：把私有文件后台复制到公开区，带进度与失败重试。
 - **账号**：多账号，`administrator` / `member` 两种角色；引导管理员由环境变量首次写入，之后由账号表管理。
@@ -69,7 +69,7 @@
 
 关键边界：
 
-1. **公开/私有物理隔离**：默认公开区只读写 `BUCKET` 的 `BUCKET_PREFIX`（`public/`）；默认私有区只读写 `PRIVATE_BUCKET`。自定义挂载通过 `mounts.rootPrefix` 隔离，R2 后端创建挂载时强制空间与 binding 匹配。
+1. **公开/私有物理隔离**：新实例的公开区和私有区都从空挂载列表开始。挂载通过 `mounts.rootPrefix` 隔离，R2 公开挂载使用 `BUCKET`，私有挂载使用 `PRIVATE_BUCKET`。
 2. **控制面与数据面**：Worker 负责鉴权、目录索引、上传编排；文件内容尽量流式透传，不整文件缓冲到 Worker 内存。
 3. **单例状态**：`DRIVE_STATE`、`PUBLISH_QUEUE` 都使用固定名称（`owner` / `public`），即全站共用一份目录索引与一条发布队列。
 4. **边缘缓存**：公开目录统计 `/api/size` 使用 Cache API（10 分钟），公开文件响应 5 分钟；私有与分享响应 `no-store`。
@@ -199,12 +199,13 @@ const pathname = space === 'private'
 | `/api/publish/retry` | POST | `publish:manage` + 同源 | 无 | 仅允许 `COPY_FAILED` 重试 |
 | `/api/folder-shortcuts` | GET/POST | `shortcuts:manage` + 写操作同源 | 无 | 收藏、最近目录、清除最近 |
 | `/api/admin/storage` | GET | `storage:manage` | 无 | 后端与挂载快照（含 `mountCount`，不含密钥） |
-| `/api/admin/storage/backends` | POST | `storage:manage` + 同源 | 无 | 创建后端，凭证加密后与配置同事务写入 |
+| `/api/admin/storage/backends` | POST | `storage:manage` + 同源 | 无 | 同事务写入后端配置、加密凭证和可选的 `mount: { space, name, rootPrefix, writable? }` |
 | `/api/admin/storage/backends/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 更新/删除后端；有挂载时锁定连接配置，删除时级联清理私有索引 |
 | `/api/admin/storage/backends/:id/test` | POST | `storage:manage` + 同源 | 无 | 列一次桶根验证连通性 |
 | `/api/admin/storage/mounts` | POST | `storage:manage` + 同源 | 无 | 创建挂载并校验空间/根前缀 |
-| `/api/admin/storage/mounts/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 改名/只读/根前缀；卸载与私有写队列串行 |
+| `/api/admin/storage/mounts/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 改名、只读设置、切换根前缀及卸载，均与私有写队列串行 |
 | `/api/admin/storage/mounts/:id/restore` | POST | `storage:manage` + 同源 | 无 | 恢复已卸载挂载 |
+| `/api/admin/storage/mounts/:id/import` | POST | `storage:manage` + 同源 | 无 | 接收 `accountId` 和可选 `cursor`，为启用的私有 R2 挂载导入一页对象 |
 
 ### 4.3 公共约定
 
@@ -222,8 +223,8 @@ const pathname = space === 'private'
 
 | 空间 | 桶 | 键 | 说明 |
 |---|---|---|---|
-| 公开 | 挂载所指后端（默认 `BUCKET`） | `<rootPrefix><相对路径>`（默认 `public/...`） | 目录用零字节 `.../` 标记；也可只有隐式前缀 |
-| 私有 | 挂载所指后端（默认 `PRIVATE_BUCKET`） | `<rootPrefix><URL 编码账号>/<相对路径>`（默认 `uploads/<账号>/...`） | 实际对象键可能位于旧账号前缀 |
+| 公开 | 挂载所指后端 | `<rootPrefix><相对路径>` | 目录用零字节 `.../` 标记；也可只有隐式前缀 |
+| 私有 | 挂载所指后端 | `<rootPrefix><URL 编码账号>/<相对路径>` | 实际对象键可能位于旧账号前缀 |
 | 私有版本避让 | 同上 | `<rootPrefix><账号>/.versions/<uuid>` | 当目标路径已释放、但目标键仍被“移动后的文件”引用时使用 |
 | 旧数据 | 私有桶 | `files/...` | 保留但不再读取 |
 
@@ -306,7 +307,7 @@ parts(jobId, partNumber, etag, PRIMARY KEY(jobId, partNumber))
 
 ### 5.7 关键不变量
 
-1. **前缀隔离**：公开对象键必须以公开挂载的 `rootPrefix` 开头；私有对象键必须以私有挂载的 `rootPrefix + URL 编码账号/` 开头。默认挂载分别复现 `public/` 与 `uploads/<账号>/`。
+1. **前缀隔离**：公开对象键必须以公开挂载的 `rootPrefix` 开头；私有对象键必须以私有挂载的 `rootPrefix + URL 编码账号/` 开头。
 2. **路径即身份**：私有区以 `private_entries.path` 为唯一逻辑路径；移动只改索引，不改 R2 对象键。
 3. **版本绑定**：分享和发布都绑定创建时的 `objectKey + version`；覆盖/删除后自动失效。
 4. **移动不破坏分享**：移动事务内把 `shares.path` 更新到新路径，旧链接继续可用。
@@ -396,7 +397,7 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
      - 校验大小 (0, 244 GiB]、对象名、父路径
      - 公开：key = mount.rootPrefix + path/name
        私有：key = mount.rootPrefix + accountSegment(account) + path/name
-       默认挂载下等价于 public/... 与 uploads/<account>/...
+       旧 R2 挂载下等价于 public/... 与 uploads/<account>/...
      - 公开：head/list 检查文件、文件夹、父级文件冲突
        私有：查 private_entries 当前文件/文件夹/父级文件 + objectOwner(key)
      - 若目标键属于“其他逻辑路径”，改用 mount.rootPrefix + accountSegment(account)/.versions/<uuid>
@@ -587,13 +588,10 @@ alarm()
 
 **`BrowsePage`（核心）**
 
-- 数据：`entries`、`cursor`、`loading`、`stats`、`readme`、`reloadToken`。
-- 三个并行请求：`list`、`size`、`readme`。
-- 分页：IntersectionObserver + “加载更多”按钮，cursor 由服务端返回。
-- 本地状态：筛选、排序、排序方向、网格/列表，分别持久化到 `localStorage`。
-- 搜索：
-  - 公开区：`q` 非空时切换为 `PublicSearch`，调用 `/api/search` 递归搜索。
-  - 私有区：`q` 只过滤当前已加载条目；摘要会标注“已加载页/仅已加载部分”。
+- 浏览时并行请求 `list`、`size`、`readme`。目录列表以空间、账号、路径和请求条件为范围，离开时取消请求。
+- 私有列表从目录索引获取已排序、筛选的分页结果。公开列表按批扫描对象存储，前端对已扫描条目排序、筛选，达到上限时可手动继续扫描。
+- 排序字段、排序方向和网格/列表视图持久化到 `localStorage`，类型筛选随目录切换重置。
+- `q` 非空时切换为 `DirectorySearch`。公开区通过对象列表扫描文件名，私有区基于账号目录索引搜索，从空间根目录搜索时包含可访问的挂载。
 - 统计：摘要分别显示“本级”计数与“含子目录”的全量统计，避免口径混淆。
 - 刷新：`reload()` 只对下一次统计请求使用 `fresh=1`，之后恢复边缘缓存。
 - 选择：`Set<"type:name">`，选中后出现工具栏（打开/下载/详情/移动/删除）。
@@ -691,15 +689,15 @@ alarm()
 
 | 名称 | 类型 | 值/用途 |
 |---|---|---|
-| `BUCKET` | R2 | `saibamidori`，默认公开挂载 |
-| `PRIVATE_BUCKET` | R2 | `midori-drive-private`，默认私有挂载（必须关闭公开访问） |
+| `BUCKET` | R2 | 原生 R2 的可选公开区绑定。当前部署为 `saibamidori` |
+| `PRIVATE_BUCKET` | R2 | 原生 R2 的可选私有区绑定。当前部署为 `midori-drive-private`，在 R2 关闭公开访问 |
 | `AUTH` | KV | 通行密钥 |
 | `LIMITER` | DO | `RateLimiter` |
 | `DRIVE_STATE` | DO | `DriveState`（含 `backends` / `mounts` / `backend_secrets`） |
 | `PUBLISH_QUEUE` | DO | `PublishQueue` |
 | `ASSETS` | Assets | `dist/` SPA |
 | `RL_LIST` / `RL_DOWNLOAD` / `RL_RANGE` / `RL_UPLOAD` / `RL_LOGIN` | Rate Limit | 平台兜底 |
-| `SITE_NAME` / `BUCKET_PREFIX` / `ADMIN_USERNAME` / `ALLOWED_ORIGINS` | vars | 站点配置 |
+| `SITE_NAME` / `ADMIN_USERNAME` / `ALLOWED_ORIGINS` | vars | 站点配置 |
 | `ADMIN_PASSWORD_HASH` / `SESSION_SECRET` / `STORAGE_SECRET` | secrets | 认证与 S3 凭证加密 |
 | `triggers.crons` | Cron | 每日 03:00 UTC 清理会话/分享/任务/收藏/challenge |
 
@@ -738,7 +736,6 @@ npm run build
 
 - **SESSION_SECRET 轮换**会使所有会话、分享解锁 Cookie、上传 token、WebAuthn challenge 失效；通行密钥不受影响。
 - **ADMIN_PASSWORD_HASH 修改**会在下一次请求时清空全部既有会话（`settings.credentialVersion`）。
-- **BUCKET_PREFIX 修改**会让旧公开对象不可见。
 - **DO schema 在构造函数中自建/ALTER**；新增字段需要兼容旧实例。
 - **R2 未完成 multipart 上传**：前端卸载时会尽力 abort；浏览器直接关闭仍需为两个桶配置生命周期规则。
 - 回滚：`npx wrangler deployments list` → `npx wrangler rollback <id>`。
@@ -751,11 +748,11 @@ npm run build
 | 需求 | 当前状态 | 扩展方向 |
 |---|---|---|
 | 多用户/成员登录 | 已实现：邀请制账号、每账号独立私有空间、管理员参数化访问 | 后续可扩展账号间目录共享/ACL、硬配额 |
-| 私有区服务端搜索 | 前端只过滤已加载条目 | 在 `private_entries` 上做 `LIKE`/FTS 查询并分页 |
+| 私有区服务端搜索 | 在账号目录索引内按文件名匹配并分页 | 目录索引量级增大时可评估全文索引 |
 | 目录分享 | 只支持单文件 | 分享记录增加 `type`/目录根，访问时做前缀校验 |
 | 目录移动/重命名 | 只支持文件 | 在事务内批量更新子路径、分享路径、隐式父目录 |
 | 定时清理 | 每日 03:00 UTC Cron 清理过期会话/分享、30 天前发布任务、空收藏、过期 challenge | 可继续增加未完成上传记录清理 |
-| 大目录排序/筛选 | 仅当前已加载页 | 服务端排序或全量索引分页 |
+| 大目录排序/筛选 | 私有区服务端分页，公开区有上限地扫描并可手动继续 | 通过公开文件索引减少大目录扫描 |
 | 多管理员并发写 | 单 DO 串行 | 按账号/路径分片 DO，或引入 D1/队列 |
 | 缩略图 | 原图直出 | R2 + Images/外部缩略图服务；或客户端生成 |
 | 国际化 | 界面文案仍为中文硬编码；品牌/默认用户名/上传上限已走 `/api/config` | 引入 i18n 字典 |
@@ -796,23 +793,24 @@ npm run build
 
 - **存储后端**（`backends`）：`kind`（`r2` / `s3`）、显示名、非敏感配置（R2 绑定名，或 S3 的 endpoint/region/bucket/addressingMode/signPayload）。
 - **挂载**（`mounts`）：所属空间、名称、后端、根前缀、`writable`、`enabled`、排序。
-- 约束：同一空间挂载名唯一；同一后端下根前缀不能重复或互相嵌套；默认种子挂载（`mount-r2-public` / `mount-r2-private`）不能卸载、根前缀锁定。
+- 同一空间挂载名唯一。同一物理存储下根前缀不能重复或互相嵌套。已有挂载可卸载或切换根前缀。
 
-首次启动从 `BUCKET` / `PRIVATE_BUCKET` / `BUCKET_PREFIX` 种子出：
+首次启动时后端和挂载表均为空。管理员可仅保存后端，或同时创建私有或公开挂载。只有选择公开区的挂载才允许匿名直接读取。
 
-| 空间 | 挂载 | 后端 | 根前缀 |
-|---|---|---|---|
-| 公开 | `r2` | `backend-r2-public`（BUCKET） | `public/` |
-| 私有 | `r2` | `backend-r2-private`（PRIVATE_BUCKET） | `uploads/` |
+已有实例启动时直接使用已保存的后端和挂载记录，包括旧版自动创建的 R2 记录以及引用这些后端的手动挂载。挂载 ID、配置、逻辑路径和对象键保持原值，私有目录索引、分享和快捷方式继续引用原记录，待处理写入按原挂载恢复。旧版手动卸载的挂载继续保持卸载状态。
 
 ### 12.2 路径与对象键
 
-逻辑路径 = `<挂载名>/<挂载内相对路径>`：
+具名挂载的逻辑路径为 `<挂载名>/<挂载内相对路径>`。每个空间支持一个名为 `/` 的根挂载，其逻辑路径从挂载内相对路径开始。空间根目录列出根挂载的内容和已启用的具名挂载。同名首段由对应的具名挂载占用，卸载后仍保留该路径直到删除挂载记录。
+
+私有索引保留挂载命名空间。根挂载内部使用 `//` 前缀隔离同名路径，对外返回时去掉该前缀。切换根挂载和具名挂载时，索引和分享继续引用原对象键。
+
+修改根前缀时，私有索引按挂载 ID 和原前缀暂存于 `private_inactive_entries`，回到旧前缀后恢复。暂停使用的索引不会出现在目录和统计中，其分享随对应索引重新可用。切换只更新数据库。上传令牌、导入游标和发布任务绑定挂载的前缀修订，切换前的操作无法写入新前缀。
+
+对象键规则：
 
 - 公开键：`<rootPrefix><相对路径>`
 - 私有键：`<rootPrefix><URL 编码账号>/<相对路径>`
-
-默认挂载因此完全复现旧键（`public/...`、`uploads/admin/...`），**迁移不移动任何对象**。迁移只重写 `private_entries.path/parent`、`private_pending.path`、`shares.path`、`folder_shortcuts.path` 与发布任务路径，并由 `settings.storage.version = 2` 保证一次性。
 
 `enabled = 0` 表示卸载：根目录不再列出，私有文件、分享元数据与分享下载全部不可访问，索引和数据保留；恢复后按原路径重新可用。所有数据面入口统一校验 `enabled`，写入、删除与发布额外校验 `writable`（只读挂载不能上传、建目录、移动、删除或作为发布目标）。
 
@@ -867,13 +865,12 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 
 ### 12.7 已知限制
 
-- `BUCKET_PREFIX` 只在首次启动种子默认公开挂载时使用；v2 之后修改它不会再影响已有挂载（要改请编辑默认挂载的根前缀，且该前缀已锁定）。
 - S3 适配器按 `backendId + config` 在 isolate 内缓存 60 秒；凭证更新会在当前 isolate 立即失效，其他 isolate 最迟 60 秒。挂载解析仍需每次询问 `DriveState`（1 次 DO RPC），以保证卸载/改名立即生效。
 - 公开 `/api/size?fresh=1` 只有登录会话才会绕过 Cache API；匿名请求始终走 10 分钟缓存，避免放大 S3 LIST 成本。
 - S3 出口流量与 Worker 时长会计费；R2 原生绑定仍是零出口。
 - 发布直拷依赖 provider 的 `CopyObject` 兼容性；失败会记为 `COPY_FAILED`，需重试或改走流式。
 - 根前缀重叠检测按物理存储身份执行：R2 按 binding，S3 按 `endpoint + bucket`。通过不同 endpoint 指向同一物理桶仍可能漏检；新增后端时请避免重复登记同一桶。
-- 私有挂载没有“扫描已有对象并重建索引”的导入功能：`private_entries` 是唯一事实来源，新增指向已有私有数据的挂载时目录为空。需要时请重新上传或另行实现受控导入。
+- 私有 R2 导入按账号前缀分页读取对象元数据。游标绑定挂载、账号和前缀。每页与私有目录写入串行执行，在一个事务中新增文件记录和父目录。已有对象索引、路径冲突、目录占位符和 `.versions/` 内部版本会跳过。桶内对象保持原样。
 - 迁移后 `wrangler rollback` 不会回滚 DO 内路径；回滚前需评估。
 
 ---

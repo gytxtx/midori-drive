@@ -3,6 +3,7 @@ import { ApiError } from './api';
 const messages: Record<string, string> = {
   ALREADY_EXISTS: '同名文件或文件夹已存在。',
   BAD_CURSOR: '分页游标无效，请刷新后重试。',
+  BAD_BROWSE_OPTIONS: '排序或筛选条件无效。',
   BACKEND_UNAVAILABLE: '存储后端暂时不可用。',
   BACKEND_IN_USE: '仍有挂载使用该后端，无法修改连接配置或删除。',
   BACKEND_NOT_FOUND: '存储后端不存在。',
@@ -27,7 +28,6 @@ const messages: Record<string, string> = {
   USERNAME_TAKEN: '该用户名已被占用。',
   WRONG_PASSWORD: '当前密码不正确。',
   CROSS_MOUNT_MOVE: '暂不支持跨存储位置移动。',
-  DEFAULT_MOUNT_LOCKED: '默认存储位置不能卸载或修改根前缀。',
   DESTINATION_CHANGED: '目标文件已变更，请刷新后重试。',
   DESTINATION_NOT_FOUND: '目标存储位置不存在。',
   DESTINATION_READ_ONLY: '目标存储位置为只读，无法发布。',
@@ -42,7 +42,6 @@ const messages: Record<string, string> = {
   LINK_UNAVAILABLE: '链接不可用。',
   METHOD_NOT_ALLOWED: '请求方式不被允许。',
   MOUNT_NOT_FOUND: '存储位置不存在。',
-  MOUNT_NOT_EMPTY: '存储位置非空，不能修改根前缀。',
   MOUNT_NAME_TAKEN: '该空间下已有同名存储位置。',
   MOUNT_PREFIX_OVERLAP: '同一物理存储下的根前缀不能重叠。',
   MOUNT_READ_ONLY: '该存储位置为只读。',

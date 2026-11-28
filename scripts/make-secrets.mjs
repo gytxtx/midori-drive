@@ -19,7 +19,6 @@ const devVars = [
   `SESSION_SECRET=${sessionSecret}`,
   `STORAGE_SECRET=${storageSecret}`,
   `SITE_NAME=小绿网盘`,
-  `BUCKET_PREFIX=public/`,
   `ALLOWED_ORIGINS=https://pan.saibamidori.com,https://midori-drive.gytxtx.workers.dev,http://127.0.0.1:8787,http://localhost:5173`,
   '',
 ].join('\n');

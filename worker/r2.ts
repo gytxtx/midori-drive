@@ -1,3 +1,4 @@
+import type { Entry, FileEntry, FolderEntry } from '../shared/browse';
 import { HttpError } from './http';
 import { baseName, keyFor, normalizeRel, parentRel } from './paths';
 import type { ObjectBody, ObjectMeta, StorageBackend } from './backends/types';
@@ -21,21 +22,7 @@ export async function hasFileAncestor(storage: StorageRef, path: string): Promis
   return false;
 }
 
-export interface FolderEntry {
-  type: 'folder';
-  name: string;
-}
-
-export interface FileEntry {
-  type: 'file';
-  name: string;
-  size: number;
-  modified: string;
-  contentType: string;
-  version?: string;
-}
-
-export type Entry = FolderEntry | FileEntry;
+export type { Entry, FileEntry, FolderEntry } from '../shared/browse';
 
 const MIME: Record<string, string> = {
   apk: 'application/vnd.android.package-archive',
@@ -85,31 +72,28 @@ export function toFileEntry(rel: string, object: ObjectMeta): FileEntry {
   };
 }
 
-export async function searchFiles(storage: StorageRef, folder: string, query: string) {
+export async function searchFilePage(
+  storage: StorageRef,
+  folder: string,
+  matches: (name: string) => boolean,
+  cursor: string | undefined,
+) {
   const prefix = keyFor(storage.prefix, folder, true);
-  const terms = query.toLocaleLowerCase('zh-CN').split(/\s+/);
+  const result = await storage.backend.list({ prefix, cursor, limit: 1_000 });
   const files: Array<FileEntry & { path: string }> = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < 5; page += 1) {
-    const result = await storage.backend.list({ prefix, cursor, limit: 1_000 });
-    for (const object of result.objects) {
-      if (object.key.endsWith('/')) continue;
-      const path = object.key.slice(storage.prefix.length);
-      try {
-        if (normalizeRel(path) !== path) continue;
-      } catch (error) {
-        if (error instanceof HttpError) continue;
-        throw error;
-      }
-      const name = baseName(path).toLocaleLowerCase('zh-CN');
-      if (!terms.every((term) => name.includes(term))) continue;
-      if (files.length === 150) return { files, complete: false };
-      files.push({ ...toFileEntry(path, object), path });
+  for (const object of result.objects) {
+    if (object.key.endsWith('/')) continue;
+    const path = object.key.slice(storage.prefix.length);
+    if (!matches(baseName(path))) continue;
+    try {
+      if (normalizeRel(path) !== path) continue;
+    } catch (error) {
+      if (error instanceof HttpError) continue;
+      throw error;
     }
-    if (!result.cursor) return { files, complete: true };
-    cursor = result.cursor;
+    files.push({ ...toFileEntry(path, object), path });
   }
-  return { files, complete: false };
+  return { files, cursor: result.cursor };
 }
 
 export async function listDir(

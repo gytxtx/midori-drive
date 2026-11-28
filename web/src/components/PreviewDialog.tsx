@@ -5,17 +5,19 @@ import {
   Button,
   CircularProgress,
   Dialog,
-  DialogActions,
   DialogContent,
-  DialogTitle,
   IconButton,
+  Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
+import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import EntryIcon from './EntryIcon';
@@ -34,10 +36,11 @@ interface Props {
   onClose: () => void;
 }
 
+/** Immersive lightbox previewer with unified header bar, keyboard arrows, and edge navigation. */
 export default function PreviewDialog({ file, path = '', space = 'public', links, actions, navigation, onClose }: Props) {
   const accountId = useAccountScope();
   const theme = useTheme();
-  const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
+  const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
   const [text, setText] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,9 +49,9 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
 
   const fullPath = file ? joinPath(path, file.name) : '';
   const kind = file ? fileKind(file.name, file.contentType) : 'other';
-  const isCsv = file && fileExtension(file.name) === 'csv';
+  const isCsv = Boolean(file && fileExtension(file.name) === 'csv');
   const imageUnsupported = kind === 'image' && ['heic', 'heif'].includes(fileExtension(file?.name ?? ''));
-  const table = useMemo(() => isCsv && tableView && text !== null ? csvPreview(text) : null, [isCsv, tableView, text]);
+  const table = useMemo(() => (isCsv && tableView && text !== null ? csvPreview(text) : null), [isCsv, tableView, text]);
   const inlineUrl = links?.inline ?? (fullPath ? fileUrl(fullPath, true, space, accountId) : '');
   const downloadUrl = links?.download ?? (fullPath ? fileUrl(fullPath, false, space, accountId) : '');
   const copyUrl = links?.copy ?? (space === 'public' ? downloadUrl : '');
@@ -83,6 +86,24 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
     return () => controller.abort();
   }, [file, kind, inlineUrl]);
 
+  useEffect(() => {
+    if (!file || !navigation) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (event.key === 'ArrowLeft' && navigation.previous) {
+        event.preventDefault();
+        navigation.previous();
+      } else if (event.key === 'ArrowRight' && navigation.next) {
+        event.preventDefault();
+        navigation.next();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [file, navigation]);
+
   const markdownHtml = useMemo(() => {
     if (kind !== 'markdown' || !text) return '';
     const rendered = marked.parse(text, { async: false }) as string;
@@ -107,7 +128,14 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           component="img"
           src={inlineUrl}
           alt={file.name}
-          sx={{ display: 'block', maxWidth: '100%', maxHeight: '72vh', mx: 'auto', borderRadius: 2 }}
+          sx={{
+            display: 'block',
+            maxWidth: '100%',
+            maxHeight: fullScreen ? 'calc(100dvh - 120px)' : 'calc(90dvh - 130px)',
+            objectFit: 'contain',
+            mx: 'auto',
+            borderRadius: 2,
+          }}
         />
       );
     }
@@ -119,13 +147,23 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           controls
           playsInline
           preload="metadata"
-          sx={{ display: 'block', width: '100%', maxHeight: '72vh', bgcolor: 'black', borderRadius: 2 }}
+          sx={{
+            display: 'block',
+            width: '100%',
+            maxHeight: fullScreen ? 'calc(100dvh - 120px)' : 'calc(90dvh - 130px)',
+            bgcolor: 'black',
+            borderRadius: 2,
+          }}
         />
       );
     }
     if (kind === 'audio') {
       return (
-        <Box sx={{ py: 4, px: 1 }}>
+        <Box sx={{ py: 6, px: 2, width: '100%', maxWidth: 520, mx: 'auto', textAlign: 'center' }}>
+          <EntryIcon kind="audio" size={56} />
+          <Typography variant="subtitle1" sx={{ mt: 1.5, mb: 3, overflowWrap: 'anywhere' }}>
+            {file.name}
+          </Typography>
           <Box component="audio" src={inlineUrl} controls sx={{ width: '100%' }} />
         </Box>
       );
@@ -136,37 +174,70 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           component="iframe"
           src={inlineUrl}
           title={file.name}
-          sx={{ width: '100%', height: '72vh', border: 0, borderRadius: 2, bgcolor: '#fff' }}
+          sx={{
+            width: '100%',
+            height: fullScreen ? 'calc(100dvh - 110px)' : 'calc(90dvh - 120px)',
+            border: 0,
+            borderRadius: 2,
+            bgcolor: '#fff',
+          }}
         />
       );
     }
     if (kind === 'text' || kind === 'markdown') {
       if (loading) {
         return (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-            <CircularProgress size={28} />
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+            <CircularProgress size={30} />
           </Box>
         );
       }
       if (error) return <Alert severity="warning">{error}</Alert>;
       if (kind === 'markdown') {
-        return <Box className="md-body" dangerouslySetInnerHTML={{ __html: markdownHtml }} />;
+        return (
+          <Box
+            className="md-body"
+            sx={{ maxWidth: 840, mx: 'auto', px: { xs: 1, sm: 2 }, py: 1 }}
+            dangerouslySetInnerHTML={{ __html: markdownHtml }}
+          />
+        );
       }
       if (table) {
         return (
-          <>
-            {!table.complete && <Alert severity="info">表格预览最多显示 200 行、30 列。</Alert>}
-            <Box sx={{ maxHeight: '70vh', overflow: 'auto' }}>
-              <Box component="table" aria-label="CSV 表格" sx={{
-                borderCollapse: 'collapse', '& td': { border: '1px solid', borderColor: 'divider', px: 1, py: 0.5,
-                  minWidth: 80, maxWidth: 360, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
-              }}>
-                <tbody>{table.rows.map((row, index) => (
-                  <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>
-                ))}</tbody>
+          <Box sx={{ width: '100%' }}>
+            {!table.complete && <Alert severity="info" sx={{ mb: 1.5 }}>表格预览最多显示 200 行、30 列。</Alert>}
+            <Box sx={{ maxHeight: fullScreen ? 'calc(100dvh - 150px)' : 'calc(90dvh - 160px)', overflow: 'auto' }}>
+              <Box
+                component="table"
+                aria-label="CSV 表格"
+                sx={{
+                  borderCollapse: 'collapse',
+                  width: '100%',
+                  fontSize: '0.8125rem',
+                  '& td': {
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    px: 1.25,
+                    py: 0.75,
+                    minWidth: 80,
+                    maxWidth: 360,
+                    whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere',
+                  },
+                }}
+              >
+                <tbody>
+                  {table.rows.map((row, index) => (
+                    <tr key={index}>
+                      {row.map((cell, column) => (
+                        <td key={column}>{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
               </Box>
             </Box>
-          </>
+          </Box>
         );
       }
       return (
@@ -174,13 +245,13 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           component="pre"
           sx={{
             m: 0,
-            p: 2,
-            borderRadius: 2,
-            bgcolor: 'var(--md-sys-color-surface-container-highest)',
+            p: 2.5,
+            borderRadius: '16px',
+            bgcolor: 'var(--md-sys-color-surface-container)',
             fontSize: 13,
             lineHeight: 1.65,
             overflow: 'auto',
-            maxHeight: '70vh',
+            maxHeight: fullScreen ? 'calc(100dvh - 130px)' : 'calc(90dvh - 140px)',
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
           }}
@@ -190,8 +261,8 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
       );
     }
     return (
-      <Box sx={{ textAlign: 'center', py: 6 }}>
-        <EntryIcon kind={kind} size={56} />
+      <Box sx={{ textAlign: 'center', py: 8 }}>
+        <EntryIcon kind={kind} size={64} />
         <Typography sx={{ mt: 2 }} color="text.secondary">
           此类型无法在线预览，请下载后查看
         </Typography>
@@ -199,46 +270,118 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
     );
   })();
 
+  const edgeBtnSx = {
+    position: 'absolute',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    zIndex: 4,
+    width: 44,
+    height: 44,
+    bgcolor: 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 86%, transparent)',
+    border: '1px solid var(--md-sys-color-outline-variant)',
+    backdropFilter: 'blur(6px)',
+    '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-highest)' },
+  } as const;
+
   return (
-    <Dialog open={Boolean(file)} onClose={onClose} fullWidth maxWidth="md" fullScreen={fullScreen} aria-labelledby="preview-title">
-      <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pr: 8, pb: 2 }}>
-        <EntryIcon kind={kind} size={36} />
-        <Box sx={{ minWidth: 0 }}>
-          <Typography id="preview-title" component="h2" variant="h6" noWrap title={file?.name}>
+    <Dialog
+      open={Boolean(file)}
+      onClose={onClose}
+      fullScreen={fullScreen}
+      maxWidth={false}
+      aria-labelledby="preview-title"
+      slotProps={{
+        backdrop: { sx: { bgcolor: 'rgba(0, 0, 0, 0.72)', backdropFilter: 'blur(4px)' } },
+        paper: {
+          sx: fullScreen
+            ? { bgcolor: 'var(--md-sys-color-surface)' }
+            : {
+                width: 'min(1180px, 94vw)',
+                height: 'min(840px, 90dvh)',
+                maxWidth: 'none',
+                borderRadius: '28px',
+                bgcolor: 'var(--md-sys-color-surface-container-low)',
+              },
+        },
+      }}
+    >
+      <Box
+        component="header"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1.5,
+          px: { xs: 1.5, sm: 2.5 },
+          py: 1.5,
+          borderBottom: '1px solid var(--md-sys-color-outline-variant)',
+          bgcolor: 'var(--md-sys-color-surface-container)',
+          flexWrap: 'wrap',
+        }}
+      >
+        <EntryIcon kind={kind} size={30} />
+        <Box sx={{ flex: 1, minWidth: 160 }}>
+          <Typography id="preview-title" component="h2" variant="subtitle1" noWrap title={file?.name} sx={{ fontWeight: 600 }}>
             {file?.name}
           </Typography>
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" color="text.secondary" className="md-tabular">
             {formatBytes(file?.size)}
             {file?.modified ? ` · ${formatDate(file.modified)}` : ''}
           </Typography>
         </Box>
-      </DialogTitle>
-      <IconButton onClick={onClose} aria-label="关闭预览" sx={{ position: 'absolute', right: 12, top: 12 }}>
-        <CloseRoundedIcon />
-      </IconButton>
-      <DialogContent sx={{ bgcolor: 'var(--md-sys-color-surface-container-lowest)', mx: { xs: 1.5, sm: 2 }, p: { xs: 1.5, sm: 2 }, borderRadius: '16px', '&:first-of-type': { pt: { xs: 1.5, sm: 2 } } }}>
-        {body}
-      </DialogContent>
-      <DialogActions sx={{ px: 2, py: 1.5, gap: 1, flexWrap: 'wrap' }}>
-        {navigation && (
-          <Box role="group" aria-label="切换预览">
-            <Button onClick={navigation.previous} disabled={!navigation.previous}>上一项</Button>
-            <Button onClick={navigation.next} disabled={!navigation.next}>下一项</Button>
-          </Box>
-        )}
-        {isCsv && text !== null && <Button onClick={() => setTableView((current) => !current)}>{tableView ? '查看原文' : '查看表格'}</Button>}
-        {copyUrl && (
-          <Button startIcon={<ContentCopyRoundedIcon />} onClick={copyLink}>
-            {copied ? '已复制' : '复制链接'}
+
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+          {isCsv && text !== null && (
+            <Button size="small" variant="outlined" startIcon={<TableChartOutlinedIcon />} onClick={() => setTableView((current) => !current)}>
+              {tableView ? '原文' : '表格'}
+            </Button>
+          )}
+          {copyUrl && (
+            <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={copyLink}>
+              {copied ? '已复制' : '复制链接'}
+            </Button>
+          )}
+          {actions}
+          <Button size="small" variant="contained" startIcon={<DownloadRoundedIcon />} href={downloadUrl} download>
+            下载
           </Button>
+          <Tooltip title="关闭 (Esc)">
+            <IconButton onClick={onClose} aria-label="关闭预览" size="small">
+              <CloseRoundedIcon />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      </Box>
+
+      <DialogContent
+        sx={{
+          position: 'relative',
+          flex: 1,
+          display: 'flex',
+          alignItems: kind === 'text' || kind === 'markdown' || kind === 'pdf' ? 'flex-start' : 'center',
+          justifyContent: 'center',
+          overflowY: 'auto',
+          p: { xs: 1.5, sm: 2.5 },
+          bgcolor: 'var(--md-sys-color-surface-container-lowest)',
+        }}
+      >
+        {navigation?.previous && (
+          <Tooltip title="上一项 (←)">
+            <IconButton onClick={navigation.previous} aria-label="上一项" sx={{ ...edgeBtnSx, left: 12 }}>
+              <ChevronLeftRoundedIcon />
+            </IconButton>
+          </Tooltip>
         )}
-        {actions}
-        <Box sx={{ flex: 1 }} />
-        <Button onClick={onClose}>关闭</Button>
-        <Button variant="contained" startIcon={<DownloadRoundedIcon />} href={downloadUrl} download>
-          下载
-        </Button>
-      </DialogActions>
+
+        <Box sx={{ width: '100%' }}>{body}</Box>
+
+        {navigation?.next && (
+          <Tooltip title="下一项 (→)">
+            <IconButton onClick={navigation.next} aria-label="下一项" sx={{ ...edgeBtnSx, right: 12 }}>
+              <ChevronRightRoundedIcon />
+            </IconButton>
+          </Tooltip>
+        )}
+      </DialogContent>
     </Dialog>
   );
 }

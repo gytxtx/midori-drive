@@ -3,17 +3,15 @@ import { Box, CircularProgress, Drawer, Typography } from '@mui/material';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import LockRoundedIcon from '@mui/icons-material/LockRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
-import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
-import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import TopBar from './TopBar';
 import Sidebar from './Sidebar';
 import { api } from '../api';
 import { hasPermission, useSession } from '../session';
 import type { Stats } from '../types';
-import type { ColorMode } from '../theme';
 
 const TOTAL_CACHE_KEY = 'md-total-stats';
 const TOTAL_TTL = 10 * 60 * 1000;
@@ -37,7 +35,7 @@ function bottomSx(active: boolean) {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: 0.5,
+    gap: 0.35,
     pt: 1,
     pb: 1,
     border: 0,
@@ -57,8 +55,8 @@ function BottomIcon({ active, children }: { active: boolean; children: ReactNode
   return (
     <Box
       sx={{
-        height: 32,
-        minWidth: 64,
+        height: 30,
+        minWidth: 60,
         px: 2,
         borderRadius: 999,
         display: 'grid',
@@ -73,16 +71,17 @@ function BottomIcon({ active, children }: { active: boolean; children: ReactNode
   );
 }
 
-export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onToggleMode: () => void }) {
+/** Global application shell: sticky desktop sidebar, top search/account bar, and mobile bottom nav. */
+export default function Layout() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { session } = useSession();
   const onPrivate = pathname === '/private' || pathname.startsWith('/private/');
-  const onAccount = pathname === '/account';
+  const onAccount = pathname === '/account' || pathname.startsWith('/admin');
+  const onFiles = pathname === '/' || pathname.startsWith('/browse');
   const [navOpen, setNavOpen] = useState(false);
   const [total, setTotal] = useState<Stats | null>(readCachedTotal);
   const [privateTotal, setPrivateTotal] = useState<Stats | null>(null);
-  const onFiles = pathname === '/' || pathname.startsWith('/browse');
 
   useEffect(() => {
     if (session.authenticated && session.mustChangePassword && pathname !== '/account') {
@@ -136,13 +135,14 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
         aria-label="侧边栏"
         sx={{
           display: { xs: 'none', md: 'flex' },
-          width: 256,
+          width: 264,
           flexShrink: 0,
           alignSelf: 'flex-start',
           position: 'sticky',
           top: 0,
           height: '100dvh',
-          p: 1.5,
+          px: 1.5,
+          py: 1.5,
           overflowY: 'auto',
         }}
       >
@@ -150,9 +150,15 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
       </Box>
 
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <TopBar mode={mode} onToggleMode={onToggleMode} onOpenNav={() => setNavOpen(true)} />
+        <TopBar onOpenNav={() => setNavOpen(true)} />
         <Box component="main" id="main-content" tabIndex={-1} sx={{ flex: 1, minWidth: 0 }}>
-          <Suspense fallback={<Box sx={{ p: 4 }}><CircularProgress size={28} aria-label="正在加载页面" /></Box>}>
+          <Suspense
+            fallback={
+              <Box sx={{ p: 4, display: 'grid', placeItems: 'center', minHeight: 240 }}>
+                <CircularProgress size={28} aria-label="正在加载页面" />
+              </Box>
+            }
+          >
             <Outlet />
           </Suspense>
         </Box>
@@ -183,8 +189,12 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
         </Box>
         {hasPermission(session, 'private:read') && (
           <Box component={RouterLink} to="/private" aria-current={onPrivate ? 'page' : undefined} sx={bottomSx(onPrivate)}>
-            <BottomIcon active={onPrivate}><LockOutlinedIcon sx={{ fontSize: 22 }} /></BottomIcon>
-            <Typography component="span" sx={{ fontSize: 12, fontWeight: onPrivate ? 700 : 500 }}>我的空间</Typography>
+            <BottomIcon active={onPrivate}>
+              {onPrivate ? <LockRoundedIcon sx={{ fontSize: 22 }} /> : <LockOutlinedIcon sx={{ fontSize: 22 }} />}
+            </BottomIcon>
+            <Typography component="span" sx={{ fontSize: 12, fontWeight: onPrivate ? 700 : 500 }}>
+              我的空间
+            </Typography>
           </Box>
         )}
         <Box
@@ -200,14 +210,6 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
             {session.authenticated ? '账号' : '登录'}
           </Typography>
         </Box>
-        <Box component="button" type="button" onClick={onToggleMode} sx={bottomSx(false)} aria-label={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
-          <BottomIcon active={false}>
-            {mode === 'dark' ? <LightModeOutlinedIcon sx={{ fontSize: 22 }} /> : <DarkModeOutlinedIcon sx={{ fontSize: 22 }} />}
-          </BottomIcon>
-          <Typography component="span" sx={{ fontSize: 12, fontWeight: 500 }}>
-            {mode === 'dark' ? '浅色' : '深色'}
-          </Typography>
-        </Box>
       </Box>
 
       <Drawer
@@ -217,7 +219,7 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
           paper: {
             sx: {
               width: 288,
-              maxWidth: '85vw',
+              maxWidth: '86vw',
               p: 1.5,
               bgcolor: 'var(--md-sys-color-surface-container)',
               borderRadius: '0 28px 28px 0',

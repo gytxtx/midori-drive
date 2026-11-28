@@ -1,4 +1,5 @@
 import type { FileKind, Space } from './types';
+export { fileKind } from '../../shared/browse';
 
 export function encodePath(path: string): string {
   return path
@@ -85,21 +86,6 @@ export function formatShortDate(iso: string | undefined): string {
 export function fileExtension(name: string): string {
   const index = name.lastIndexOf('.');
   return index < 0 ? '' : name.slice(index + 1).toLowerCase();
-}
-
-export function fileKind(name: string, contentType = ''): FileKind {
-  const ext = name.split('.').pop()?.toLowerCase() ?? '';
-  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg', 'bmp', 'heic'].includes(ext)) return 'image';
-  if (['mp4', 'webm', 'mkv', 'mov', 'm4v', 'avi'].includes(ext)) return 'video';
-  if (['mp3', 'm4a', 'flac', 'wav', 'ogg', 'opus', 'aac'].includes(ext)) return 'audio';
-  if (ext === 'md' || ext === 'markdown') return 'markdown';
-  if (['txt', 'ass', 'srt', 'vtt', 'xml', 'json', 'csv', 'log', 'ini', 'yaml', 'yml'].includes(ext)) return 'text';
-  if (contentType.startsWith('text/')) return 'text';
-  if (ext === 'pdf') return 'pdf';
-  if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(ext)) return 'archive';
-  if (ext === 'apk' || ext === 'xapk' || ext === 'aab') return 'apk';
-  if (['exe', 'msi', 'dmg', 'iso'].includes(ext)) return 'archive';
-  return 'other';
 }
 
 export function isPreviewable(kind: FileKind, name = ''): boolean {

@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { AccountRole } from '../shared/access';
+import type { BrowseOptions, EntryPosition } from '../shared/browse';
 import {
   addAccountColumn,
   ADMIN_ACCOUNT_ID,
@@ -10,16 +11,21 @@ import {
 import { decryptBackendSecret, encryptBackendSecret } from './backend-secrets';
 import type { S3Credentials } from './backends/s3';
 import type { StorageBackend, UploadedPart } from './backends/types';
+import { signJson, verifyJson } from './crypto';
 import { HttpError } from './http';
 import {
-  DEFAULT_MOUNT_NAME,
-  DEFAULT_PRIVATE_MOUNT_ID,
-  DEFAULT_PUBLIC_MOUNT_ID,
+  LEGACY_PRIVATE_MOUNT_ID,
+  ROOT_MOUNT_NAME,
   backendFor,
+  catalogMountPath,
   ensurePrefix,
+  mountKeyPrefix,
+  logicalMountPath,
+  splitMountPath,
   type BackendConfig,
   type BackendKind,
   type BackendRecord,
+  type MountInput,
   type MountRecord,
   type ResolvedMount,
 } from './mounts';
@@ -68,12 +74,22 @@ type AccountRow = {
 };
 
 type FolderShortcut = { space: 'public' | 'private'; path: string };
+const ROOT_SHORTCUTS = `path <> '' AND NOT EXISTS (
+  SELECT 1 FROM mounts WHERE mounts.space = folder_shortcuts.space
+  AND mounts.name = substr(folder_shortcuts.path, 1, instr(folder_shortcuts.path || '/', '/') - 1)
+)`;
+type PrivateImportCursor = {
+  typ: 'private-import'; mountId: string; ownerId: string; prefix: string; prefixRevision?: number; cursor: string;
+};
+const PRIVATE_IMPORT_PAGE_SIZE = 100;
+
 type MountRow = {
   id: string;
   space: 'public' | 'private';
   name: string;
   backendId: string;
   rootPrefix: string;
+  prefixRevision: number;
   writable: number;
   enabled: number;
   sortOrder: number;
@@ -131,7 +147,6 @@ export class DriveState extends DurableObject<Env> {
       challenge TEXT PRIMARY KEY, typ TEXT NOT NULL, origin TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS passkey_challenges_expiry ON passkey_challenges (expires)');
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS shares (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, path TEXT NOT NULL, objectKey TEXT,
       version TEXT NOT NULL, createdAt INTEGER NOT NULL, createdBy TEXT NOT NULL,
@@ -168,14 +183,18 @@ export class DriveState extends DurableObject<Env> {
       UNIQUE (space, name), UNIQUE (backendId, rootPrefix)
     )`);
     ensureColumn(this.sql, 'mounts', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+    ensureColumn(this.sql, 'mounts', 'prefixRevision', 'INTEGER NOT NULL DEFAULT 0');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS backend_secrets (
       backendId TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, keyVersion INTEGER NOT NULL, updatedAt INTEGER NOT NULL
     )`);
 
-    this.files = new PrivateCatalog(this.ctx.storage, (mountId) => this.backendForMountId(mountId));
-    ensureColumn(this.sql, 'shares', 'mountId', `TEXT NOT NULL DEFAULT '${DEFAULT_PRIVATE_MOUNT_ID}'`);
+    this.files = new PrivateCatalog(this.ctx.storage, (mountId) => this.backendForMountId(mountId), (id, revision) => {
+      const mount = this.mountById(id);
+      return Boolean(mount?.enabled && mount.writable && mount.prefixRevision === revision);
+    });
+    ensureColumn(this.sql, 'shares', 'mountId', `TEXT NOT NULL DEFAULT '${LEGACY_PRIVATE_MOUNT_ID}'`);
     this.rebuildCleanupTable();
-    this.migrateStorage();
+    // Existing mounts are authoritative, including the formerly seeded R2 mounts.
     this.ctx.blockConcurrencyWhile(() => this.files.recover());
   }
 
@@ -189,86 +208,11 @@ export class DriveState extends DurableObject<Env> {
         )`);
         this.sql.exec(
           `INSERT INTO private_cleanup (mountId, objectKey) SELECT ?, objectKey FROM private_cleanup_legacy`,
-          DEFAULT_PRIVATE_MOUNT_ID,
+          LEGACY_PRIVATE_MOUNT_ID,
         );
         this.sql.exec('DROP TABLE private_cleanup_legacy');
       });
     }
-  }
-
-  /**
-   * Seeds the default mounts and rewrites legacy logical paths once. Object keys
-   * never move: the default mounts reproduce `public/` and `uploads/<account>/`.
-   */
-  private migrateStorage(): void {
-    const stored = this.sql.exec<{ value: string }>("SELECT value FROM settings WHERE key = 'storage.version'")
-      .toArray()[0]?.value;
-    if (stored === '2') return;
-    const now = Date.now();
-    const publicPrefix = ensurePrefix(this.env.BUCKET_PREFIX);
-    this.ctx.storage.transactionSync(() => {
-      this.sql.exec(
-        `INSERT OR IGNORE INTO backends (id, kind, name, config, createdAt) VALUES (?, ?, ?, ?, ?)`,
-        DEFAULT_PUBLIC_MOUNT_ID.replace('mount-', 'backend-'), 'r2', 'R2 公开区', JSON.stringify({ binding: 'BUCKET' }), now,
-      );
-      this.sql.exec(
-        `INSERT OR IGNORE INTO backends (id, kind, name, config, createdAt) VALUES (?, ?, ?, ?, ?)`,
-        DEFAULT_PRIVATE_MOUNT_ID.replace('mount-', 'backend-'), 'r2', 'R2 私有区', JSON.stringify({ binding: 'PRIVATE_BUCKET' }), now,
-      );
-      this.sql.exec(
-        `INSERT OR IGNORE INTO mounts (id, space, name, backendId, rootPrefix, writable, sortOrder, createdAt)
-         VALUES (?, 'public', ?, ?, ?, 1, 0, ?)`,
-        DEFAULT_PUBLIC_MOUNT_ID, DEFAULT_MOUNT_NAME, DEFAULT_PUBLIC_MOUNT_ID.replace('mount-', 'backend-'), publicPrefix, now,
-      );
-      this.sql.exec(
-        `INSERT OR IGNORE INTO mounts (id, space, name, backendId, rootPrefix, writable, sortOrder, createdAt)
-         VALUES (?, 'private', ?, ?, 'uploads/', 1, 0, ?)`,
-        DEFAULT_PRIVATE_MOUNT_ID, DEFAULT_MOUNT_NAME, DEFAULT_PRIVATE_MOUNT_ID.replace('mount-', 'backend-'), now,
-      );
-
-      const mountPrefix = `${DEFAULT_MOUNT_NAME}/`;
-      const legacyMountPrefix = `${DEFAULT_MOUNT_NAME}`;
-      this.sql.exec(
-        `UPDATE private_entries
-         SET path = CASE WHEN path = '' THEN ? ELSE ? || path END,
-             parent = CASE WHEN path = '' THEN '' WHEN parent = '' THEN ? ELSE ? || parent END
-         WHERE NOT (path = ? OR substr(path, 1, length(?)) = ?)`,
-        legacyMountPrefix, mountPrefix, legacyMountPrefix, mountPrefix, legacyMountPrefix, mountPrefix, mountPrefix,
-      );
-      this.sql.exec(
-        `UPDATE private_entries SET mountId = ? WHERE mountId IS NULL OR mountId = ''`,
-        DEFAULT_PRIVATE_MOUNT_ID,
-      );
-      this.sql.exec(
-        `UPDATE private_pending
-         SET path = ? || path, mountId = COALESCE(NULLIF(mountId, ''), ?)
-         WHERE NOT (path = ? OR substr(path, 1, length(?)) = ?)`,
-        mountPrefix, DEFAULT_PRIVATE_MOUNT_ID, legacyMountPrefix, mountPrefix, mountPrefix,
-      );
-      this.sql.exec(
-        `UPDATE private_cleanup SET mountId = ? WHERE mountId IS NULL OR mountId = ''`,
-        DEFAULT_PRIVATE_MOUNT_ID,
-      );
-      this.sql.exec(
-        `UPDATE shares SET path = ? || path, mountId = COALESCE(NULLIF(mountId, ''), ?)
-         WHERE NOT (path = ? OR substr(path, 1, length(?)) = ?)`,
-        mountPrefix, DEFAULT_PRIVATE_MOUNT_ID, legacyMountPrefix, mountPrefix, mountPrefix,
-      );
-      this.sql.exec(
-        `UPDATE folder_shortcuts
-         SET path = CASE WHEN path = '' THEN ? ELSE ? || path END
-         WHERE path <> ? AND substr(path, 1, length(?)) <> ?`,
-        legacyMountPrefix, mountPrefix, legacyMountPrefix, mountPrefix, mountPrefix,
-      );
-      this.sql.exec('DROP INDEX IF EXISTS private_object_keys');
-      this.sql.exec(
-        'CREATE INDEX IF NOT EXISTS private_object_keys ON private_entries (mountId, objectKey) WHERE objectKey IS NOT NULL',
-      );
-      this.sql.exec(
-        `INSERT INTO settings (key, value) VALUES ('storage.version', '2')
-         ON CONFLICT (key) DO UPDATE SET value = '2'`,
-      );
-    });
   }
 
   private accountFromRow(row: AccountRow): Account {
@@ -472,6 +416,26 @@ export class DriveState extends DurableObject<Env> {
     return row ? resolvedMount(row) : null;
   }
 
+  locatePath(space: 'public' | 'private', path: string): { mount: ResolvedMount; rel: string } | null {
+    const split = splitMountPath(path);
+    const name = split?.mountName ?? ROOT_MOUNT_NAME;
+    const row = this.sql.exec<MountRow>(
+      `SELECT mounts.*, backends.kind AS kind, backends.config AS config
+       FROM mounts JOIN backends ON backends.id = mounts.backendId
+       WHERE mounts.space = ? AND mounts.name IN (?, ?) ORDER BY mounts.name = ? DESC LIMIT 1`,
+      space, name, ROOT_MOUNT_NAME, name,
+    ).toArray()[0];
+    if (!row?.enabled) return null;
+    return { mount: resolvedMount(row), rel: row.name === ROOT_MOUNT_NAME ? path : (split?.rel ?? '') };
+  }
+
+  isNamedMount(space: 'public' | 'private', path: string): boolean {
+    const split = splitMountPath(path);
+    return Boolean(split && this.sql.exec(
+      'SELECT 1 FROM mounts WHERE space = ? AND name = ?', space, split.mountName,
+    ).toArray().length);
+  }
+
   mountById(id: string): ResolvedMount | null {
     const row = this.sql.exec<MountRow>(
       `SELECT mounts.*, backends.kind AS kind, backends.config AS config
@@ -519,7 +483,13 @@ export class DriveState extends DurableObject<Env> {
     };
   }
 
-  createBackend(input: { kind: BackendKind; name: string; config: BackendConfig; credentials?: S3Credentials | null }) {
+  createBackend(input: {
+    kind: BackendKind;
+    name: string;
+    config: BackendConfig;
+    credentials?: S3Credentials | null;
+    mount?: MountInput;
+  }) {
     return this.guarded(() => this.writeBackend(async () => {
       const kind = backendKind(input.kind);
       const name = backendName(input.name);
@@ -531,7 +501,7 @@ export class DriveState extends DurableObject<Env> {
       const ciphertext = credentials
         ? await encryptBackendSecret(this.env.STORAGE_SECRET, id, credentials)
         : null;
-      this.ctx.storage.transactionSync(() => {
+      return this.files.runExclusive(() => this.ctx.storage.transactionSync(() => {
         this.sql.exec(
           'INSERT INTO backends (id, kind, name, config, createdAt) VALUES (?, ?, ?, ?, ?)',
           id, kind, name, JSON.stringify(config), Date.now(),
@@ -542,8 +512,9 @@ export class DriveState extends DurableObject<Env> {
             id, ciphertext, Date.now(),
           );
         }
-      });
-      return this.backendView(id);
+        if (input.mount) this.insertMount({ id, kind, config }, input.mount);
+        return this.backendView(id);
+      }));
     }));
   }
 
@@ -591,21 +562,25 @@ export class DriveState extends DurableObject<Env> {
         'SELECT id, space, name, enabled FROM mounts WHERE backendId = ?', id,
       ).toArray();
       if (mounts.some((mount) => mount.enabled)) return 'IN_USE';
-      // Disabled mounts are already hidden. Deleting their backend also has to
-      // remove the private index rows, otherwise the catalog would keep entries
-      // pointing at a mount that no longer exists. Object data is not touched.
-      for (const mount of mounts) {
-        this.sql.exec('DELETE FROM private_entries WHERE mountId = ?', mount.id);
-        this.sql.exec('DELETE FROM private_pending WHERE mountId = ?', mount.id);
-        this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ?', mount.id);
-        this.sql.exec('DELETE FROM shares WHERE mountId = ?', mount.id);
-        this.deleteShortcutSubtree(mount.space, mount.name);
-      }
-      this.sql.exec('DELETE FROM mounts WHERE backendId = ?', id);
-      this.sql.exec('DELETE FROM backend_secrets WHERE backendId = ?', id);
-      this.sql.exec('DELETE FROM backends WHERE id = ?', id);
+      for (const mount of mounts) this.deleteMountRecord(mount.id, mount);
+      this.deleteBackendRecord(id);
       return 'OK';
     }));
+  }
+
+  private deleteMountRecord(id: string, mount?: Pick<MountRecord, 'space' | 'name'>): void {
+    this.sql.exec('DELETE FROM private_entries WHERE mountId = ?', id);
+    this.sql.exec('DELETE FROM private_inactive_entries WHERE mountId = ?', id);
+    this.sql.exec('DELETE FROM private_pending WHERE mountId = ?', id);
+    this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ?', id);
+    this.sql.exec('DELETE FROM shares WHERE mountId = ?', id);
+    if (mount) this.deleteShortcutSubtree(mount.space, mount.name);
+    this.sql.exec('DELETE FROM mounts WHERE id = ?', id);
+  }
+
+  private deleteBackendRecord(id: string): void {
+    this.sql.exec('DELETE FROM backend_secrets WHERE backendId = ?', id);
+    this.sql.exec('DELETE FROM backends WHERE id = ?', id);
   }
 
   async testBackend(id: string) {
@@ -619,60 +594,101 @@ export class DriveState extends DurableObject<Env> {
     });
   }
 
-  createMount(input: {
-    space: 'public' | 'private';
-    name: string;
-    backendId: string;
-    rootPrefix: string;
-    writable?: boolean;
-  }) {
+  importPrivateFiles(id: string, ownerId: string, continuation: string | null) {
+    return this.guarded(() => this.files.runExclusive(async () => {
+      const mount = this.mountById(id);
+      if (!mount?.enabled) throw new HttpError(404, 'MOUNT_NOT_FOUND', '存储位置不存在或已卸载。');
+      if (mount.space !== 'private' || mount.kind !== 'r2') {
+        throw new HttpError(400, 'IMPORT_UNSUPPORTED', '仅支持导入私有 R2 原生挂载中的文件。');
+      }
+      const account = this.getAccount(ownerId);
+      if (!account) throw new HttpError(404, 'ACCOUNT_NOT_FOUND', '账号不存在。');
+      const prefix = mountKeyPrefix(mount, account.username);
+      const scope = { typ: 'private-import', mountId: id, ownerId, prefix, prefixRevision: mount.prefixRevision } as const;
+      let cursor: string | undefined;
+      if (continuation !== null) {
+        const token = await verifyJson<PrivateImportCursor>(this.env.SESSION_SECRET, continuation);
+        if (!token || token.typ !== scope.typ || token.mountId !== id || token.ownerId !== ownerId
+          || token.prefix !== prefix || (token.prefixRevision ?? 0) !== mount.prefixRevision
+          || typeof token.cursor !== 'string' || !token.cursor) {
+          throw new HttpError(400, 'BAD_CURSOR');
+        }
+        cursor = token.cursor;
+      }
+
+      await this.files.recover();
+      const backend = await this.backendForMountId(id);
+      const page = await backend.list({ prefix, limit: PRIVATE_IMPORT_PAGE_SIZE, cursor });
+      const next = page.cursor ? await signJson(this.env.SESSION_SECRET, { ...scope, cursor: page.cursor }) : null;
+      const reserved = mount.name === ROOT_MOUNT_NAME
+        ? new Set(this.listMounts('private', true).map(({ name }) => name))
+        : undefined;
+      const counts = this.files.importObjects(ownerId, id, mount.name, prefix, page.objects, reserved);
+      return { ...counts, cursor: next };
+    }));
+  }
+
+  createMount(input: MountInput & { backendId: string }) {
     return this.guarded(() => this.files.runExclusive(() => this.ctx.storage.transactionSync(() => {
-      const space = input.space === 'private' ? 'private' : 'public';
-      const name = mountName(input.name);
       const backend = this.backendView(input.backendId);
       if (!backend) throw new HttpError(404, 'BACKEND_NOT_FOUND', '存储后端不存在。');
-      if (backend.kind === 'r2' && ((space === 'public') !== (backend.config.binding === 'BUCKET'))) {
-        throw new HttpError(400, 'MOUNT_SPACE_MISMATCH', '公开区只能挂载 BUCKET，私有区只能挂载 PRIVATE_BUCKET。');
-      }
-      const prefix = mountPrefix(input.rootPrefix);
-      const identity = backendIdentity(backend.kind, backend.config);
-      for (const row of this.sql.exec<{ rootPrefix: string; kind: BackendKind; config: string }>(
-        `SELECT mounts.rootPrefix, backends.kind, backends.config
-         FROM mounts JOIN backends ON backends.id = mounts.backendId`,
-      ).toArray()) {
-        if (backendIdentity(row.kind, JSON.parse(row.config)) !== identity) continue;
-        const other = ensurePrefix(row.rootPrefix);
-        if (prefix.startsWith(other) || other.startsWith(prefix)) {
-          throw new HttpError(409, 'MOUNT_PREFIX_OVERLAP', '同一物理存储下的根前缀不能重叠。');
-        }
-      }
-      const { next } = this.sql.exec<{ next: number }>(
-        'SELECT COALESCE(MAX(sortOrder), -1) + 1 AS next FROM mounts WHERE space = ?', space,
-      ).one();
-      const id = crypto.randomUUID();
-      this.sql.exec(
-        `INSERT INTO mounts (id, space, name, backendId, rootPrefix, writable, sortOrder, createdAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        id, space, name, input.backendId, prefix, input.writable === false ? 0 : 1, next, Date.now(),
-      );
-      return this.mountById(id);
+      return this.insertMount(backend, input);
     })));
+  }
+
+  private insertMount(backend: Pick<BackendRecord, 'id' | 'kind' | 'config'>, input: MountInput) {
+    const { space } = input;
+    if (space !== 'public' && space !== 'private') {
+      throw new HttpError(400, 'BAD_MOUNT_NAME', '挂载必须属于公开区或私有区。');
+    }
+    const name = mountName(input.name);
+    if (backend.kind === 'r2' && ((space === 'public') !== (backend.config.binding === 'BUCKET'))) {
+      throw new HttpError(400, 'MOUNT_SPACE_MISMATCH', '公开区只能挂载 BUCKET，私有区只能挂载 PRIVATE_BUCKET。');
+    }
+    const prefix = mountPrefix(input.rootPrefix);
+    this.requireAvailableMountPrefix(backend, prefix);
+    if (this.sql.exec('SELECT 1 FROM mounts WHERE space = ? AND name = ?', space, name).toArray().length) {
+      throw new HttpError(409, 'MOUNT_NAME_TAKEN', '该空间下已有同名存储位置。');
+    }
+    const { next } = this.sql.exec<{ next: number }>(
+      'SELECT COALESCE(MAX(sortOrder), -1) + 1 AS next FROM mounts WHERE space = ?', space,
+    ).one();
+    const id = crypto.randomUUID();
+    this.sql.exec(
+      `INSERT INTO mounts (id, space, name, backendId, rootPrefix, writable, sortOrder, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, space, name, backend.id, prefix, input.writable === false ? 0 : 1, next, Date.now(),
+    );
+    return this.mountById(id);
+  }
+
+  private requireAvailableMountPrefix(backend: Pick<BackendRecord, 'kind' | 'config'>, prefix: string, excludeId?: string): void {
+    const identity = backendIdentity(backend.kind, backend.config);
+    for (const row of this.sql.exec<{ rootPrefix: string; kind: BackendKind; config: string }>(
+      `SELECT mounts.rootPrefix, backends.kind, backends.config
+       FROM mounts JOIN backends ON backends.id = mounts.backendId
+       WHERE (? IS NULL OR mounts.id <> ?)`, excludeId ?? null, excludeId ?? null,
+    ).toArray()) {
+      if (backendIdentity(row.kind, JSON.parse(row.config)) !== identity) continue;
+      const other = ensurePrefix(row.rootPrefix);
+      if (prefix.startsWith(other) || other.startsWith(prefix)) {
+        throw new HttpError(409, 'MOUNT_PREFIX_OVERLAP', '同一物理存储下的根前缀不能重叠。');
+      }
+    }
   }
 
   async unmount(id: string) {
     return this.guarded(() => this.files.runExclusive(async () => {
       const row = this.mountById(id);
       if (!row) throw new HttpError(404, 'MOUNT_NOT_FOUND', '存储位置不存在。');
-      if (id === DEFAULT_PUBLIC_MOUNT_ID || id === DEFAULT_PRIVATE_MOUNT_ID) {
-        throw new HttpError(409, 'DEFAULT_MOUNT_LOCKED', '默认挂载不能卸载。');
-      }
       if (row.space === 'private') {
         const hasData = this.sql.exec(
           `SELECT 1 FROM private_entries WHERE mountId = ?
+           UNION ALL SELECT 1 FROM private_inactive_entries WHERE mountId = ?
            UNION ALL SELECT 1 FROM private_pending WHERE mountId = ?
            UNION ALL SELECT 1 FROM private_cleanup WHERE mountId = ?
            LIMIT 1`,
-          id, id, id,
+          id, id, id, id,
         ).toArray().length > 0;
         if (!hasData) {
           this.sql.exec('DELETE FROM mounts WHERE id = ?', id);
@@ -715,51 +731,24 @@ export class DriveState extends DurableObject<Env> {
       ).toArray().length) {
         throw new HttpError(409, 'MOUNT_NAME_TAKEN', '该空间下已有同名存储位置。');
       }
-      let prefix = row.rootPrefix;
-      if (input.rootPrefix !== undefined) {
-        prefix = mountPrefix(input.rootPrefix);
-        if (prefix !== row.rootPrefix) {
-          if (id === DEFAULT_PUBLIC_MOUNT_ID || id === DEFAULT_PRIVATE_MOUNT_ID) {
-            throw new HttpError(409, 'DEFAULT_MOUNT_LOCKED', '默认挂载的根前缀不能修改。');
-          }
-          if (row.space === 'private') {
-            const hasData = this.sql.exec(
-              `SELECT 1 FROM private_entries WHERE mountId = ?
-               UNION ALL SELECT 1 FROM private_pending WHERE mountId = ?
-               UNION ALL SELECT 1 FROM private_cleanup WHERE mountId = ?
-               LIMIT 1`,
-              id, id, id,
-            ).toArray().length > 0;
-            if (hasData) throw new HttpError(409, 'MOUNT_NOT_EMPTY', '挂载非空，不能修改根前缀。');
-          } else {
-            const backend = await this.backendForMountId(id);
-            const probe = await backend.list({ prefix: row.rootPrefix, limit: 1 });
-            if (probe.objects.length || probe.prefixes.length) {
-              throw new HttpError(409, 'MOUNT_NOT_EMPTY', '挂载非空，不能修改根前缀。');
-            }
-          }
-          const identity = backendIdentity(row.kind, row.config);
-          for (const other of this.sql.exec<{ rootPrefix: string; kind: BackendKind; config: string }>(
-            `SELECT mounts.rootPrefix, backends.kind, backends.config
-             FROM mounts JOIN backends ON backends.id = mounts.backendId
-             WHERE mounts.id <> ?`, id,
-          ).toArray()) {
-            if (backendIdentity(other.kind, JSON.parse(other.config)) !== identity) continue;
-            const otherPrefix = ensurePrefix(other.rootPrefix);
-            if (prefix.startsWith(otherPrefix) || otherPrefix.startsWith(prefix)) {
-              throw new HttpError(409, 'MOUNT_PREFIX_OVERLAP', '同一物理存储下的根前缀不能重叠。');
-            }
-          }
-        }
+      const prefix = input.rootPrefix === undefined ? row.rootPrefix : mountPrefix(input.rootPrefix);
+      const prefixChanged = prefix !== row.rootPrefix;
+      const switchCatalog = prefixChanged && row.space === 'private';
+      if (switchCatalog) {
+        // Finish any ambiguous write while its original prefix is still mounted.
+        await this.files.recover(id);
       }
       const updated = this.ctx.storage.transactionSync(() => {
+        if (prefixChanged) this.requireAvailableMountPrefix(row, prefix, id);
+        if (switchCatalog) this.files.switchPrefix(id, row.name, row.rootPrefix, prefix);
         if (name !== row.name) this.renameMountPaths(row, name);
         this.sql.exec(
-          'UPDATE mounts SET name = ?, rootPrefix = ?, writable = ?, sortOrder = ? WHERE id = ?',
+          'UPDATE mounts SET name = ?, rootPrefix = ?, writable = ?, sortOrder = ?, prefixRevision = ? WHERE id = ?',
           name,
           prefix,
           input.writable === undefined ? (row.writable ? 1 : 0) : (input.writable ? 1 : 0),
           input.sortOrder ?? row.sortOrder,
+          row.prefixRevision + Number(prefixChanged),
           id,
         );
         return this.mountById(id);
@@ -808,12 +797,42 @@ export class DriveState extends DurableObject<Env> {
         row.name, name, newPrefix, oldPrefix, row.id, row.name, oldPrefix, oldPrefix,
       );
     }
+    if (row.name === ROOT_MOUNT_NAME || name === ROOT_MOUNT_NAME) {
+      this.renameRootShortcuts(row, name);
+      return;
+    }
     this.sql.exec(
       `UPDATE folder_shortcuts
        SET path = CASE WHEN path = ? THEN ? ELSE ? || substr(path, length(?) + 1) END
        WHERE space = ? AND (path = ? OR substr(path, 1, length(?)) = ?)`,
       row.name, name, newPrefix, oldPrefix, row.space, row.name, oldPrefix, oldPrefix,
     );
+  }
+
+  private renameRootShortcuts(row: ResolvedMount, name: string): void {
+    const prefix = `${row.name}/`;
+    const fromRoot = row.name === ROOT_MOUNT_NAME;
+    const condition = fromRoot ? ROOT_SHORTCUTS : '(path = ? OR substr(path, 1, length(?)) = ?)';
+    const args = fromRoot ? [] : [row.name, prefix, prefix];
+    const shortcuts = this.sql.exec<{
+      accountId: string; path: string; starredAt: number | null; visitedAt: number | null;
+    }>(`SELECT accountId, path, starredAt, visitedAt FROM folder_shortcuts WHERE space = ? AND ${condition}`,
+      row.space, ...args,
+    ).toArray();
+    this.sql.exec(`DELETE FROM folder_shortcuts WHERE space = ? AND ${condition}`, row.space, ...args);
+    const reserved = new Set(this.listMounts(row.space, true).filter(({ id }) => id !== row.id).map(({ name }) => name));
+    for (const shortcut of shortcuts) {
+      const rel = fromRoot ? shortcut.path : shortcut.path.slice(prefix.length);
+      if (!fromRoot && reserved.has(splitMountPath(rel)?.mountName ?? '')) continue;
+      const path = logicalMountPath(name, rel);
+      this.sql.exec(
+        `INSERT INTO folder_shortcuts (accountId, space, path, starredAt, visitedAt) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (accountId, space, path) DO UPDATE SET
+           starredAt = NULLIF(MAX(COALESCE(starredAt, 0), COALESCE(excluded.starredAt, 0)), 0),
+           visitedAt = NULLIF(MAX(COALESCE(visitedAt, 0), COALESCE(excluded.visitedAt, 0)), 0)`,
+        shortcut.accountId, row.space, path, shortcut.starredAt, shortcut.visitedAt,
+      );
+    }
   }
 
   private backendView(id: string) {
@@ -836,6 +855,10 @@ export class DriveState extends DurableObject<Env> {
   }
 
   private deleteShortcutSubtree(space: 'public' | 'private', mountName: string): void {
+    if (mountName === ROOT_MOUNT_NAME) {
+      this.sql.exec(`DELETE FROM folder_shortcuts WHERE space = ? AND ${ROOT_SHORTCUTS}`, space);
+      return;
+    }
     const prefix = `${mountName}/`;
     this.sql.exec(
       `DELETE FROM folder_shortcuts
@@ -929,33 +952,67 @@ export class DriveState extends DurableObject<Env> {
     };
   }
 
-  movePrivateFiles(ownerId: string, moves: PrivateMove[], mountId: string) {
+  movePrivateFiles(ownerId: string, moves: PrivateMove[], mountId: string, prefixRevision: number) {
     return this.files.moveFiles(ownerId, moves, ({ source, destination }, file) => {
       this.sql.exec(
         'UPDATE shares SET path = ? WHERE ownerId = ? AND path = ? AND objectKey = ? AND version = ?',
         destination, ownerId, source, file.objectKey, file.version,
       );
-    }, mountId);
+    }, mountId, prefixRevision);
   }
 
   listPrivate(ownerId: string, path: string, after: PrivateCursor | null) {
     return this.files.list(ownerId, path, after);
   }
 
+  browsePrivate(ownerId: string, path: string, options: BrowseOptions, after: {
+    position: EntryPosition; mountRevision: string;
+  } | null) {
+    const target = this.locatePath('private', path);
+    if (path && !target) return { error: 'MOUNT_NOT_FOUND' as const };
+    const mounts = path ? [] : this.listMounts('private', true).filter(({ name }) => name !== ROOT_MOUNT_NAME);
+    const namedMounts = mounts.filter(({ enabled }) => enabled).map(({ name }) => name);
+    const mount = target?.mount;
+    const mountRevision = mount ? `${mount.id}:${mount.prefixRevision}` : '';
+    if (after && after.mountRevision !== mountRevision) return { error: 'BAD_CURSOR' as const };
+    const result = this.files.browse(
+      ownerId, mount?.id ?? null, target ? catalogMountPath(target.mount.name, target.rel) : '',
+      options, after?.position ?? null, namedMounts, mounts.map(({ name }) => name),
+    );
+    return {
+      ...result, mountRevision,
+      rootMount: !path && mount ? { writable: mount.writable, namedMounts } : undefined,
+    };
+  }
+
+  searchPrivate(ownerId: string, path: string, query: string, after: string) {
+    const target = path ? this.locatePath('private', path) : null;
+    if (path && !target) return null;
+    const mounts = target ? [target.mount] : this.listMounts('private', true);
+    const active = new Set(mounts.filter(({ enabled }) => enabled).map(({ id }) => id));
+    const rootId = mounts.find(({ name }) => name === ROOT_MOUNT_NAME)?.id;
+    const reserved = new Set(path ? [] : mounts.filter(({ name }) => name !== ROOT_MOUNT_NAME).map(({ name }) => name));
+    return this.files.search(
+      ownerId, target ? catalogMountPath(target.mount.name, target.rel) : '', query, after,
+      (mountId, entryPath) => active.has(mountId)
+        && (mountId !== rootId || !reserved.has(splitMountPath(entryPath)?.mountName ?? '')),
+    );
+  }
+
   privateStats(ownerId: string, path: string) {
     return this.files.stats(ownerId, path);
   }
 
-  makePrivateFolder(ownerId: string, path: string, mountId: string) {
-    return this.files.makeFolder(ownerId, path, mountId);
+  makePrivateFolder(ownerId: string, path: string, mountId: string, prefixRevision: number) {
+    return this.files.makeFolder(ownerId, path, mountId, prefixRevision);
   }
 
-  deletePrivate(ownerId: string, path: string, folder: boolean, mountId: string) {
-    return this.files.delete(ownerId, path, folder, mountId);
+  deletePrivate(ownerId: string, path: string, folder: boolean, mountId: string, prefixRevision: number) {
+    return this.files.delete(ownerId, path, folder, mountId, prefixRevision);
   }
 
-  completePrivateUpload(upload: PrivateUpload, uploadId: string, parts: UploadedPart[]) {
-    return this.files.complete(upload, uploadId, parts);
+  completePrivateUpload(upload: PrivateUpload, uploadId: string, parts: UploadedPart[], prefixRevision: number) {
+    return this.files.complete(upload, uploadId, parts, prefixRevision);
   }
 
   saveChallenge(challenge: string, typ: 'reg' | 'auth', origin: string, expires: number): void {
@@ -1015,7 +1072,7 @@ export class DriveState extends DurableObject<Env> {
       );
       this.sql.exec('DELETE FROM folder_shortcuts WHERE starredAt IS NULL AND visitedAt IS NULL');
     });
-    await this.files.cleanup();
+    await this.files.runExclusive(() => this.files.cleanup());
   }
 
   createShare(ownerId: string, path: string, version: string, days: number, createdBy: string, objectKey: string | null,
@@ -1086,6 +1143,7 @@ function mountRecord(row: MountRow): MountRecord {
     name: row.name,
     backendId: row.backendId,
     rootPrefix: row.rootPrefix,
+    prefixRevision: row.prefixRevision,
     writable: Boolean(row.writable),
     enabled: Boolean(row.enabled),
     sortOrder: row.sortOrder,
@@ -1170,10 +1228,11 @@ function s3Credentials(input: S3Credentials): S3Credentials {
 
 function mountName(value: string): string {
   const name = String(value ?? '').trim();
+  if (name === ROOT_MOUNT_NAME) return name;
   if (!name || name.length > 64 || name === '.' || name === '..') {
     throw new HttpError(400, 'BAD_MOUNT_NAME', '挂载名无效。');
   }
-  if (/[\/\\\u0000-\u001f]/.test(name)) throw new HttpError(400, 'BAD_MOUNT_NAME', '挂载名不能包含斜杠或控制字符。');
+  if (/[\/\\\u0000-\u001f]/.test(name)) throw new HttpError(400, 'BAD_MOUNT_NAME', '挂载名可为 /，其他名称不能包含斜杠或控制字符。');
   return name;
 }
 
