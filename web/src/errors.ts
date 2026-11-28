@@ -29,6 +29,7 @@ const messages: Record<string, string> = {
   WRONG_PASSWORD: '当前密码不正确。',
   CROSS_MOUNT_MOVE: '暂不支持跨存储位置移动。',
   DESTINATION_CHANGED: '目标文件已变更，请刷新后重试。',
+  DESTINATION_IS_FOLDER: '目标位置与现有文件或文件夹冲突，请更换名称。',
   DESTINATION_NOT_FOUND: '目标存储位置不存在。',
   DESTINATION_READ_ONLY: '目标存储位置为只读，无法发布。',
   FAVORITE_LIMIT: '最多可收藏 100 个目录。',
@@ -58,8 +59,9 @@ const messages: Record<string, string> = {
   WRONG_SHARE_PASSWORD: '分享密码不正确。',
 };
 
-export function errorMessage(error: unknown, fallback: string): string {
+export function errorMessage(error: unknown, fallback: string, overrides?: Record<string, string>): string {
   if (error instanceof ApiError) {
+    if (overrides?.[error.code]) return overrides[error.code];
     if (messages[error.code]) return messages[error.code];
     if (error.message && error.message !== error.code) return error.message;
     return fallback;
@@ -67,3 +69,26 @@ export function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
+
+/**
+ * Context-specific wording for flows whose action makes the generic message too vague.
+ * Kept here so all user-facing error copy lives in one dictionary.
+ */
+export const moveErrorMessages: Record<string, string> = {
+  ALREADY_EXISTS: '目标目录已有同名项目，请更换名称或目录。',
+  SOURCE_CHANGED: '源文件已变更，请刷新目录后重试。',
+  FOLDER_NOT_FOUND: '目标目录已不存在，请重新选择。',
+  BAD_NAME: '请输入有效的文件名。',
+  BAD_PATH: '目标路径无效或过长。',
+};
+
+export const publishErrorMessages: Record<string, string> = {
+  SOURCE_CHANGED: '源文件已变更，请刷新目录后重新选择。',
+  DESTINATION_CHANGED: '目标位置已变更，请重新确认。',
+  BAD_NAME: '请输入有效的文件名。',
+};
+
+export const shareUnlockErrorMessages: Record<string, string> = {
+  RATE_LIMITED: '尝试过于频繁，请稍后重试。',
+  WRONG_SHARE_PASSWORD: '分享密码不正确。',
+};

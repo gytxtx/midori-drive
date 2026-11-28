@@ -4,7 +4,7 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockRoundedIcon from '@mui/icons-material/LockRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
-import { Box, CircularProgress, Drawer, Typography } from '@mui/material';
+import { Box, Drawer, Typography } from '@mui/material';
 import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -12,6 +12,7 @@ import { hasPermission, useSession } from '../session';
 import type { Stats } from '../types';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
+import LoadingState from './ui/LoadingState';
 
 const TOTAL_CACHE_KEY = 'md-total-stats';
 const TOTAL_TTL = 10 * 60 * 1000;
@@ -154,13 +155,7 @@ export default function Layout() {
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <TopBar onOpenNav={() => setNavOpen(true)} />
         <Box component="main" id="main-content" tabIndex={-1} sx={{ flex: 1, minWidth: 0 }}>
-          <Suspense
-            fallback={
-              <Box sx={{ p: 4, display: 'grid', placeItems: 'center', minHeight: 240 }}>
-                <CircularProgress size={28} aria-label="正在加载页面" />
-              </Box>
-            }
-          >
+          <Suspense fallback={<LoadingState p={4} minHeight={240} label="正在加载页面" />}>
             <Outlet />
           </Suspense>
         </Box>

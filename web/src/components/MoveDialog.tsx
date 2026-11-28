@@ -1,18 +1,11 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import { useState } from 'react';
 import { useAccountScope } from '../account-scope';
-import { ApiError, postJson } from '../api';
+import { postJson } from '../api';
+import { errorMessage, moveErrorMessages } from '../errors';
 import type { FileEntry } from '../types';
 import { joinPath, withAccount } from '../util';
 import FolderPicker from './FolderPicker';
-
-const moveErrors: Record<string, string> = {
-  ALREADY_EXISTS: '目标目录已有同名项目，请更换名称或目录。',
-  SOURCE_CHANGED: '源文件已变更，请刷新目录后重试。',
-  FOLDER_NOT_FOUND: '目标目录已不存在，请重新选择。',
-  BAD_NAME: '请输入有效的文件名。',
-  BAD_PATH: '目标路径无效或过长。',
-};
 
 export default function MoveDialog({
   path,
@@ -46,7 +39,7 @@ export default function MoveDialog({
       });
       onMoved();
     } catch (cause) {
-      setError((cause instanceof ApiError && moveErrors[cause.code]) || '移动失败，请重试。');
+      setError(errorMessage(cause, '移动失败，请重试。', moveErrorMessages));
     } finally {
       setBusy(false);
     }

@@ -3,12 +3,16 @@ import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
 import StarRoundedIcon from '@mui/icons-material/StarRounded';
-import { Alert, Box, Button, Card, CardContent, CircularProgress, Divider, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Divider, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, postJson } from '../api';
 import EmptyState from '../components/ui/EmptyState';
+import ErrorAlert from '../components/ui/ErrorAlert';
+import LoadingState from '../components/ui/LoadingState';
+import PageContainer from '../components/ui/PageContainer';
 import PageHeader from '../components/ui/PageHeader';
+import SectionCard from '../components/ui/SectionCard';
 import StatusChip from '../components/ui/StatusChip';
 import type { FolderShortcut, FolderShortcuts } from '../types';
 import { browseUrl } from '../util';
@@ -86,102 +90,61 @@ export default function FolderShortcutsPage() {
   );
 
   return (
-    <Box
-      sx={{
-        maxWidth: 960,
-        mx: 'auto',
-        px: { xs: 2, md: 3 },
-        pt: { xs: 1.5, md: 2.5 },
-        pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 },
-      }}
-    >
-      <Stack spacing={2.5}>
-        <PageHeader title="收藏与最近目录" subtitle="快速回到常访问的公开或私有目录。" />
+    <PageContainer maxWidth={960}>
+      <PageHeader title="收藏与最近目录" subtitle="快速回到常访问的公开或私有目录。" />
 
-        {error && (
-          <Alert
-            severity="error"
-            action={
-              !folders && (
+      {error && (
+        <ErrorAlert
+          onRetry={
+            !folders
+              ? () => {
+                  setError('');
+                  setRetry((value) => value + 1);
+                }
+              : undefined
+          }
+        >
+          {error}
+        </ErrorAlert>
+      )}
+
+      {!folders && !error && <LoadingState py={4} size={26} label="正在读取收藏" />}
+
+      {folders && (
+        <Stack spacing={2}>
+          <SectionCard title="收藏目录" icon={<StarBorderRoundedIcon color="primary" />} padding="compact">
+            {folders.favorites.length ? (
+              renderRows(folders.favorites, true)
+            ) : (
+              <EmptyState icon={<StarBorderRoundedIcon />} title="还没有收藏的目录" description="在目录页点击路径旁的星标即可加入收藏。" />
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="最近访问"
+            icon={<HistoryRoundedIcon color="primary" />}
+            padding="compact"
+            actions={
+              folders.recent.length > 0 && (
                 <Button
-                  color="inherit"
                   size="small"
-                  onClick={() => {
-                    setError('');
-                    setRetry((value) => value + 1);
-                  }}
+                  startIcon={<DeleteSweepOutlinedIcon fontSize="small" />}
+                  disabled={busy}
+                  onClick={() => void update('clear-recent')}
                 >
-                  重试
+                  清除记录
                 </Button>
               )
             }
           >
-            {error}
-          </Alert>
-        )}
-
-        {!folders && !error && (
-          <Box sx={{ py: 4, display: 'grid', placeItems: 'center' }}>
-            <CircularProgress size={26} aria-label="正在读取收藏" />
-          </Box>
-        )}
-
-        {folders && (
-          <Stack spacing={2}>
-            <Card component="section">
-              <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <StarBorderRoundedIcon color="primary" />
-                  <Typography component="h2" variant="h6">
-                    收藏目录
-                  </Typography>
-                </Stack>
-                {folders.favorites.length ? (
-                  renderRows(folders.favorites, true)
-                ) : (
-                  <EmptyState
-                    icon={<StarBorderRoundedIcon />}
-                    title="还没有收藏的目录"
-                    description="在目录页点击路径旁的星标即可加入收藏。"
-                  />
-                )}
-              </CardContent>
-            </Card>
-
-            <Card component="section">
-              <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
-                <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <HistoryRoundedIcon color="primary" />
-                    <Typography component="h2" variant="h6">
-                      最近访问
-                    </Typography>
-                  </Stack>
-                  {folders.recent.length > 0 && (
-                    <Button
-                      size="small"
-                      startIcon={<DeleteSweepOutlinedIcon fontSize="small" />}
-                      disabled={busy}
-                      onClick={() => void update('clear-recent')}
-                    >
-                      清除记录
-                    </Button>
-                  )}
-                </Stack>
-                {folders.recent.length ? (
-                  renderRows(folders.recent)
-                ) : (
-                  <EmptyState
-                    icon={<HistoryRoundedIcon />}
-                    title="还没有最近访问记录"
-                    description="浏览目录后，这里会保留近期打开过的路径。"
-                  />
-                )}
-              </CardContent>
-            </Card>
-          </Stack>
-        )}
-      </Stack>
-    </Box>
+            {folders.recent.length ? (
+              renderRows(folders.recent)
+            ) : (
+              <EmptyState icon={<HistoryRoundedIcon />} title="还没有最近访问记录" description="浏览目录后，这里会保留近期打开过的路径。" />
+            )}
+          </SectionCard>
+        </Stack>
+      )}
+    </PageContainer>
   );
 }

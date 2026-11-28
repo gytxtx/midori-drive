@@ -282,7 +282,7 @@ export default function DetailsPanel({
   return (
     <Box sx={{ p: 2.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-        <Typography component="h2" sx={{ flex: 1, fontSize: '1rem', fontWeight: 600 }}>
+        <Typography component="h2" id="details-panel-title" sx={{ flex: 1, fontSize: '1rem', fontWeight: 600 }}>
           详情
         </Typography>
         <IconButton size="small" onClick={onClose} aria-label="关闭详情">

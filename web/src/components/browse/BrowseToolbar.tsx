@@ -10,7 +10,7 @@ import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded';
-import { Box, Button, Divider, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Divider, IconButton, Menu, MenuItem, Tooltip } from '@mui/material';
 import { useState } from 'react';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
 import type { ViewMode } from '../FileCard';
@@ -146,6 +146,7 @@ export default function BrowseToolbar({
                 '&:hover': {
                   bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container))',
                 },
+                '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
               }}
             >
               新建
@@ -204,6 +205,7 @@ export default function BrowseToolbar({
                 bgcolor: view === 'list' ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container-high)',
                 color: view === 'list' ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)',
                 transition: 'background-color 150ms ease, color 150ms ease',
+                '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
               }}
             >
               <ViewListRoundedIcon sx={{ fontSize: 19 }} />
@@ -225,6 +227,7 @@ export default function BrowseToolbar({
                 bgcolor: view === 'grid' ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container-high)',
                 color: view === 'grid' ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)',
                 transition: 'background-color 150ms ease, color 150ms ease',
+                '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
               }}
             >
               <GridViewRoundedIcon sx={{ fontSize: 19 }} />

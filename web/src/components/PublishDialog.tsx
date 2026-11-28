@@ -1,6 +1,7 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { ApiError, postJson } from '../api';
+import { errorMessage, publishErrorMessages } from '../errors';
 import type { FileEntry, PublishJob } from '../types';
 import FolderPicker from './FolderPicker';
 
@@ -48,12 +49,7 @@ export default function PublishDialog({
         setOverwriteVersion(cause.detail.version);
       } else {
         setOverwriteVersion(undefined);
-        if (cause instanceof ApiError && cause.code === 'SOURCE_CHANGED') setError('源文件已变更，请刷新目录后重新选择。');
-        else if (cause instanceof ApiError && cause.code === 'DESTINATION_CHANGED') setError('目标位置已变更，请重新确认。');
-        else if (cause instanceof ApiError && cause.code === 'DESTINATION_IS_FOLDER')
-          setError('目标位置与现有文件或文件夹冲突，请更换名称。');
-        else if (cause instanceof ApiError && cause.code === 'BAD_NAME') setError('请输入有效的文件名。');
-        else setError('发布任务创建失败，请重试。');
+        setError(errorMessage(cause, '发布任务创建失败，请重试。', publishErrorMessages));
       }
     } finally {
       setBusy(false);

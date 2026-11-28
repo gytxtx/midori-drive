@@ -1,7 +1,7 @@
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import SearchOffRoundedIcon from '@mui/icons-material/SearchOffRounded';
-import { Alert, Box, Button, CircularProgress, List, ListItem, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, List, ListItem, Stack, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -12,6 +12,8 @@ import Breadcrumbs from './Breadcrumbs';
 import EntryIcon from './EntryIcon';
 import PreviewDialog from './PreviewDialog';
 import EmptyState from './ui/EmptyState';
+import ErrorAlert from './ui/ErrorAlert';
+import LoadingState from './ui/LoadingState';
 
 type Match = FileEntry & { path: string };
 type Result = { files: Match[]; complete: boolean; cursor?: string | null; unavailable?: boolean };
@@ -99,35 +101,21 @@ export default function DirectorySearch({
           </Typography>
         </Box>
 
-        {!result && !error && (
-          <Box sx={{ py: 4, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <CircularProgress size={22} aria-label="正在搜索文件" />
-            <Typography variant="body2" color="text.secondary">
-              正在搜索…
-            </Typography>
-          </Box>
-        )}
+        {!result && !error && <LoadingState layout="inline" py={4} size={22} label="正在搜索文件" text="正在搜索…" />}
 
         {error && (
-          <Alert
-            severity="error"
-            action={
-              !result && (
-                <Button
-                  color="inherit"
-                  size="small"
-                  onClick={() => {
+          <ErrorAlert
+            onRetry={
+              !result
+                ? () => {
                     setError(undefined);
                     setRetry((value) => value + 1);
-                  }}
-                >
-                  重试
-                </Button>
-              )
+                  }
+                : undefined
             }
           >
             {error}
-          </Alert>
+          </ErrorAlert>
         )}
 
         {result && !result.complete && space === 'public' && (

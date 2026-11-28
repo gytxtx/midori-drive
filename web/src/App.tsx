@@ -1,9 +1,10 @@
-import { Box, CircularProgress, CssBaseline, ThemeProvider } from '@mui/material';
+import { CssBaseline, ThemeProvider } from '@mui/material';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import type { Permission } from '../../shared/access';
 import Layout from './components/Layout';
 import UploadDock from './components/UploadDock';
+import LoadingState from './components/ui/LoadingState';
 import { ConfigProvider } from './config';
 import { hasPermission, SessionProvider, useSession } from './session';
 import { applyScheme, buildTheme, readThemePreference, resolveColorMode, ThemeModeContext, type ThemePreference } from './theme';
@@ -18,26 +19,17 @@ const AdminUsersPage = lazy(() => import('./pages/AdminUsersPage'));
 const StoragePage = lazy(() => import('./pages/StoragePage'));
 const SharePage = lazy(() => import('./pages/SharePage'));
 const FolderShortcutsPage = lazy(() => import('./pages/FolderShortcutsPage'));
-const SharesPage = lazy(() => import('./pages/DriveActivityPage').then((module) => ({ default: module.SharesPage })));
-const PublishJobsPage = lazy(() => import('./pages/DriveActivityPage').then((module) => ({ default: module.PublishJobsPage })));
+const SharesPage = lazy(() => import('./pages/activity/SharesPage'));
+const PublishJobsPage = lazy(() => import('./pages/activity/PublishJobsPage'));
 
 function PageFallback() {
-  return (
-    <Box sx={{ p: 4, display: 'grid', placeItems: 'center', minHeight: 240 }}>
-      <CircularProgress size={28} aria-label="正在加载页面" />
-    </Box>
-  );
+  return <LoadingState p={4} minHeight={240} label="正在加载页面" />;
 }
 
 function PermissionRoute({ permission, unauthorizedTo = '/' }: { permission: Permission; unauthorizedTo?: string }) {
   const { ready, session } = useSession();
   const location = useLocation();
-  if (!ready)
-    return (
-      <Box sx={{ p: 4 }}>
-        <CircularProgress size={28} aria-label="正在验证登录状态" />
-      </Box>
-    );
+  if (!ready) return <LoadingState layout="plain" p={4} label="正在验证登录状态" />;
   if (!session.authenticated) {
     const next = encodeURIComponent(`${location.pathname}${location.search}`);
     return <Navigate to={`/login?next=${next}`} replace />;

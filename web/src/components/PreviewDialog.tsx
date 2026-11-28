@@ -4,27 +4,17 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogContent,
-  IconButton,
-  Tooltip,
-  Typography,
-  useMediaQuery,
-  useTheme,
-} from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogContent, IconButton, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useAccountScope } from '../account-scope';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { csvPreview, readPreviewText } from '../preview-text';
 import type { FileEntry, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
+import LoadingState from './ui/LoadingState';
 
 interface Props {
   file: (Pick<FileEntry, 'name' | 'size' | 'contentType'> & { modified?: string }) | null;
@@ -44,7 +34,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
   const [text, setText] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy, reset: resetCopy } = useCopyToClipboard({ resetMs: 1800 });
   const [tableView, setTableView] = useState(true);
 
   const fullPath = file ? joinPath(path, file.name) : '';
@@ -59,7 +49,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
   useEffect(() => {
     setText(null);
     setError(null);
-    setCopied(false);
+    resetCopy();
     if (!file || (kind !== 'text' && kind !== 'markdown')) {
       setLoading(false);
       return;
@@ -84,7 +74,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [file, kind, inlineUrl]);
+  }, [file, kind, inlineUrl, resetCopy]);
 
   useEffect(() => {
     if (!file || !navigation) return;
@@ -111,13 +101,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
   }, [kind, text]);
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}${copyUrl}`);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
+    await copy(`${window.location.origin}${copyUrl}`);
   };
 
   const body = (() => {
@@ -186,11 +170,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
     }
     if (kind === 'text' || kind === 'markdown') {
       if (loading) {
-        return (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-            <CircularProgress size={30} />
-          </Box>
-        );
+        return <LoadingState py={8} size={30} label="正在加载" />;
       }
       if (error) return <Alert severity="warning">{error}</Alert>;
       if (kind === 'markdown') {

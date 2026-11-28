@@ -22,8 +22,10 @@ import PublishDialog from '../components/PublishDialog';
 import ReadmePanel from '../components/ReadmePanel';
 import ShareDialog from '../components/ShareDialog';
 import EmptyState from '../components/ui/EmptyState';
+import ErrorAlert from '../components/ui/ErrorAlert';
 import { errorMessage } from '../errors';
 import { droppedFiles } from '../folder-upload';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { hasPermission, useSession } from '../session';
 import type { Entry, FileEntry, Space, Stats } from '../types';
 import { type UploadTarget, useUploadQueue } from '../upload-queue';
@@ -139,6 +141,7 @@ export default function BrowsePage({ space }: { space: Space }) {
   const [draggingOver, setDraggingOver] = useState(false);
   const dragDepthRef = useRef(0);
   const [snack, setSnack] = useState<{ message: string; severity: 'success' | 'error'; queued?: boolean } | null>(null);
+  const { copy } = useCopyToClipboard();
 
   useEffect(() => {
     localStorage.setItem('md-view', view);
@@ -324,12 +327,8 @@ export default function BrowsePage({ space }: { space: Space }) {
 
   const copyLink = async (entry: Entry) => {
     if (entry.type === 'folder') return;
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}${fileUrl(joinPath(path, entry.name), false, space, accountId)}`);
-      setSnack({ message: '链接已复制', severity: 'success' });
-    } catch {
-      setSnack({ message: '复制失败', severity: 'error' });
-    }
+    const ok = await copy(`${window.location.origin}${fileUrl(joinPath(path, entry.name), false, space, accountId)}`);
+    setSnack(ok ? { message: '链接已复制', severity: 'success' } : { message: '复制失败', severity: 'error' });
   };
 
   const shareFile = (file: FileEntry) => {
@@ -556,6 +555,7 @@ export default function BrowsePage({ space }: { space: Space }) {
               component="p"
               variant="body2"
               role="status"
+              aria-live="polite"
               color="text.secondary"
               className="md-tabular"
               sx={{ mt: 0.75, mb: 2, minHeight: 20 }}
@@ -620,22 +620,14 @@ export default function BrowsePage({ space }: { space: Space }) {
               onDelete={() => setPendingDelete(selectedEntries)}
             />
 
-            <Box className="visually-hidden" role="status">
+            <Box className="visually-hidden" role="status" aria-live="polite">
               {query.trim() && !loading && !error ? `找到 ${folders.length + files.length} 项` : ''}
             </Box>
 
             {error && (
-              <Alert
-                severity="error"
-                sx={{ mb: 2 }}
-                action={
-                  <Button color="inherit" size="small" onClick={reload}>
-                    重试
-                  </Button>
-                }
-              >
+              <ErrorAlert sx={{ mb: 2 }} onRetry={reload}>
                 {error}
-              </Alert>
+              </ErrorAlert>
             )}
 
             {loading ? (
@@ -918,7 +910,13 @@ export default function BrowsePage({ space }: { space: Space }) {
           />
         )}
 
-        <Dialog open={infoOpen && stackedInfo} onClose={() => setInfoOpen(false)} fullWidth maxWidth="xs" aria-label="详情">
+        <Dialog
+          open={infoOpen && stackedInfo}
+          onClose={() => setInfoOpen(false)}
+          fullWidth
+          maxWidth="xs"
+          aria-labelledby="details-panel-title"
+        >
           {details}
         </Dialog>
 

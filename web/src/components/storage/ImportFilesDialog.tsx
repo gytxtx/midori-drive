@@ -13,10 +13,10 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api } from '../api';
-import { errorMessage } from '../errors';
-import { useSession } from '../session';
-import type { AccountSummary } from '../types';
+import { ApiError, api } from '../../api';
+import { errorMessage } from '../../errors';
+import { useSession } from '../../session';
+import type { AccountSummary } from '../../types';
 
 type Counts = { imported: number; existing: number; skipped: number };
 type ImportPage = Counts & { cursor: string | null };

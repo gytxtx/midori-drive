@@ -1,10 +1,11 @@
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
-import { Box, Button, CircularProgress, List, ListItemButton, ListItemIcon, ListItemText, Typography } from '@mui/material';
+import { Box, Button, List, ListItemButton, ListItemIcon, ListItemText, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { api } from '../api';
 import type { ListResponse, Space } from '../types';
 import { driveApi, joinPath, parentPath, withAccount } from '../util';
+import LoadingState from './ui/LoadingState';
 
 export default function FolderPicker({
   space,
@@ -78,7 +79,7 @@ export default function FolderPicker({
           </ListItemButton>
         ))}
       </List>
-      {loading && <CircularProgress size={20} aria-label="正在读取子目录" sx={{ mt: 1 }} />}
+      {loading && <LoadingState layout="bare" size={20} label="正在读取子目录" mt={1} />}
       {!loading && !failed && shown?.cursor && (
         <Button disabled={disabled} onClick={() => void load(folder, shown.cursor!)}>
           加载更多目录

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, postJson } from '../api';
 import type { FileEntry, Share } from '../types';
 import { formatDate, shareUrl } from '../util';
+import CopyField from './ui/CopyField';
 
 export default function ShareDialog({ file, path, onClose }: { file: FileEntry; path: string; onClose: () => void }) {
   const [days, setDays] = useState(7);
@@ -11,7 +12,6 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
   const [link, setLink] = useState<Share | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
   const url = link ? new URL(shareUrl(link.id), window.location.origin).href : '';
 
   const create = async () => {
@@ -29,16 +29,6 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
     }
   };
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setError('');
-    } catch {
-      setError('无法访问剪贴板，可以手动复制链接。');
-    }
-  };
-
   return (
     <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="xs" aria-labelledby="share-dialog-title">
       <DialogTitle id="share-dialog-title">分享文件</DialogTitle>
@@ -51,12 +41,13 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
                 有效至 {formatDate(link.expiresAt)}
                 {link.passwordProtected && '，已启用密码保护'}
               </Typography>
-              <TextField
+              <CopyField
                 label="分享链接"
                 value={url}
-                slotProps={{ input: { readOnly: true } }}
-                onFocus={(event) => event.target.select()}
-                fullWidth
+                copyLabel="复制链接"
+                copiedLabel="已复制"
+                onCopied={() => setError('')}
+                onError={() => setError('无法访问剪贴板，可以手动复制链接。')}
               />
             </>
           ) : (
@@ -94,11 +85,7 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
         <Button onClick={onClose} disabled={busy}>
           {link ? '完成' : '取消'}
         </Button>
-        {link ? (
-          <Button variant="contained" onClick={() => void copy()}>
-            {copied ? '已复制' : '复制链接'}
-          </Button>
-        ) : (
+        {!link && (
           <Button variant="contained" onClick={() => void create()} disabled={busy}>
             {busy ? '正在创建…' : '创建链接'}
           </Button>

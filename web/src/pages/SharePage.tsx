@@ -3,14 +3,17 @@ import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import LinkOffRoundedIcon from '@mui/icons-material/LinkOffRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PreviewRoundedIcon from '@mui/icons-material/PreviewRounded';
-import { Alert, Box, Button, Card, CardContent, CircularProgress, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError, api, postJson } from '../api';
 import EntryIcon from '../components/EntryIcon';
 import PreviewDialog from '../components/PreviewDialog';
 import EmptyState from '../components/ui/EmptyState';
+import ErrorAlert from '../components/ui/ErrorAlert';
+import LoadingState from '../components/ui/LoadingState';
 import { useConfig } from '../config';
+import { errorMessage, shareUnlockErrorMessages } from '../errors';
 import type { FileEntry } from '../types';
 import { fileKind, formatBytes, isPreviewable, shareUrl } from '../util';
 
@@ -56,9 +59,7 @@ function ShareContent({ id }: { id: string }) {
       setRevision((value) => value + 1);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) setState({ error: 'unavailable' });
-      else if (error instanceof ApiError && error.status === 429) setUnlockError('尝试过于频繁，请稍后重试。');
-      else if (error instanceof ApiError && error.code === 'WRONG_SHARE_PASSWORD') setUnlockError('分享密码不正确。');
-      else setUnlockError('暂时无法验证密码，请重试。');
+      else setUnlockError(errorMessage(error, '暂时无法验证密码，请重试。', shareUnlockErrorMessages));
     } finally {
       setUnlocking(false);
     }
@@ -92,14 +93,7 @@ function ShareContent({ id }: { id: string }) {
               </Typography>
             </Stack>
 
-            {!state && (
-              <Box sx={{ py: 4, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                <CircularProgress size={24} aria-label="正在打开分享链接" />
-                <Typography variant="body2" color="text.secondary">
-                  正在读取分享信息…
-                </Typography>
-              </Box>
-            )}
+            {!state && <LoadingState layout="inline" py={4} size={24} label="正在打开分享链接" text="正在读取分享信息…" />}
 
             {state?.error === 'unavailable' && (
               <EmptyState
@@ -166,20 +160,15 @@ function ShareContent({ id }: { id: string }) {
             )}
 
             {state?.error === 'connection' && (
-              <Stack spacing={2} alignItems="flex-start">
-                <Alert severity="error" sx={{ width: '100%' }}>
-                  暂时无法读取分享链接。
-                </Alert>
-                <Button
-                  variant="outlined"
-                  onClick={() => {
-                    setState(null);
-                    setRevision((value) => value + 1);
-                  }}
-                >
-                  重试
-                </Button>
-              </Stack>
+              <ErrorAlert
+                retryPlacement="below"
+                onRetry={() => {
+                  setState(null);
+                  setRevision((value) => value + 1);
+                }}
+              >
+                暂时无法读取分享链接。
+              </ErrorAlert>
             )}
 
             {file && (
