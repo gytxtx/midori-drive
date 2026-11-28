@@ -10,14 +10,23 @@
     "dev": "wrangler dev",
     "dev:web": "vite",
     "build": "vite build",
-    "check": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "test": "npm run test:webauthn && npm run test:backend && npm run test:s3 && npm run test:drive",
+    "check": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.test.worker.json --noEmit && tsc -p tsconfig.test.web.json --noEmit",
+    "test": "npm run test:webauthn && npm run test:backend && npm run test:s3 && npm run test:drive && npm run test:unit",
     "deploy": "npm run build && wrangler deploy",
     "gen:theme": "node scripts/gen-theme.mjs",
     "test:webauthn": "node scripts/webauthn-selftest.mjs",
     "test:backend": "node --test scripts/backend-selftest.mjs",
     "test:s3": "node --test scripts/s3-selftest.mjs",
-    "test:drive": "node --test scripts/drive-selftest.mjs"
+    "test:drive": "node --test scripts/drive-selftest.mjs",
+    "test:unit": "vitest run --config vitest.config.ts tests/unit",
+    "test:integration": "vitest run --config vitest.config.ts tests/integration",
+    "test:web": "vitest run --config vitest.web.config.ts",
+    "test:coverage": "vitest run --config vitest.config.ts --coverage",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "lint": "biome lint .",
+    "lint:fix": "biome lint --write .",
+    "check:biome": "biome check ."
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -31,13 +40,21 @@
     "react-router-dom": "^6.30.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
     "@cloudflare/workers-types": "^5.20261127.1",
     "@material/material-color-utilities": "0.3.0",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.13",
+    "@types/node": "^22.20.7",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "^4.1.12",
+    "jsdom": "^31.0.1",
     "typescript": "^5.7.3",
     "vite": "^6.0.11",
+    "vitest": "^4.1.12",
     "wrangler": "^4.169.0"
   }
 }
