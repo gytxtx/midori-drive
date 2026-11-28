@@ -1,0 +1,215 @@
+import { permissionsForRole } from '../../shared/access';
+import type { Entry, EntryPosition } from '../../shared/browse';
+import { assertOrigin, getSession, requirePermission } from '../auth';
+import { bytesToHex, sha256 } from '../crypto';
+import { browseOptions, privateCursor, readBrowseCursor, writeBrowseCursor } from '../cursors';
+import { driveState } from '../drive-state';
+import { HttpError, json } from '../http';
+import { encoder, LIST_LIMIT, MAX_UPLOAD_BYTES, PART_SIZE } from '../limits';
+import { catalogMountPath, logicalMountPath, mountKeyPrefix, ROOT_MOUNT_NAME } from '../mounts';
+import { keyFor, normalizeRel } from '../paths';
+import { PUBLIC_SCAN_PAGES, publicSearch, rootStats } from '../public-query';
+import { dirStats, listDir, readObjectText, readText, type Space } from '../r2';
+import { enforceLimit } from '../ratelimit';
+import { readJson, requireMethod } from '../request';
+import { backendForMount } from '../storage-runtime';
+import { requireLocatedPath, resolvePrivateOwner, resolveTarget } from '../targets';
+import type { RouteContext } from './context';
+
+export async function handleBrowseRoutes(c: RouteContext): Promise<Response | null> {
+  const { request, env, url, pathname, space, privateOwner } = c;
+
+  if (pathname === '/api/config') {
+    requireMethod(request, ['GET']);
+    return json({
+      siteName: env.SITE_NAME,
+      passwordMinLength: 10,
+      maxUploadBytes: MAX_UPLOAD_BYTES,
+      partSize: PART_SIZE,
+    });
+  }
+
+  if (pathname === '/api/list') {
+    requireMethod(request, ['GET']);
+    await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
+    const path = normalizeRel(url.searchParams.get('path') ?? '');
+    const cursor = url.searchParams.get('cursor');
+    if (privateOwner && url.searchParams.get('browse') === '1') {
+      const options = browseOptions(url.searchParams);
+      const scope = JSON.stringify(['private-browse', privateOwner.id, path, options]);
+      const after = await readBrowseCursor<{ position: EntryPosition; mountRevision: string }>(env, scope, cursor);
+      const result = await driveState(env).browsePrivate(privateOwner.id, path, options, after);
+      if (result.error === 'MOUNT_NOT_FOUND') throw new HttpError(404, result.error, '存储位置不存在。');
+      if (result.error === 'BAD_CURSOR') throw new HttpError(400, result.error);
+      return json({
+        path,
+        entries: result.entries,
+        rootMount: result.rootMount,
+        cursor: await writeBrowseCursor(
+          env,
+          scope,
+          result.cursor ? { position: result.cursor, mountRevision: result.mountRevision } : null,
+        ),
+      });
+    }
+    const mounts = path ? [] : await driveState(env).listMounts(space, true);
+    const named = mounts.filter((mount) => mount.name !== ROOT_MOUNT_NAME);
+    const root = mounts.find((mount) => mount.enabled && mount.name === ROOT_MOUNT_NAME);
+    const namedMounts = named.filter((mount) => mount.enabled).map(({ name }) => name);
+    const mountFolders = !root || cursor === null ? namedMounts.map((name) => ({ type: 'folder' as const, name })) : [];
+    if (!path && !root) return json({ path, entries: mountFolders, cursor: null });
+    const { mount, rel } = root ? { mount: root, rel: '' } : await requireLocatedPath(env, space, path);
+    const reserved = new Set(named.map(({ name }) => name));
+    const view = { path, ...(root && { rootMount: { writable: root.writable, namedMounts } }) };
+    if (privateOwner) {
+      const result = await driveState(env).listPrivate(privateOwner.id, catalogMountPath(mount.name, rel), privateCursor(cursor));
+      return json({
+        ...view,
+        entries: [...mountFolders, ...result.entries.filter(({ name }) => !reserved.has(name))],
+        cursor: result.cursor ? JSON.stringify(result.cursor) : null,
+      });
+    }
+    const store = { backend: await backendForMount(env, mount), prefix: mountKeyPrefix(mount) };
+    if (url.searchParams.get('browse') === '1') {
+      const viewRevision = JSON.stringify([mount.id, mount.prefixRevision, named.map(({ name, enabled }) => [name, enabled])]);
+      const scope = JSON.stringify(['public-browse', path, bytesToHex(await sha256(encoder.encode(viewRevision)))]);
+      let next = await readBrowseCursor<string>(env, scope, cursor);
+      const entries: Entry[] = [...mountFolders];
+      for (let page = 0; page < PUBLIC_SCAN_PAGES; page += 1) {
+        const result = await listDir(store, rel, next);
+        entries.push(...result.entries.filter(({ name }) => !reserved.has(name)));
+        if (result.cursor && result.cursor === next) throw new HttpError(502, 'BACKEND_UNAVAILABLE');
+        next = result.cursor;
+        if (!next) break;
+      }
+      return json({ ...view, entries, cursor: await writeBrowseCursor(env, scope, next) });
+    }
+    const result = await listDir(store, rel, cursor);
+    return json({
+      ...view,
+      entries: [...mountFolders, ...result.entries.filter(({ name }) => !reserved.has(name))],
+      cursor: result.cursor,
+    });
+  }
+
+  if (pathname === '/api/search') {
+    requireMethod(request, ['GET']);
+    const query = (url.searchParams.get('q') ?? '').trim();
+    if (!query || query.length > 120) throw new HttpError(400, 'BAD_QUERY');
+    const folder = normalizeRel(url.searchParams.get('path') ?? '');
+    await enforceLimit(env, { binding: env.RL_LIST, key: `search:${space}:${c.ip}`, limit: 20, windowMs: 60_000 });
+    if (!privateOwner) return json(await publicSearch(env, folder, query));
+    const scope = JSON.stringify(['private-search', privateOwner.id, folder, query]);
+    const after = await readBrowseCursor<string>(env, scope, url.searchParams.get('cursor'));
+    const result = await driveState(env).searchPrivate(privateOwner.id, folder, query, after ?? '');
+    if (!result) throw new HttpError(404, 'MOUNT_NOT_FOUND', '存储位置不存在。');
+    return json({
+      files: result.files,
+      complete: result.cursor === null,
+      cursor: await writeBrowseCursor(env, scope, result.cursor),
+    });
+  }
+
+  if (pathname === '/api/folder-shortcuts') {
+    requireMethod(request, ['GET', 'POST']);
+    const account = await requirePermission(request, env, 'shortcuts:manage');
+    const state = driveState(env);
+    const canReadPrivate = permissionsForRole(account.role).includes('private:read');
+    if (request.method === 'GET') {
+      const { favorites, recent } = await state.getFolderShortcuts(account.id);
+      return json({
+        favorites: favorites.filter(({ space }) => space === 'public' || canReadPrivate),
+        recent: recent.filter(({ space }) => space === 'public' || canReadPrivate),
+      });
+    }
+    assertOrigin(request, env);
+    const { action, path, space } = await readJson<{ action?: string; path?: string; space: Space }>(request);
+    if (action !== 'favorite' && action !== 'unfavorite' && action !== 'visit' && action !== 'clear-recent') {
+      throw new HttpError(400, 'BAD_REQUEST');
+    }
+    if ((space !== 'public' && space !== 'private') || typeof path !== 'string') throw new HttpError(400, 'BAD_REQUEST');
+    if (space === 'private' && !canReadPrivate) throw new HttpError(403, 'FORBIDDEN');
+    const folder = normalizeRel(path);
+    if (folder) {
+      const { mount, rel } = await requireLocatedPath(env, space, folder);
+      keyFor(mountKeyPrefix(mount, space === 'private' ? account.username : undefined), rel, true);
+    }
+    if (!(await state.updateFolderShortcut(account.id, { space, path: folder }, action))) {
+      throw new HttpError(409, 'FAVORITE_LIMIT', '最多可收藏 100 个目录');
+    }
+    return json({ ok: true });
+  }
+
+  if (pathname === '/api/size') {
+    requireMethod(request, ['GET']);
+    await enforceLimit(env, { binding: env.RL_LIST, key: `size:${c.ip}`, ...LIST_LIMIT });
+    const path = normalizeRel(url.searchParams.get('path') ?? '');
+    if (space === 'private') {
+      const actor = await requirePermission(request, env, 'private:read');
+      const owner = await resolvePrivateOwner(env, actor, url);
+      if (path) {
+        const { mount, rel } = await requireLocatedPath(env, 'private', path);
+        return json(await driveState(env).privateStats(owner.id, catalogMountPath(mount.name, rel)));
+      }
+      const mounts = await driveState(env).listMounts('private');
+      const pages = await Promise.all(mounts.map((mount) => driveState(env).privateStats(owner.id, mount.name)));
+      return json({
+        bytes: pages.reduce((sum, item) => sum + item.bytes, 0),
+        files: pages.reduce((sum, item) => sum + item.files, 0),
+        folders: pages.reduce((sum, item) => sum + item.folders, 0),
+        complete: pages.every((item) => item.complete),
+      });
+    }
+    const mounts = await driveState(env).listMounts('public');
+    const fresh = url.searchParams.get('fresh') === '1' && Boolean(await getSession(request, env));
+    const query = new URLSearchParams({
+      mounts: JSON.stringify(mounts.map(({ id, name, prefixRevision }) => [id, name, prefixRevision])),
+      p: path,
+    });
+    const cacheKey = new Request(`https://midori.internal/size/v4?${query}`);
+    const cached = fresh ? null : await caches.default.match(cacheKey);
+    if (cached) return cached;
+    const stats = path
+      ? await (async () => {
+          const target = await resolveTarget(env, 'public', path);
+          return dirStats({ backend: target.backend, prefix: target.prefix }, target.rel);
+        })()
+      : await rootStats(env, mounts);
+    const response = new Response(JSON.stringify(stats), {
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'public, max-age=600',
+      },
+    });
+    c.ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
+    return response;
+  }
+
+  if (pathname === '/api/readme') {
+    requireMethod(request, ['GET']);
+    await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
+    const path = normalizeRel(url.searchParams.get('path') ?? '');
+    const located = await driveState(env).locatePath(space, path);
+    if (!located) throw new HttpError(404, path ? 'MOUNT_NOT_FOUND' : 'README_NOT_FOUND');
+    const { mount, rel } = located;
+    const readme = rel ? `${rel}/README.md` : 'README.md';
+    const key = logicalMountPath(mount.name, readme);
+    if (!path && (await driveState(env).isNamedMount(space, readme))) throw new HttpError(404, 'README_NOT_FOUND');
+    let content: string | null;
+    if (space === 'private') {
+      const actor = await requirePermission(request, env, 'private:read');
+      const owner = await resolvePrivateOwner(env, actor, url);
+      const file = await driveState(env).privateFile(owner.id, catalogMountPath(mount.name, readme));
+      content =
+        file && file.mountId === mount.id
+          ? await readObjectText(await backendForMount(env, mount), file.objectKey, 64 * 1024, file.version)
+          : null;
+    } else {
+      content = await readText({ backend: await backendForMount(env, mount), prefix: mountKeyPrefix(mount) }, readme, 64 * 1024);
+    }
+    if (content === null) throw new HttpError(404, 'README_NOT_FOUND');
+    return json({ path: key, content });
+  }
+
+  return null;
+}

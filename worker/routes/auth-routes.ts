@@ -1,0 +1,142 @@
+import { permissionsForRole } from '../../shared/access';
+import { assertDisplayName, assertPassword, assertUsername, normalizeUsername } from '../accounts';
+import {
+  assertOrigin,
+  createSession,
+  getSession,
+  hashPassword,
+  revokeSession,
+  SESSION_COOKIE,
+  SESSION_TTL_SECONDS,
+  verifyPassword,
+} from '../auth';
+import { driveState } from '../drive-state';
+import { HttpError, json, serializeCookie } from '../http';
+import { JOIN_LIMIT, LIST_LIMIT, LOGIN_LIMIT, USER_LOGIN_LIMIT } from '../limits';
+import { enforceLimit } from '../ratelimit';
+import { readJson, requireMethod } from '../request';
+import { listCredentials } from '../webauthn';
+import type { RouteContext } from './context';
+import { accountPayload, inviteCodeHash } from './shared';
+
+export async function handleAuthRoutes(c: RouteContext): Promise<Response | null> {
+  const { request, env, pathname } = c;
+
+  if (pathname === '/api/admin/login') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:${c.ip}`, ...LOGIN_LIMIT });
+    const body = await readJson<{ username?: string; password?: string }>(request);
+    const username = normalizeUsername(String(body.username ?? ''));
+    const password = String(body.password ?? '');
+    if (username) {
+      await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:u:${username}`, ...USER_LOGIN_LIMIT });
+    }
+    const account = username ? await driveState(env).getAccountWithSecret(username) : null;
+    const passwordOk = await verifyPassword(account?.passwordHash ?? null, password || 'invalid-password');
+    if (!account || !passwordOk || account.status !== 'active') {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', '用户名或密码不正确');
+    }
+    await driveState(env).updateLastLogin(account.id);
+    const token = await createSession(env, account.id);
+    return json(
+      {
+        ok: true,
+        ...accountPayload(account),
+        permissions: permissionsForRole(account.role),
+      },
+      { headers: { 'set-cookie': serializeCookie(SESSION_COOKIE, token, { maxAge: SESSION_TTL_SECONDS }) } },
+    );
+  }
+
+  if (pathname === '/api/join') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    await enforceLimit(env, { binding: env.RL_LOGIN, key: `join:${c.ip}`, ...JOIN_LIMIT });
+    const body = await readJson<{
+      code?: string;
+      username?: string;
+      password?: string;
+      displayName?: string;
+    }>(request);
+    const code = String(body.code ?? '');
+    if (!code || code.length > 200) throw new HttpError(400, 'INVITE_INVALID', '邀请链接无效或已过期。');
+    const username = assertUsername(String(body.username ?? ''));
+    const passwordHash = await hashPassword(assertPassword(String(body.password ?? '')));
+    const displayName = assertDisplayName(body.displayName);
+    const result = await driveState(env).redeemInvite(await inviteCodeHash(code), username, passwordHash, displayName);
+    if ('error' in result) {
+      if (result.error === 'USERNAME_TAKEN') throw new HttpError(409, 'USERNAME_TAKEN', '该用户名已被占用。');
+      throw new HttpError(400, 'INVITE_INVALID', '邀请链接无效或已过期。');
+    }
+    await driveState(env).updateLastLogin(result.account.id);
+    const token = await createSession(env, result.account.id);
+    return json(
+      { ok: true, ...accountPayload(result.account), permissions: permissionsForRole(result.account.role) },
+      { status: 201, headers: { 'set-cookie': serializeCookie(SESSION_COOKIE, token, { maxAge: SESSION_TTL_SECONDS }) } },
+    );
+  }
+
+  if (pathname === '/api/admin/logout') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    await revokeSession(request, env);
+    return json({ ok: true }, { headers: { 'set-cookie': serializeCookie(SESSION_COOKIE, '', { maxAge: 0 }) } });
+  }
+
+  if (pathname === '/api/admin/session') {
+    requireMethod(request, ['GET']);
+    await enforceLimit(env, { binding: env.RL_LIST, key: `session:${c.ip}`, ...LIST_LIMIT });
+    const session = await getSession(request, env);
+    if (!session) return json({ authenticated: false });
+    const { account, exp } = session;
+    const permissions = permissionsForRole(account.role);
+    const credentials = await listCredentials(env, account.id);
+    return json({
+      authenticated: true,
+      ...accountPayload(account),
+      permissions,
+      expiresAt: exp * 1000,
+      passkeys: credentials.map((item) => ({ id: item.id, label: item.label, createdAt: item.createdAt })),
+    });
+  }
+
+  if (pathname === '/api/admin/password') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    const session = await getSession(request, env);
+    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    const body = await readJson<{ currentPassword?: string; newPassword?: string }>(request);
+    const secret = await driveState(env).getAccountWithSecret(session.account.username);
+    const current = String(body.currentPassword ?? '');
+    if (!secret || !(await verifyPassword(secret.passwordHash, current || 'invalid-password'))) {
+      throw new HttpError(403, 'WRONG_PASSWORD', '当前密码不正确。');
+    }
+    const next = assertPassword(String(body.newPassword ?? ''));
+    await driveState(env).setAccountPassword(session.account.id, await hashPassword(next), false);
+    await driveState(env).revokeAccountSessions(session.account.id, session.id);
+    return json({ ok: true });
+  }
+
+  if (pathname === '/api/admin/profile') {
+    requireMethod(request, ['PUT']);
+    assertOrigin(request, env);
+    const session = await getSession(request, env);
+    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    const body = await readJson<{ displayName?: string | null }>(request);
+    const displayName = assertDisplayName(body.displayName ?? undefined);
+    await driveState(env).setAccountDisplayName(session.account.id, displayName);
+    return json(accountPayload((await driveState(env).getAccount(session.account.id))!));
+  }
+
+  if (pathname === '/api/admin/sessions/revoke-others') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    const session = await getSession(request, env);
+    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    await driveState(env).revokeAccountSessions(session.account.id, session.id);
+    return json({ ok: true });
+  }
+
+  return null;
+}

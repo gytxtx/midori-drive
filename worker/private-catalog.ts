@@ -5,6 +5,7 @@ import { HttpError } from './http';
 import { catalogMountPath, LEGACY_PRIVATE_MOUNT_ID, logicalCatalogPath, ROOT_MOUNT_NAME } from './mounts';
 import { baseName, normalizeRel } from './paths';
 import { type Entry, toFileEntry } from './r2';
+import { ensureColumn } from './sql';
 
 export const PRIVATE_UPLOAD_ID = WRITE_ID_METADATA;
 
@@ -43,13 +44,6 @@ function catalogFile(row: CatalogEntry) {
 
 function catalogEntry(row: CatalogEntry): Entry {
   return row.type === 'folder' ? { type: 'folder', name: row.name } : catalogFile(row);
-}
-
-function ensureColumn(sql: SqlStorage, table: string, column: string, definition: string): void {
-  const columns = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
-  if (!columns.some((entry) => entry.name === column)) {
-    sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  }
 }
 
 /** One catalog per account. Logical paths are independent; object keys encode the tree owner. */
