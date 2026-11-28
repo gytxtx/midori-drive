@@ -1,0 +1,219 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDriveHarness, type DriveHarness, mountPath } from '../../helpers/drive';
+
+const metadata = { httpMetadata: { contentType: 'text/plain' } };
+
+describe('drive catalog', () => {
+  let drive: DriveHarness;
+  let owner: string;
+  let privateBackendId: string;
+
+  beforeAll(async () => {
+    drive = await createDriveHarness();
+    owner = await drive.login();
+    const mounted = await drive.standardMounts(owner);
+    privateBackendId = mounted.privateBackend.id;
+  });
+
+  afterAll(async () => {
+    await drive.dispose();
+  });
+
+  it('creates empty folders by logical path and only deletes them when empty', async () => {
+    const path = mountPath('子目录');
+    await drive.request('/api/private/mkdir', 200, { method: 'POST', cookie: owner, data: { path, name: '空目录' } });
+
+    const root = await (await drive.request(`/api/private/list?path=${mountPath('')}`, 200, { cookie: owner })).json();
+    expect(root.entries.find(({ name }: { name: string }) => name === '子目录')).toEqual({ type: 'folder', name: '子目录' });
+
+    const list = await (await drive.request('/api/private/list?path=' + encodeURIComponent(path), 200, { cookie: owner })).json();
+    expect(list.entries).toEqual([{ type: 'folder', name: '空目录' }]);
+
+    await drive.request('/api/private/file', 409, { method: 'DELETE', cookie: owner, data: { path, folder: true } });
+    await drive.request('/api/private/file', 200, {
+      method: 'DELETE',
+      cookie: owner,
+      data: { path: path + '/空目录', folder: true },
+    });
+
+    const after = await (await drive.request(`/api/private/list?path=${mountPath('')}`, 200, { cookie: owner })).json();
+    expect(after.entries.some(({ name }: { name: string }) => name === '子目录')).toBe(false);
+  });
+
+  it('lists mounts at the root and rejects moves across mounts', async () => {
+    await drive.seedMount({
+      id: 'mount-m2',
+      space: 'private',
+      name: 'm2',
+      backendId: privateBackendId,
+      rootPrefix: 'm2/',
+    });
+
+    const publicRoot = await (await drive.request('/api/list', 200)).json();
+    expect(publicRoot.entries).toEqual([{ type: 'folder', name: 'r2' }]);
+    const privateRoot = await (await drive.request('/api/private/list', 200, { cookie: owner })).json();
+    expect(privateRoot.entries).toEqual([
+      { type: 'folder', name: 'r2' },
+      { type: 'folder', name: 'm2' },
+    ]);
+
+    expect(await drive.uploadPrivateAt(owner, 'm2', '', 'm2.txt', 'm2 content')).toBe('m2/admin/m2.txt');
+    expect(await (await drive.request('/api/private/file/m2/m2.txt', 200, { cookie: owner })).text()).toBe('m2 content');
+
+    const r2File = await drive.uploadPrivate(owner, 'admin', '', 'r2-file.txt', 'r2 content');
+    const moved = await drive.request('/api/private/move', 400, {
+      method: 'POST',
+      cookie: owner,
+      data: { folder: 'm2', files: [{ path: 'r2/r2-file.txt', version: r2File!.version }] },
+    });
+    expect((await moved.json()).error).toBe('CROSS_MOUNT_MOVE');
+    expect(await (await drive.request('/api/private/file/r2/r2-file.txt', 200, { cookie: owner })).text()).toBe('r2 content');
+  });
+
+  it('refuses to merge files onto one path and succeeds after the conflict is resolved', async () => {
+    const itemPath = mountPath('move-origin/item.txt');
+    const secondPath = mountPath('move-origin/second.txt');
+    const item = await drive.uploadPrivate(owner, 'admin', 'move-origin', 'item.txt', 'keep this file');
+    const second = await drive.uploadPrivate(owner, 'admin', 'move-origin', 'second.txt', 'second item');
+    await drive.request('/api/private/mkdir', 200, {
+      method: 'POST',
+      cookie: owner,
+      data: { path: mountPath(''), name: 'move-target' },
+    });
+    await drive.uploadPrivate(owner, 'admin', 'move-target', 'conflict.txt', 'existing');
+
+    const conflict = await drive.request('/api/private/move', 409, {
+      method: 'POST',
+      cookie: owner,
+      data: {
+        folder: mountPath('move-target'),
+        files: [
+          { path: itemPath, version: item!.version, name: 'renamed.txt' },
+          { path: secondPath, version: second!.version, name: 'conflict.txt' },
+        ],
+      },
+    });
+    expect((await conflict.json()).error).toBe('ALREADY_EXISTS');
+    await drive.request('/api/private/file/' + mountPath('move-target/renamed.txt'), 404, { cookie: owner });
+
+    await drive.request('/api/private/move', 200, {
+      method: 'POST',
+      cookie: owner,
+      data: {
+        folder: mountPath('move-target'),
+        files: [
+          { path: itemPath, version: item!.version, name: 'renamed.txt' },
+          { path: secondPath, version: second!.version },
+        ],
+      },
+    });
+    await drive.request('/api/private/file/' + itemPath, 404, { cookie: owner });
+    expect(await (await drive.request('/api/private/file/' + mountPath('move-target/second.txt'), 200, { cookie: owner })).text()).toBe(
+      'second item',
+    );
+    expect(await (await drive.request('/api/private/file/' + mountPath('move-target/renamed.txt'), 200, { cookie: owner })).text()).toBe(
+      'keep this file',
+    );
+  });
+
+  it('serves a root mount directly without shadowing named mounts', async () => {
+    const root = await drive.createR2Backend(owner, 201, 'Root public R2', 'BUCKET', {
+      space: 'public',
+      name: '/',
+      rootPrefix: 'root-public/',
+    });
+    const rootMount = (await drive.storageSnapshot(owner)).mounts.find(
+      ({ backendId, space }) => backendId === root.id && space === 'public',
+    )!;
+    expect(rootMount.name).toBe('/');
+
+    const duplicate = await drive.createR2Backend(owner, 409, 'Duplicate root', 'BUCKET', {
+      space: 'public',
+      name: '/',
+      rootPrefix: 'other-root/',
+    });
+    expect(duplicate.error).toBe('MOUNT_NAME_TAKEN');
+
+    await Promise.all([
+      drive.publicBucket.put('root-public/README.md', 'root readme', metadata),
+      drive.publicBucket.put('root-public/archive/direct.txt', 'root public data', metadata),
+      drive.publicBucket.put('root-public/r2', 'shadowed file', metadata),
+      drive.publicBucket.put('root-public/r2/direct.txt', 'shadowed folder', metadata),
+    ]);
+
+    const listing = await (await drive.request('/api/list', 200)).json();
+    expect(listing.rootMount).toEqual({ writable: true, namedMounts: ['r2'] });
+    expect(listing.entries.filter(({ name }: { name: string }) => name === 'r2')).toEqual([{ type: 'folder', name: 'r2' }]);
+    expect(await (await drive.request('/file/archive/direct.txt', 200)).text()).toBe('root public data');
+    expect((await (await drive.request('/api/readme', 200)).json()).content).toBe('root readme');
+    const search = await (await drive.request('/api/search?q=direct', 200)).json();
+    expect(search.files.map(({ path }: { path: string }) => path)).toEqual(['archive/direct.txt']);
+
+    // The named mount keeps ownership of its path.
+    await drive.request('/file/r2/direct.txt', 404);
+    await drive.request('/api/mkdir', 409, { method: 'POST', cookie: owner, data: { path: '/', name: 'r2' } });
+    await drive.request('/api/mkdir', 200, { method: 'POST', cookie: owner, data: { path: '/', name: 'root-folder' } });
+    await drive.request('/api/file', 200, { method: 'DELETE', cookie: owner, data: { path: 'root-folder', folder: true } });
+
+    const bytes = Buffer.from('public root upload');
+    const upload = await (
+      await drive.request('/api/upload/init', 200, {
+        method: 'POST',
+        cookie: owner,
+        data: { path: '/', name: 'root-upload.txt', size: bytes.length, contentType: 'text/plain' },
+      })
+    ).json();
+    const part = await (
+      await drive.request('/api/upload/part?part=1&token=' + upload.token, 200, {
+        method: 'PUT',
+        cookie: owner,
+        data: bytes,
+      })
+    ).json();
+    const completed = await (
+      await drive.request('/api/upload/complete?token=' + upload.token, 200, {
+        method: 'POST',
+        cookie: owner,
+        data: { parts: [part] },
+      })
+    ).json();
+    expect(completed.path).toBe('root-upload.txt');
+    expect(await (await drive.request('/file/root-upload.txt', 200)).text()).toBe('public root upload');
+
+    const snapshot = await drive.storageSnapshot(owner);
+    const mountedRoot = snapshot.mounts.find(({ space, name }) => space === 'public' && name === '/')!;
+    await drive.request(`/api/admin/storage/mounts/${mountedRoot.id}`, 200, {
+      method: 'PUT',
+      cookie: owner,
+      data: { name: 'relocated' },
+    });
+    await drive.request('/file/root-upload.txt', 404);
+    expect(await (await drive.request('/file/relocated/root-upload.txt', 200)).text()).toBe('public root upload');
+  });
+
+  it('renames a mount without moving stored objects', async () => {
+    await drive.seedMount({
+      id: 'mount-rename',
+      space: 'private',
+      name: 'renameme',
+      backendId: privateBackendId,
+      rootPrefix: 'rename/',
+    });
+    expect(await drive.uploadPrivateAt(owner, 'renameme', 'docs', 'moved.txt', 'rename content')).toBe('rename/admin/docs/moved.txt');
+
+    await drive.request('/api/admin/storage/mounts/mount-rename', 200, {
+      method: 'PUT',
+      cookie: owner,
+      data: { name: 'renamed' },
+    });
+
+    await drive.request('/api/private/file/renameme/docs/moved.txt', 404, { cookie: owner });
+    expect(await (await drive.request('/api/private/file/renamed/docs/moved.txt', 200, { cookie: owner })).text()).toBe('rename content');
+    expect(await (await drive.privateBucket.get('rename/admin/docs/moved.txt'))!.text()).toBe('rename content');
+
+    const root = await (await drive.request('/api/private/list', 200, { cookie: owner })).json();
+    const names = root.entries.map(({ name }: { name: string }) => name);
+    expect(names).toContain('renamed');
+    expect(names).not.toContain('renameme');
+  });
+});
