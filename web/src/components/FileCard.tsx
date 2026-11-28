@@ -9,6 +9,7 @@ import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import EntryIcon from './EntryIcon';
+import { useAccountScope } from '../account-scope';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
 import type { Entry, Space } from '../types';
 
@@ -53,6 +54,7 @@ export default function FileCard({
   onPublish,
   onMove,
 }: Props) {
+  const accountId = useAccountScope();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
   const folder = entry.type === 'folder';
@@ -339,7 +341,7 @@ export default function FileCard({
           {showImage ? (
             <Box
               component="img"
-              src={fileUrl(joinPath(path, entry.name), true, space)}
+              src={fileUrl(joinPath(path, entry.name), true, space, accountId)}
               alt=""
               loading="lazy"
               decoding="async"

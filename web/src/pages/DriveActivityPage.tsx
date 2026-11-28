@@ -146,7 +146,7 @@ export function SharesPage() {
                 <Chip size="small" label={shareStatus[status]} color={status === 'active' ? 'success' : 'default'} />
               </Stack>
               <Typography variant="body2" color="text.secondary">
-                创建于 {formatDate(share.createdAt)} · 到期于 {formatDate(share.expiresAt)} · 打开 {share.views} 次{share.passwordProtected && ' · 密码保护'}
+                创建者 {share.owner || share.createdBy || '—'} · 创建于 {formatDate(share.createdAt)} · 到期于 {formatDate(share.expiresAt)} · 打开 {share.views} 次{share.passwordProtected && ' · 密码保护'}
               </Typography>
               {status === 'active' && (
                 <Stack direction="row" spacing={1}>

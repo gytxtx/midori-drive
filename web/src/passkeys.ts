@@ -54,8 +54,8 @@ export async function registerPasskey(label: string): Promise<void> {
   });
 }
 
-export async function loginWithPasskey(): Promise<void> {
-  const { options } = await postJson<OptionsResponse>('/api/admin/passkey/login/options');
+export async function loginWithPasskey(username: string): Promise<void> {
+  const { options } = await postJson<OptionsResponse>('/api/admin/passkey/login/options', { username });
   const publicKey = {
     ...options,
     challenge: b64uToBuffer(String(options.challenge)),

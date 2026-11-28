@@ -19,6 +19,7 @@ import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import EntryIcon from './EntryIcon';
+import { useAccountScope } from '../account-scope';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import { csvPreview, readPreviewText } from '../preview-text';
 import type { FileEntry, Space } from '../types';
@@ -34,6 +35,7 @@ interface Props {
 }
 
 export default function PreviewDialog({ file, path = '', space = 'public', links, actions, navigation, onClose }: Props) {
+  const accountId = useAccountScope();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
   const [text, setText] = useState<string | null>(null);
@@ -47,8 +49,8 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
   const isCsv = file && fileExtension(file.name) === 'csv';
   const imageUnsupported = kind === 'image' && ['heic', 'heif'].includes(fileExtension(file?.name ?? ''));
   const table = useMemo(() => isCsv && tableView && text !== null ? csvPreview(text) : null, [isCsv, tableView, text]);
-  const inlineUrl = links?.inline ?? (fullPath ? fileUrl(fullPath, true, space) : '');
-  const downloadUrl = links?.download ?? (fullPath ? fileUrl(fullPath, false, space) : '');
+  const inlineUrl = links?.inline ?? (fullPath ? fileUrl(fullPath, true, space, accountId) : '');
+  const downloadUrl = links?.download ?? (fullPath ? fileUrl(fullPath, false, space, accountId) : '');
   const copyUrl = links?.copy ?? (space === 'public' ? downloadUrl : '');
 
   useEffect(() => {

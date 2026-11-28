@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import GroupAddRoundedIcon from '@mui/icons-material/GroupAddRounded';
+import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
+import { useNavigate } from 'react-router-dom';
+import { deleteJson, postJson, api } from '../api';
+import { errorMessage } from '../errors';
+import { useSession } from '../session';
+import { formatBytes, formatDate } from '../util';
+import type { AccountSummary, Invite } from '../types';
+
+type Pending =
+  | { kind: 'disable' | 'enable' | 'clear-passkeys' | 'role'; account: AccountSummary }
+  | null;
+
+const card = { borderRadius: '24px', bgcolor: 'var(--md-sys-color-surface-container)' };
+
+export default function AdminUsersPage() {
+  const { session } = useSession();
+  const navigate = useNavigate();
+  const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending>(null);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [tempPassword, setTempPassword] = useState<{ username: string; password: string } | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const data = await api<{ accounts: AccountSummary[]; invites: Invite[] }>('/api/admin/accounts');
+      setAccounts(data.accounts);
+      setInvites(data.invites);
+    } catch (cause) {
+      setError(errorMessage(cause, '读取账号失败'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const createInvite = async () => {
+    setBusy('invite');
+    setError(null);
+    setNotice(null);
+    try {
+      const invite = await postJson<Invite>('/api/admin/invites', {});
+      if (invite.code) {
+        const link = `${window.location.origin}/join?code=${encodeURIComponent(invite.code)}`;
+        setInviteLink(link);
+        try {
+          await navigator.clipboard.writeText(link);
+          setNotice('邀请链接已创建并复制到剪贴板。');
+        } catch {
+          setNotice('邀请链接已创建，请手动复制。');
+        }
+      }
+      await load();
+    } catch (cause) {
+      setError(errorMessage(cause, '创建邀请失败'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const revokeInvite = async (id: string) => {
+    setBusy(`invite-${id}`);
+    setError(null);
+    try {
+      await deleteJson(`/api/admin/invites/${encodeURIComponent(id)}`);
+      await load();
+      setNotice('邀请链接已撤销。');
+    } catch (cause) {
+      setError(errorMessage(cause, '撤销邀请失败'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const act = async (account: AccountSummary, kind: 'disable' | 'enable' | 'clear-passkeys' | 'role') => {
+    setBusy(`${kind}-${account.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      if (kind === 'role') {
+        await postJson(`/api/admin/accounts/${encodeURIComponent(account.id)}/role`, {
+          role: account.role === 'administrator' ? 'member' : 'administrator',
+        });
+        setNotice(account.role === 'administrator' ? '已降级为成员。' : '已提升为管理员。');
+      } else {
+        await postJson(`/api/admin/accounts/${encodeURIComponent(account.id)}/${kind}`);
+        setNotice(kind === 'disable' ? '账号已禁用。' : kind === 'enable' ? '账号已启用。' : '已清除该账号的通行密钥。');
+      }
+      setPending(null);
+      await load();
+    } catch (cause) {
+      setError(errorMessage(cause, '操作失败'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const resetPassword = async (account: AccountSummary) => {
+    setBusy(`reset-${account.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await postJson<{ password: string; username?: string }>(
+        `/api/admin/accounts/${encodeURIComponent(account.id)}/reset-password`,
+      );
+      setTempPassword({ username: account.username, password: result.password });
+      await load();
+    } catch (cause) {
+      setError(errorMessage(cause, '重置密码失败'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const inviteStatus = (invite: Invite) => {
+    if (invite.usedAt) return { label: '已使用', color: 'default' as const };
+    if (invite.revokedAt) return { label: '已撤销', color: 'default' as const };
+    if (invite.expiresAt <= Date.now()) return { label: '已过期', color: 'default' as const };
+    return { label: '可用', color: 'success' as const };
+  };
+
+  return (
+    <Box sx={{ maxWidth: 1080, mx: 'auto', px: { xs: 2, md: 4 }, pt: 2, pb: { xs: 12, md: 4 } }}>
+      <Stack spacing={2.5}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '1.5rem', sm: '2rem' } }}>账号管理</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              每个账号拥有独立的私有空间；管理员可以进入任意账号的空间帮助整理文件。
+            </Typography>
+          </Box>
+          <Button variant="contained" startIcon={<GroupAddRoundedIcon />} onClick={() => void createInvite()} disabled={busy !== null}>
+            {busy === 'invite' ? '正在创建…' : '创建邀请链接'}
+          </Button>
+        </Box>
+
+        {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+        {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
+
+        <Card component="section" elevation={0} sx={card}>
+          <CardContent>
+            <Typography component="h2" variant="h6">成员</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              共 {accounts.length} 个账号。用量按当前私有文件统计，不设硬性配额。
+            </Typography>
+            {loading ? <CircularProgress size={24} sx={{ mt: 2 }} aria-label="正在读取账号" /> : (
+              <TableContainer sx={{ mt: 2 }}>
+                <Table size="small" aria-label="账号列表">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>用户名 / 显示名</TableCell>
+                      <TableCell>角色</TableCell>
+                      <TableCell>状态</TableCell>
+                      <TableCell>用量</TableCell>
+                      <TableCell>最近登录</TableCell>
+                      <TableCell align="right">操作</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {accounts.map((account) => (
+                      <TableRow key={account.id} hover>
+                        <TableCell>
+                          <Typography variant="body2" sx={{ fontWeight: 500 }}>{account.username}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {account.displayName || '—'}{account.id === session.id ? ' · 当前账号' : ''}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" label={account.role === 'administrator' ? '管理员' : '成员'}
+                            color={account.role === 'administrator' ? 'primary' : 'default'} />
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" label={account.status === 'active' ? '正常' : '已禁用'}
+                            color={account.status === 'active' ? 'success' : 'default'} />
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2">{formatBytes(account.usage.bytes)}</Typography>
+                          <Typography variant="caption" color="text.secondary">{account.usage.files} 个文件</Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="caption">{account.lastLoginAt ? formatDate(account.lastLoginAt) : '从未登录'}</Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Stack direction="row" spacing={0.5} justifyContent="flex-end" sx={{ flexWrap: 'wrap' }}>
+                            <Button size="small" startIcon={<OpenInNewRoundedIcon />}
+                              onClick={() => navigate(`/private?account=${encodeURIComponent(account.id)}`)}>
+                              空间
+                            </Button>
+                            <Button size="small" disabled={busy !== null}
+                              onClick={() => void resetPassword(account)}>
+                              重置密码
+                            </Button>
+                            <Button size="small" disabled={busy !== null}
+                              onClick={() => setPending({ kind: 'role', account })}>
+                              设为{account.role === 'administrator' ? '成员' : '管理员'}
+                            </Button>
+                            <Button size="small" disabled={busy !== null}
+                              onClick={() => setPending({ kind: 'clear-passkeys', account })}>
+                              清除密钥
+                            </Button>
+                            <Button size="small" color={account.status === 'active' ? 'error' : 'primary'} disabled={busy !== null}
+                              onClick={() => setPending({ kind: account.status === 'active' ? 'disable' : 'enable', account })}>
+                              {account.status === 'active' ? '禁用' : '启用'}
+                            </Button>
+                          </Stack>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card component="section" elevation={0} sx={card}>
+          <CardContent>
+            <Typography component="h2" variant="h6">邀请链接</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              一次性使用，7 天有效。创建后可随时撤销。
+            </Typography>
+            {invites.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>还没有创建邀请链接。</Typography>
+            ) : (
+              <Stack divider={<Box sx={{ borderTop: '1px solid var(--md-sys-color-outline-variant)' }} />} sx={{ mt: 1 }}>
+                {invites.map((invite) => {
+                  const status = inviteStatus(invite);
+                  return (
+                    <Box key={invite.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1.25, flexWrap: 'wrap' }}>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                          创建于 {formatDate(invite.createdAt)} · 到期 {formatDate(invite.expiresAt)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {invite.usedBy
+                            ? `已被账号 ${accounts.find((account) => account.id === invite.usedBy)?.username ?? invite.usedBy} 使用`
+                            : '尚未使用'}
+                        </Typography>
+                      </Box>
+                      <Chip size="small" label={status.label} color={status.color} />
+                      {!invite.usedAt && !invite.revokedAt && invite.expiresAt > Date.now() && (
+                        <Button size="small" color="error" disabled={busy !== null}
+                          onClick={() => void revokeInvite(invite.id)}>
+                          撤销
+                        </Button>
+                      )}
+                    </Box>
+                  );
+                })}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+      </Stack>
+
+      <Dialog open={pending !== null} onClose={() => busy === null && setPending(null)} fullWidth maxWidth="xs">
+        <DialogTitle>
+          {pending?.kind === 'disable' ? '禁用账号' : pending?.kind === 'enable' ? '启用账号'
+            : pending?.kind === 'role' ? '调整角色' : '清除通行密钥'}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ overflowWrap: 'anywhere' }}>
+            {pending?.kind === 'disable'
+              ? `禁用「${pending.account.username}」后，该账号无法登录，已有会话会立即失效，分享链接也会暂停。文件会保留。`
+              : pending?.kind === 'enable'
+                ? `重新启用「${pending.account.username}」后可以继续登录。`
+                : pending?.kind === 'role'
+                  ? `确定要把「${pending.account.username}」设为${pending.account.role === 'administrator' ? '成员' : '管理员'}吗？`
+                  : pending
+                    ? `确定要清除「${pending.account.username}」的全部通行密钥吗？该账号之后只能用密码登录。`
+                    : ''}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPending(null)} disabled={busy !== null}>取消</Button>
+          <Button variant="contained" color={pending?.kind === 'disable' || pending?.kind === 'clear-passkeys' ? 'error' : 'primary'}
+            disabled={busy !== null} onClick={() => pending && void act(pending.account, pending.kind)}>
+            确认
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(inviteLink)} onClose={() => setInviteLink(null)} fullWidth maxWidth="sm">
+        <DialogTitle>邀请链接已创建</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ mb: 1.5 }}>
+            把下面的链接发给对方。链接只能使用一次，7 天后过期。
+          </DialogContentText>
+          <TextField fullWidth value={inviteLink ?? ''} slotProps={{ input: { readOnly: true } }}
+            onFocus={(event) => event.target.select()} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setInviteLink(null)}>关闭</Button>
+          <Button variant="contained" onClick={() => { if (inviteLink) void navigator.clipboard.writeText(inviteLink); }}>
+            复制链接
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(tempPassword)} onClose={() => setTempPassword(null)} fullWidth maxWidth="sm">
+        <DialogTitle>临时密码</DialogTitle>
+        <DialogContent>
+          <DialogContentText sx={{ mb: 1.5 }}>
+            请把临时密码交给「{tempPassword?.username}」。对方登录后会被要求立即修改密码；该账号此前的会话已全部退出。
+          </DialogContentText>
+          <TextField fullWidth value={tempPassword?.password ?? ''} slotProps={{ input: { readOnly: true } }}
+            onFocus={(event) => event.target.select()} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setTempPassword(null)}>关闭</Button>
+          <Button variant="contained" onClick={() => { if (tempPassword) void navigator.clipboard.writeText(tempPassword.password); }}>
+            复制密码
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}

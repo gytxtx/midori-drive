@@ -22,8 +22,8 @@ const crumbSx = {
   '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
 } as const;
 
-export default function Breadcrumbs({ path, space }: { path: string; space: Space }) {
-  const label = space === 'private' ? '私有区' : '公开区';
+export default function Breadcrumbs({ path, space, accountId }: { path: string; space: Space; accountId?: string }) {
+  const label = space === 'private' ? '我的空间' : '公开区';
   const parts = path ? path.split('/').filter(Boolean) : [];
 
   return (
@@ -46,7 +46,7 @@ export default function Breadcrumbs({ path, space }: { path: string; space: Spac
           {label}
         </Box>
       ) : (
-        <Link component={RouterLink} to={browseUrl('', space)} sx={crumbSx} title={label}>
+        <Link component={RouterLink} to={browseUrl('', space, accountId)} sx={crumbSx} title={label}>
           {label}
         </Link>
       )}
@@ -72,7 +72,7 @@ export default function Breadcrumbs({ path, space }: { path: string; space: Spac
             ) : (
               <Link
                 component={RouterLink}
-                to={browseUrl(target, space)}
+                to={browseUrl(target, space, accountId)}
                 sx={crumbSx}
                 title={part}
               >

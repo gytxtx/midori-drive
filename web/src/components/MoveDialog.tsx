@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import { ApiError, postJson } from '../api';
 import type { FileEntry } from '../types';
-import { joinPath } from '../util';
+import { joinPath, withAccount } from '../util';
+import { useAccountScope } from '../account-scope';
 import FolderPicker from './FolderPicker';
 
 const moveErrors: Record<string, string> = {
@@ -20,6 +21,7 @@ export default function MoveDialog({ path, files, onClose, onMoved }: {
   onMoved: () => void;
 }) {
   const single = files.length === 1 ? files[0] : null;
+  const accountId = useAccountScope();
   const [folder, setFolder] = useState(path);
   const [name, setName] = useState(single?.name ?? '');
   const [busy, setBusy] = useState(false);
@@ -29,7 +31,7 @@ export default function MoveDialog({ path, files, onClose, onMoved }: {
     setBusy(true);
     setError('');
     try {
-      await postJson('/api/private/move', {
+      await postJson(withAccount('/api/private/move', accountId), {
         folder,
         files: files.map((file) => ({
           path: joinPath(path, file.name),

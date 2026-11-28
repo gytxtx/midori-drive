@@ -6,6 +6,7 @@ import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import EntryIcon from './EntryIcon';
+import { useAccountScope } from '../account-scope';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import type { Entry, FileEntry, FileKind, Space, Stats } from '../types';
 
@@ -135,6 +136,7 @@ export default function DetailsPanel({
   onShare,
   onPublish,
 }: Props) {
+  const accountId = useAccountScope();
   const single = selected.length === 1 ? selected[0] : null;
   const files = selected.filter((entry): entry is FileEntry => entry.type === 'file');
 
@@ -180,7 +182,7 @@ export default function DetailsPanel({
     const kind: FileKind = single.type === 'folder' ? 'folder' : fileKind(single.name, single.contentType);
     const imageUrl =
       single.type === 'file' && kind === 'image' && !['heic', 'heif'].includes(fileExtension(single.name))
-        ? fileUrl(joinPath(path, single.name), true, space)
+        ? fileUrl(joinPath(path, single.name), true, space, accountId)
         : undefined;
 
     body = (
@@ -196,7 +198,7 @@ export default function DetailsPanel({
           </ActionButton>
           {single.type === 'file' && (
             <>
-              <ActionButton href={fileUrl(joinPath(path, single.name), false, space)} download>
+              <ActionButton href={fileUrl(joinPath(path, single.name), false, space, accountId)} download>
                 <DownloadRoundedIcon sx={{ fontSize: 18 }} />
                 下载
               </ActionButton>

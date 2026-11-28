@@ -8,8 +8,11 @@ export function encodePath(path: string): string {
     .join('/');
 }
 
-export function browseUrl(path: string, space: Space = 'public'): string {
-  if (space === 'private') return path ? `/private/${encodePath(path)}` : '/private';
+export function browseUrl(path: string, space: Space = 'public', accountId?: string): string {
+  if (space === 'private') {
+    const target = path ? `/private/${encodePath(path)}` : '/private';
+    return withAccount(target, accountId);
+  }
   return path ? `/browse/${encodePath(path)}` : '/';
 }
 
@@ -17,13 +20,20 @@ export function driveApi(space: Space, suffix: string): string {
   return `/api${space === 'private' ? '/private' : ''}/${suffix}`;
 }
 
+/** Appends the admin-only `account` scope, preserving any existing query string. */
+export function withAccount(url: string, accountId?: string): string {
+  if (!accountId) return url;
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}account=${encodeURIComponent(accountId)}`;
+}
+
 export function shareUrl(id: string): string {
   return `/share/${encodeURIComponent(id)}`;
 }
 
-export function fileUrl(path: string, inline = false, space: Space = 'public'): string {
+export function fileUrl(path: string, inline = false, space: Space = 'public', accountId?: string): string {
   const route = space === 'private' ? '/api/private/file/' : '/file/';
-  return `${route}${encodePath(path)}${inline ? '?inline=1' : ''}`;
+  return withAccount(`${route}${encodePath(path)}${inline ? '?inline=1' : ''}`, accountId);
 }
 
 export function joinPath(base: string, name: string): string {

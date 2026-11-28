@@ -66,15 +66,15 @@ test('drive authorization and background publishing', async (t) => {
               await state.seedSession(account, id, expires);
               return new Response(null, { status: 204 });
             }
-            const reference = legacy ? null : await state.privateFile(path);
-            const { id: shareId } = await state.createShare(path, version, legacy ? 7 : -1, 'owner', reference?.objectKey ?? null, reference?.mountId ?? 'mount-r2-private');
+            const reference = legacy ? null : await state.privateFile('owner', path);
+            const { id: shareId } = await state.createShare('owner', path, version, legacy ? 7 : -1, 'owner', reference?.objectKey ?? null, reference?.mountId ?? 'mount-r2-private');
             return Response.json({ id: shareId });
           }
         };
         export class DriveState extends Store {
           seedSession(account, id, expires) {
-            this.ctx.storage.sql.exec('INSERT INTO accounts (id, username, role) VALUES (?, ?, ?)',
-              account.id, account.username, account.role);
+            this.ctx.storage.sql.exec('INSERT OR REPLACE INTO accounts (id, username, role, password_hash) VALUES (?, ?, ?, ?)',
+              account.id, account.username, account.role, account.passwordHash ?? null);
             this.addSession(id, expires, account.id);
           }
           seedMount({ id, space, name, backendId, rootPrefix }) {
@@ -90,8 +90,8 @@ test('drive authorization and background publishing', async (t) => {
             const name = path.slice(path.lastIndexOf('/') + 1);
             this.ctx.storage.sql.exec(
               "INSERT OR REPLACE INTO private_entries " +
-              "(path, type, parent, name, explicit, objectKey, version, size, modified, contentType, mountId) " +
-              "VALUES (?, 'file', ?, ?, 1, ?, ?, 6, ?, 'text/plain', 'mount-r2-private')",
+              "(ownerId, path, type, parent, name, explicit, objectKey, version, size, modified, contentType, mountId) " +
+              "VALUES ('owner', ?, 'file', ?, ?, 1, ?, ?, 6, ?, 'text/plain', 'mount-r2-private')",
               path, parent, name, objectKey, version, new Date().toISOString(),
             );
           }
@@ -101,7 +101,7 @@ test('drive authorization and background publishing', async (t) => {
           }
           dumpPrivateEntries() {
             return this.ctx.storage.sql.exec(
-              'SELECT path, parent, name, type, mountId FROM private_entries ORDER BY path',
+              'SELECT ownerId, path, parent, name, type, mountId FROM private_entries ORDER BY ownerId, path',
             ).toArray();
           }
           rawBackendSecret(id) {
@@ -274,48 +274,180 @@ test('drive authorization and background publishing', async (t) => {
     });
   });
 
-  await t.test('members share a read-only view of the private drive', async () => {
-    const account = { id: 'readonly-account', username: 'reader', role: 'member' };
+  await t.test('legacy passkeys migrate to the owner account index', async () => {
+    const kv = await mf.getKVNamespace('AUTH');
+    const credential = {
+      id: 'legacy-passkey',
+      jwk: { kty: 'EC', crv: 'P-256', x: 'AA', y: 'AA' },
+      alg: -7,
+      signCount: 0,
+      createdAt: new Date().toISOString(),
+      label: '旧密钥',
+    };
+    await kv.put('passkey:legacy-passkey', JSON.stringify(credential));
+    await kv.put('passkeys:index', JSON.stringify(['legacy-passkey']));
+
+    const session = await (await request('/api/admin/session', 200, { cookie: owner })).json();
+    assert.ok(session.passkeys.some((item) => item.id === 'legacy-passkey'));
+    const migrated = await kv.get('passkey:legacy-passkey', 'json');
+    assert.equal(migrated.accountId, 'owner');
+    assert.equal(await kv.get('passkeys:index'), null);
+    const index = await kv.get('passkeys:index:owner', 'json');
+    assert.ok(index.includes('legacy-passkey'));
+  });
+
+  await t.test('members have isolated spaces and can manage their own files', async () => {
+    const memberPassword = randomBytes(18).toString('hex');
+    const memberSalt = randomBytes(16);
+    const memberHash = pbkdf2Sync(memberPassword, memberSalt, 10_000, 32, 'sha256').toString('hex');
+    const account = {
+      id: 'readonly-account',
+      username: 'reader',
+      role: 'member',
+      passwordHash: `pbkdf2-sha256:10000:${memberSalt.toString('hex')}:${memberHash}`,
+    };
     const payload = { typ: 'session-v3', id: randomUUID(), sub: account.id, exp: ownerPayload.exp };
     await request('/__test/fixtures', 204, options(null, { account, id: payload.id, expires: payload.exp * 1000 }));
     const cookie = sessionCookie(payload);
-    await request('/api/admin/login', 401, options(null, { username: account.username, password }));
+
+    const loginResponse = await request('/api/admin/login', 200, options(null, {
+      username: account.username, password: memberPassword,
+    }));
+    assert.ok(loginResponse.headers.get('set-cookie').includes('md_session='));
 
     const session = await (await request('/api/admin/session', 200, { cookie })).json();
     assert.equal(session.username, 'reader');
-    assert.deepEqual(session.permissions, ['private:read', 'shortcuts:manage']);
-    assert.equal(session.passkeys, undefined);
-    const list = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie })).json();
-    assert.equal(list.entries.find(({ name }) => name === 'private.txt').version, privateFile.version);
-    await request(`/api/private/size?path=${mountPath(folder)}`, 200, { cookie });
-    await uploadPrivate(owner, 'admin', folder, 'README.md', 'shared directory readme');
-    const readme = await (await request(`/api/private/readme?path=${mountPath(folder)}`, 200, { cookie })).json();
-    assert.equal(readme.content, 'shared directory readme');
-    await request(privateFileUrl, 200, { cookie, method: 'HEAD' });
-    const downloaded = await request(privateFileUrl, 206, { cookie, headers: { range: 'bytes=0-6' } });
-    assert.equal(await downloaded.text(), 'private');
-    await request(privateFileUrl, 401, { cookie: sessionCookie({ ...payload, sub: 'owner' }) });
+    assert.deepEqual(session.permissions, [
+      'private:read', 'private:upload', 'private:manage', 'shares:manage', 'passkeys:manage', 'shortcuts:manage',
+    ]);
+    assert.deepEqual(session.passkeys, []);
 
-    for (const base of ['/api', '/api/private']) {
-      for (const [method, suffix] of [
-        ['POST', 'upload/init'], ['PUT', 'upload/part'], ['POST', 'upload/complete'],
-        ['POST', 'upload/abort'], ['POST', 'mkdir'], ['DELETE', 'file'],
-      ]) {
-        await request(`${base}/${suffix}`, 403, { method, cookie });
-      }
-    }
+    // The owner's files are not part of the member's tree.
+    const empty = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie })).json();
+    assert.deepEqual(empty.entries, []);
+    await request(privateFileUrl, 404, { cookie, method: 'HEAD' });
+    await request(privateFileUrl + '?account=owner', 403, { cookie, method: 'HEAD' });
+
+    const memberFile = await uploadPrivate(cookie, 'reader', folder, 'member.txt', 'member file');
+    assert.ok(memberFile);
+    const memberPath = mountPath(`${folder}/member.txt`);
+    const memberList = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie })).json();
+    assert.deepEqual(memberList.entries.map(({ name }) => name), ['member.txt']);
+    const memberVersion = memberList.entries[0].version;
+
+    const ownerList = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie: owner })).json();
+    assert.ok(!ownerList.entries.some(({ name }) => name === 'member.txt'));
+
+    // The administrator can inspect and operate on the member's tree explicitly.
+    const adminView = await (await request(`/api/private/list?path=${mountPath(folder)}&account=${account.id}`, 200, { cookie: owner })).json();
+    assert.deepEqual(adminView.entries.map(({ name }) => name), ['member.txt']);
+    const adminRead = await request(`/api/private/file/${memberPath}?account=${account.id}`, 200, { cookie: owner });
+    assert.equal(await adminRead.text(), 'member file');
+
+    const share = await (await request('/api/shares', 201, options(cookie, {
+      path: memberPath, version: memberVersion,
+    }))).json();
+    assert.equal(share.owner, 'reader');
+    const ownerShares = await (await request('/api/shares', 200, { cookie: owner })).json();
+    assert.ok(ownerShares.shares.some(({ id, owner: shareOwner }) => id === share.id && shareOwner === 'reader'));
+
+    // Member management APIs stay administrator-only.
     for (const [method, endpoint] of [
-      ['GET', '/api/shares'], ['POST', '/api/shares'], ['DELETE', '/api/shares'],
       ['GET', '/api/publish'], ['POST', '/api/publish'], ['POST', '/api/publish/retry'],
       ['GET', '/api/admin/storage'], ['POST', '/api/admin/storage/backends'],
-      ['POST', '/api/admin/storage/mounts'],
-      ['POST', '/api/admin/passkey/register/options'], ['POST', '/api/admin/passkey/register/verify'],
-      ['DELETE', '/api/admin/passkey/credential'],
+      ['POST', '/api/admin/storage/mounts'], ['GET', '/api/admin/accounts'],
+      ['POST', '/api/admin/invites'],
     ]) {
       await request(endpoint, 403, { method, cookie });
     }
+    await request('/api/shares', 200, options(cookie, { id: share.id }, 'DELETE'));
+    await request('/api/private/file', 200, options(cookie, { path: memberPath, folder: false }, 'DELETE'));
+    await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie }).then(async (response) => {
+      assert.deepEqual((await response.json()).entries, []);
+    });
+    await request('/api/share/' + share.id + '/file', 404);
     await request('/api/admin/logout', 200, options(cookie));
     await request(privateFileUrl, 401, { cookie });
+  });
+
+  await t.test('administrators create invite-only accounts and manage their lifecycle', async () => {
+    const lastAdmin = await request('/api/admin/accounts/owner/disable', 409, options(owner, {}, 'POST'));
+    assert.equal((await lastAdmin.json()).error, 'LAST_ADMIN');
+
+    const invite = await (await request('/api/admin/invites', 201, options(owner, {}))).json();
+    assert.ok(invite.code);
+
+    const memberPassword = 'newbie-password-1';
+    const join = await request('/api/join', 201, options(null, {
+      code: invite.code, username: 'newbie', password: memberPassword, displayName: '新成员',
+    }));
+    const newbieCookie = join.headers.get('set-cookie').split(';', 1)[0];
+    assert.ok(newbieCookie.startsWith('md_session='));
+    await request('/api/join', 400, options(null, {
+      code: invite.code, username: 'newbie2', password: memberPassword,
+    }));
+
+    const newbieSession = await (await request('/api/admin/session', 200, { cookie: newbieCookie })).json();
+    assert.equal(newbieSession.username, 'newbie');
+    assert.equal(newbieSession.displayName, '新成员');
+    assert.equal(newbieSession.role, 'member');
+    assert.equal(newbieSession.mustChangePassword, false);
+
+    // The invited member cannot read the owner's tree or impersonate it.
+    await request(privateFileUrl, 404, { cookie: newbieCookie, method: 'HEAD' });
+    await request(privateFileUrl + '?account=owner', 403, { cookie: newbieCookie, method: 'HEAD' });
+
+    const accounts = await (await request('/api/admin/accounts', 200, { cookie: owner })).json();
+    const newbie = accounts.accounts.find((account) => account.username === 'newbie');
+    assert.ok(newbie);
+    assert.equal(newbie.role, 'member');
+    assert.equal(newbie.status, 'active');
+    assert.equal(newbie.usage.files, 0);
+    assert.ok(accounts.invites.some((entry) => entry.id === invite.id && entry.usedBy === newbie.id));
+
+    // Browser GETs do not send an Origin header; read-only account endpoints must
+    // still work without the CSRF check.
+    const browserList = await mf.dispatchFetch(origin + '/api/admin/accounts', { headers: { cookie: owner } });
+    assert.equal(browserList.status, 200);
+    const browserDetail = await mf.dispatchFetch(origin + `/api/admin/accounts/${newbie.id}`, { headers: { cookie: owner } });
+    assert.equal(browserDetail.status, 200);
+    assert.equal((await browserDetail.json()).username, 'newbie');
+
+    const reset = await (await request(`/api/admin/accounts/${newbie.id}/reset-password`, 200, options(owner, {}))).json();
+    assert.ok(reset.password);
+    await request('/api/admin/session', 200, { cookie: newbieCookie }).then(async (response) => {
+      assert.equal((await response.json()).authenticated, false);
+    });
+    const tempLogin = await request('/api/admin/login', 200, options(null, { username: 'newbie', password: reset.password }));
+    const tempCookie = tempLogin.headers.get('set-cookie').split(';', 1)[0];
+    const forced = await (await request('/api/admin/session', 200, { cookie: tempCookie })).json();
+    assert.equal(forced.mustChangePassword, true);
+    const nextPassword = 'newbie-password-2';
+    await request('/api/admin/password', 200, options(tempCookie, {
+      currentPassword: reset.password, newPassword: nextPassword,
+    }));
+    await request('/api/admin/login', 401, options(null, { username: 'newbie', password: memberPassword }));
+    const relogin = await request('/api/admin/login', 200, options(null, { username: 'newbie', password: nextPassword }));
+    const reloginCookie = relogin.headers.get('set-cookie').split(';', 1)[0];
+
+    await request(`/api/admin/accounts/${newbie.id}/disable`, 200, options(owner, {}));
+    await request('/api/admin/session', 200, { cookie: reloginCookie }).then(async (response) => {
+      assert.equal((await response.json()).authenticated, false);
+    });
+    await request('/api/admin/login', 401, options(null, { username: 'newbie', password: nextPassword }));
+    await request(`/api/admin/accounts/${newbie.id}/enable`, 200, options(owner, {}));
+    await request('/api/admin/login', 200, options(null, { username: 'newbie', password: nextPassword }));
+
+    const promote = await (await request(`/api/admin/accounts/${newbie.id}/role`, 200, options(owner, { role: 'administrator' }))).json();
+    assert.equal(promote.ok, true);
+    const demote = await (await request(`/api/admin/accounts/${newbie.id}/role`, 200, options(owner, { role: 'member' }))).json();
+    assert.equal(demote.ok, true);
+
+    const revoked = await (await request('/api/admin/invites', 201, options(owner, {}))).json();
+    await request(`/api/admin/invites/${revoked.id}`, 200, options(owner, {}, 'DELETE'));
+    await request('/api/join', 400, options(null, {
+      code: revoked.code, username: 'newbie3', password: memberPassword,
+    }));
   });
 
   await t.test('the old files prefix and grants remain outside the new catalog', async () => {
@@ -511,7 +643,7 @@ test('drive authorization and background publishing', async (t) => {
     const rows = await (await request('/__test/private-entries', 200)).json();
     const root = rows.find((row) => row.mountId === 'mount-mm' && row.type === 'folder');
     assert.deepEqual(root, {
-      path: 'mm-renamed', parent: '', name: 'mm-renamed', type: 'folder', mountId: 'mount-mm',
+      ownerId: 'owner', path: 'mm-renamed', parent: '', name: 'mm-renamed', type: 'folder', mountId: 'mount-mm',
     });
     assert.equal(rows.some((row) => row.path === 'mm-renamed/'), false);
     assert.equal(rows.some((row) => row.path === 'mm-renamed/keep.txt'), false);
@@ -602,48 +734,61 @@ test('drive authorization and background publishing', async (t) => {
     await request('/api/private/mkdir', 409, options(owner, { path: mountPath('collision-file.txt'), name: 'child' }));
   });
 
-  await t.test('resumable uploads stay bound to the originating account', async () => {
+  await t.test('uploads and shares stay inside each account tree', async () => {
     const account = { id: 'other-admin', username: 'other', role: 'administrator' };
     const payload = { typ: 'session-v3', id: randomUUID(), sub: account.id, exp: ownerPayload.exp };
     await request('/__test/fixtures', 204, options(null, { account, id: payload.id, expires: payload.exp * 1000 }));
+    const otherCookie = sessionCookie(payload);
+
     const uploadPath = '/api/private/upload';
-    const { token } = await (await request(uploadPath + '/init', 200, options(owner, { path: mountPath(''), name: 'upload.txt', size: 1 }))).json();
+    const { token } = await (await request(uploadPath + '/init', 200, options(owner, {
+      path: mountPath(''), name: 'upload.txt', size: 1,
+    }))).json();
     const decoded = decodeToken(token);
     assert.equal(decoded.accountId, 'owner');
+    assert.equal(decoded.ownerId, 'owner');
     const abortPath = uploadPath + '/abort?token=';
-    const forbidden = await request(abortPath + token, 401, options(sessionCookie(payload)));
+    const forbidden = await request(abortPath + token, 401, options(otherCookie));
     assert.equal((await forbidden.json()).error, 'BAD_UPLOAD_TOKEN');
-
-    const { privateUpload: _privateUpload, ...legacy } = decoded;
-    await request(abortPath + signToken({ ...legacy, k: 'files/upload.txt' }), 401, options(owner));
     await request(abortPath + token, 200, options(owner));
 
-    const secondWriter = sessionCookie(payload);
     const name = 'cross-account.txt';
-    const keyPath = `${folder}/${name}`;
-    const path = mountPath(keyPath);
-    const winner = await prepareUpload(owner, folder, name, 'first account');
-    const stale = await prepareUpload(secondWriter, folder, name, 'stale upload');
-    await request('/api/private/file/' + path, 404, { cookie: owner });
-    await finishUpload(owner, winner);
-    await finishUpload(owner, winner);
-    await finishUpload(secondWriter, stale, 409);
-    assert.equal(await privateBucket.head(`uploads/other/${keyPath}`), null);
-    const original = await privateBucket.head(`uploads/admin/${keyPath}`);
-    assert.ok(original);
-    const share = await (await request('/api/shares', 201, options(owner, { path, version: original.version }))).json();
+    const path = mountPath(`${folder}/${name}`);
+    const ownerUpload = await prepareUpload(owner, folder, name, 'first account');
+    const otherUpload = await prepareUpload(otherCookie, folder, name, 'second account');
+    const ownerKey = decodeToken(ownerUpload.token).k;
+    const otherKey = decodeToken(otherUpload.token).k;
+    assert.equal(ownerKey, `uploads/admin/${folder}/${name}`);
+    assert.equal(otherKey, `uploads/other/${folder}/${name}`);
+    await finishUpload(owner, ownerUpload);
+    await finishUpload(otherCookie, otherUpload);
+    const ownerHead = await privateBucket.head(ownerKey);
+    const otherHead = await privateBucket.head(otherKey);
+    assert.ok(ownerHead);
+    assert.ok(otherHead);
 
-    await request(uploadPath + '/init', 409, options(secondWriter, { path: mountPath(folder), name, size: 1 }));
-    const newFile = await uploadPrivate(secondWriter, 'other', folder, name, 'second account', true);
-    assert.ok(newFile);
-    assert.equal(await privateBucket.head(`uploads/admin/${keyPath}`), null);
-    const shared = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie: owner })).json();
-    assert.deepEqual(shared.entries.filter((entry) => entry.name === name).map(({ version }) => version), [newFile.version]);
-    assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: owner })).text(), 'second account');
-    await request('/api/share/' + share.id + '/file', 404);
+    const share = await (await request('/api/shares', 201, options(owner, {
+      path, version: ownerHead.version,
+    }))).json();
+    const otherOverwrite = await prepareUpload(otherCookie, folder, name, 'second account v2', true);
+    await finishUpload(otherCookie, otherOverwrite);
+
+    // Each account keeps its own file, and the owner's share is untouched.
+    const ownerList = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie: owner })).json();
+    assert.equal(ownerList.entries.find((entry) => entry.name === name).version, ownerHead.version);
+    const otherList = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie: otherCookie })).json();
+    assert.notEqual(otherList.entries.find((entry) => entry.name === name).version, ownerHead.version);
+    assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: owner })).text(), 'first account');
+    assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: otherCookie })).text(), 'second account v2');
+    assert.equal(await (await request('/api/private/file/' + path + `?account=${account.id}`, 200, { cookie: owner })).text(), 'second account v2');
+    assert.equal(await (await request('/api/share/' + share.id + '/file', 200)).text(), 'first account');
+
     await request('/api/private/file', 200, options(owner, { path }, 'DELETE'));
-    assert.equal(await privateBucket.head(`uploads/other/${keyPath}`), null);
-    await request('/api/private/file/' + path, 404, { cookie: secondWriter });
+    assert.equal(await privateBucket.head(`uploads/admin/${folder}/${name}`), null);
+    assert.ok(await privateBucket.head(otherKey));
+    await request('/api/share/' + share.id + '/file', 404);
+    assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: otherCookie })).text(), 'second account v2');
+    await request('/api/private/file', 200, options(otherCookie, { path }, 'DELETE'));
   });
 
   await t.test('shares expire, revoke independently, and reject replacement of identical bytes', async () => {

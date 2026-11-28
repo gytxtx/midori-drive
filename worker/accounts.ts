@@ -1,12 +1,54 @@
 import type { AccountRole } from '../shared/access';
+import { HttpError } from './http';
 
 export const ADMIN_ACCOUNT_ID = 'owner';
+
+export type AccountStatus = 'active' | 'disabled';
 
 export type Account = {
   id: string;
   username: string;
   role: AccountRole;
+  displayName: string | null;
+  status: AccountStatus;
+  mustChangePassword: boolean;
 };
+
+export type AccountWithSecret = Account & { passwordHash: string | null };
+
+const USERNAME_PATTERN = /^[^\s/\\\u0000-\u001f]{3,32}$/u;
+export const PASSWORD_MIN_LENGTH = 10;
+export const PASSWORD_MAX_LENGTH = 128;
+
+export function normalizeUsername(raw: string): string {
+  return String(raw ?? '').trim().toLowerCase();
+}
+
+export function assertUsername(raw: string): string {
+  const username = normalizeUsername(raw);
+  if (!USERNAME_PATTERN.test(username) || username === '.' || username === '..') {
+    throw new HttpError(400, 'BAD_USERNAME', '用户名需为 3–32 个字符，且不能包含空白、斜杠或控制字符。');
+  }
+  return username;
+}
+
+export function assertPassword(raw: string): string {
+  const password = String(raw ?? '');
+  if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH) {
+    throw new HttpError(400, 'BAD_PASSWORD', `密码长度需在 ${PASSWORD_MIN_LENGTH}–${PASSWORD_MAX_LENGTH} 个字符之间。`);
+  }
+  return password;
+}
+
+export function assertDisplayName(raw: string | undefined): string | null {
+  if (raw === undefined || raw === null) return null;
+  const value = String(raw).trim();
+  if (!value) return null;
+  if (value.length > 40 || /[\u0000-\u001f]/.test(value)) {
+    throw new HttpError(400, 'BAD_DISPLAY_NAME', '显示名不能超过 40 个字符。');
+  }
+  return value;
+}
 
 export function addAccountColumn(
   sql: SqlStorage,

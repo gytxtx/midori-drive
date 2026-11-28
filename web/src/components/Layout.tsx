@@ -2,12 +2,12 @@ import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Box, CircularProgress, Drawer, Typography } from '@mui/material';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
-import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import { Link as RouterLink, Outlet, useLocation } from 'react-router-dom';
+import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import TopBar from './TopBar';
 import Sidebar from './Sidebar';
 import { api } from '../api';
@@ -75,17 +75,25 @@ function BottomIcon({ active, children }: { active: boolean; children: ReactNode
 
 export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onToggleMode: () => void }) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { session } = useSession();
   const onPrivate = pathname === '/private' || pathname.startsWith('/private/');
+  const onAccount = pathname === '/account';
   const [navOpen, setNavOpen] = useState(false);
   const [total, setTotal] = useState<Stats | null>(readCachedTotal);
+  const [privateTotal, setPrivateTotal] = useState<Stats | null>(null);
   const onFiles = pathname === '/' || pathname.startsWith('/browse');
-  const onAdmin = pathname.startsWith('/admin');
+
+  useEffect(() => {
+    if (session.authenticated && session.mustChangePassword && pathname !== '/account') {
+      navigate('/account?force=1', { replace: true });
+    }
+  }, [session.authenticated, session.mustChangePassword, pathname, navigate]);
 
   useEffect(() => {
     let cancelled = false;
 
-    const load = (fresh = false) => {
+    const loadPublic = (fresh = false) => {
       api<Stats>(`/api/size?path=${fresh ? '&fresh=1' : ''}`)
         .then((stats) => {
           if (cancelled) return;
@@ -98,15 +106,28 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
         })
         .catch(() => undefined);
     };
+    const loadPrivate = () => {
+      if (!session.authenticated) {
+        setPrivateTotal(null);
+        return;
+      }
+      api<Stats>('/api/private/size?path=')
+        .then((stats) => { if (!cancelled) setPrivateTotal(stats); })
+        .catch(() => undefined);
+    };
 
-    if (!readCachedTotal()) load();
-    const onStatsChanged = () => load(true);
+    if (!readCachedTotal()) loadPublic();
+    loadPrivate();
+    const onStatsChanged = () => {
+      loadPublic(true);
+      loadPrivate();
+    };
     window.addEventListener('md-stats-changed', onStatsChanged);
     return () => {
       cancelled = true;
       window.removeEventListener('md-stats-changed', onStatsChanged);
     };
-  }, []);
+  }, [session.authenticated]);
 
   return (
     <Box sx={{ minHeight: '100dvh', display: 'flex', bgcolor: 'var(--md-app-bg)' }}>
@@ -125,7 +146,7 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
           overflowY: 'auto',
         }}
       >
-        <Sidebar total={total} />
+        <Sidebar total={total} privateTotal={privateTotal} />
       </Box>
 
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -163,15 +184,20 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
         {hasPermission(session, 'private:read') && (
           <Box component={RouterLink} to="/private" aria-current={onPrivate ? 'page' : undefined} sx={bottomSx(onPrivate)}>
             <BottomIcon active={onPrivate}><LockOutlinedIcon sx={{ fontSize: 22 }} /></BottomIcon>
-            <Typography component="span" sx={{ fontSize: 12, fontWeight: onPrivate ? 700 : 500 }}>私有区</Typography>
+            <Typography component="span" sx={{ fontSize: 12, fontWeight: onPrivate ? 700 : 500 }}>我的空间</Typography>
           </Box>
         )}
-        <Box component={RouterLink} to="/admin" aria-current={onAdmin ? 'page' : undefined} sx={bottomSx(onAdmin)}>
-          <BottomIcon active={onAdmin}>
-            {onAdmin ? <SettingsRoundedIcon sx={{ fontSize: 22 }} /> : <SettingsOutlinedIcon sx={{ fontSize: 22 }} />}
+        <Box
+          component={RouterLink}
+          to={session.authenticated ? '/account' : '/login'}
+          aria-current={onAccount ? 'page' : undefined}
+          sx={bottomSx(onAccount)}
+        >
+          <BottomIcon active={onAccount}>
+            {onAccount ? <PersonRoundedIcon sx={{ fontSize: 22 }} /> : <PersonOutlineRoundedIcon sx={{ fontSize: 22 }} />}
           </BottomIcon>
-          <Typography component="span" sx={{ fontSize: 12, fontWeight: onAdmin ? 700 : 500 }}>
-            管理
+          <Typography component="span" sx={{ fontSize: 12, fontWeight: onAccount ? 700 : 500 }}>
+            {session.authenticated ? '账号' : '登录'}
           </Typography>
         </Box>
         <Box component="button" type="button" onClick={onToggleMode} sx={bottomSx(false)} aria-label={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
@@ -199,7 +225,7 @@ export default function Layout({ mode, onToggleMode }: { mode: ColorMode; onTogg
           },
         }}
       >
-        <Sidebar total={total} onNavigate={() => setNavOpen(false)} onClose={() => setNavOpen(false)} />
+        <Sidebar total={total} privateTotal={privateTotal} onNavigate={() => setNavOpen(false)} onClose={() => setNavOpen(false)} />
       </Drawer>
     </Box>
   );

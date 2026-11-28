@@ -1,18 +1,26 @@
 import { permissionsForRole } from '../shared/access';
-import { ADMIN_ACCOUNT_ID } from './accounts';
+import {
+  ADMIN_ACCOUNT_ID,
+  assertDisplayName,
+  assertPassword,
+  assertUsername,
+  normalizeUsername,
+  type Account,
+} from './accounts';
 import { errorResponse, json, withSecurityHeaders, HttpError, serializeCookie } from './http';
 import { assertObjectName, decodePath, keyFor, normalizeRel, parentRel } from './paths';
 import {
   assertOrigin,
   createSession,
   getSession,
+  hashPassword,
   requirePermission,
   revokeSession,
   verifyPassword,
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
 } from './auth';
-import { signJson, verifyJson } from './crypto';
+import { bytesToB64u, bytesToHex, randomBytes, sha256, signJson, verifyJson } from './crypto';
 import { clientIp, enforceLimit } from './ratelimit';
 import { mountKeyPrefix, relInMount, type BackendConfig, type BackendKind, type ResolvedMount } from './mounts';
 import { backendForMount, clearStorageRuntimeCache } from './storage-runtime';
@@ -38,6 +46,7 @@ import {
 import {
   authenticationOptions,
   clearChallengeCookie,
+  clearCredentials,
   deleteCredential,
   listCredentials,
   registrationOptions,
@@ -64,6 +73,9 @@ const DOWNLOAD_LIMIT = { limit: 20, windowMs: 60_000 };
 const RANGE_LIMIT = { limit: 120, windowMs: 60_000 };
 const UPLOAD_LIMIT = { limit: 60, windowMs: 60_000 };
 const LOGIN_LIMIT = { limit: 5, windowMs: 60_000 };
+const USER_LOGIN_LIMIT = { limit: 10, windowMs: 60_000 };
+const JOIN_LIMIT = { limit: 5, windowMs: 60_000 };
+const encoder = new TextEncoder();
 
 async function readJson<T>(req: Request): Promise<T> {
   const text = await req.text();
@@ -89,6 +101,7 @@ type UploadToken = {
   exp: number;
   space?: Space;
   accountId?: string;
+  ownerId?: string;
   expectedVersion?: string | null;
   writeId?: string;
   privateUpload?: Omit<PrivateUpload, 'objectKey'>;
@@ -130,6 +143,55 @@ async function requireWritableMount(env: Env, space: Space, path: string): Promi
   return mount;
 }
 
+/**
+ * Private paths belong to one account. Administrators may pass `?account=<id>`
+ * to operate on another account's tree; members can only ever use their own.
+ */
+async function resolvePrivateOwner(env: Env, actor: Account, url: URL): Promise<Account> {
+  const requested = url.searchParams.get('account');
+  if (!requested || requested === actor.id) return actor;
+  if (actor.role !== 'administrator') throw new HttpError(403, 'FORBIDDEN', '不能访问其他账号的空间。');
+  const target = await driveState(env).getAccount(requested);
+  if (!target) throw new HttpError(404, 'ACCOUNT_NOT_FOUND', '账号不存在。');
+  return target;
+}
+
+function accountPayload(account: Account) {
+  return {
+    id: account.id,
+    username: account.username,
+    displayName: account.displayName,
+    role: account.role,
+    status: account.status,
+    mustChangePassword: account.mustChangePassword,
+  };
+}
+
+async function inviteCodeHash(code: string): Promise<string> {
+  return bytesToHex(await sha256(encoder.encode(code)));
+}
+
+function newInviteCode(): string {
+  return bytesToB64u(randomBytes(24));
+}
+
+function temporaryPassword(): string {
+  return bytesToB64u(randomBytes(18));
+}
+
+function assertRole(value: unknown): 'administrator' | 'member' {
+  if (value !== 'administrator' && value !== 'member') {
+    throw new HttpError(400, 'BAD_ROLE', '角色必须是 administrator 或 member。');
+  }
+  return value;
+}
+
+function assertInviteDays(value: unknown): number {
+  const days = value === undefined ? 7 : Number(value);
+  if (days !== 7) throw new HttpError(400, 'BAD_INVITE_DAYS', '邀请链接固定 7 天有效。');
+  return days;
+}
+
 const ROOT_STATS_MOUNTS = 4;
 
 async function rootStats(env: Env, mounts: ResolvedMount[]) {
@@ -159,6 +221,10 @@ async function requireUploadToken(
     || (token.accountId ?? ADMIN_ACCOUNT_ID) !== accountId
     || (!allowExpired && token.exp <= Math.floor(Date.now() / 1000))
     || !token.m) {
+    throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
+  }
+  if (space === 'private' && (!token.ownerId || !token.privateUpload
+    || token.privateUpload.ownerId !== token.ownerId)) {
     throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
   }
   const mount = await driveState(env).mountById(token.m);
@@ -218,13 +284,14 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   const pathname = space === 'private' ? '/api/' + url.pathname.slice('/api/private/'.length) : url.pathname;
 
   if (space === 'private' && !privateWriteRoutes.has(pathname)) {
-    await requirePermission(request, env, 'private:read');
+    const actor = await requirePermission(request, env, 'private:read');
+    const owner = await resolvePrivateOwner(env, actor, url);
     if (pathname.startsWith('/api/file/')) {
       requireMethod(request, ['GET', 'HEAD']);
       await limitFile(request, env, ip);
       const path = normalizeRel(decodePath(pathname.slice('/api/file/'.length)));
       const mount = await requireMount(env, 'private', path);
-      const file = await driveState(env).privateFile(path);
+      const file = await driveState(env).privateFile(owner.id, path);
       if (!file || file.mountId !== mount.id) throw new HttpError(404, 'FILE_NOT_FOUND');
       return serveObject(request, await backendForMount(env, mount), file.objectKey, path, 'private', file.version);
     }
@@ -258,12 +325,18 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (pathname === '/api/shares') {
     requireMethod(request, ['GET', 'POST', 'DELETE']);
     const account = await requirePermission(request, env, 'shares:manage');
-    if (request.method === 'GET') return json(await listShares(env, recordCursor(url)));
+    if (request.method === 'GET') return json(await listShares(env, recordCursor(url), account));
     assertOrigin(request, env);
     if (request.method === 'DELETE') {
       const { id } = await readJson<{ id?: string }>(request);
       if (typeof id !== 'string' || !isRecordId(id)) throw new HttpError(400, 'BAD_REQUEST');
-      await driveState(env).revokeShare(id);
+      const ownerId = await driveState(env).shareOwner(id);
+      if (!ownerId || (account.role !== 'administrator' && ownerId !== account.id)) {
+        throw new HttpError(404, 'SHARE_NOT_FOUND', '分享不存在。');
+      }
+      if (!(await driveState(env).revokeShare(id, account.role === 'administrator' ? undefined : account.id))) {
+        throw new HttpError(404, 'SHARE_NOT_FOUND', '分享不存在。');
+      }
       return json({ ok: true });
     }
     const body = await readJson<{ path?: string; version?: string; days?: number; password?: string }>(request);
@@ -273,7 +346,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       || (body.password !== undefined && (typeof body.password !== 'string' || body.password.length > 128))) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
-    return json(await createShare(env, path, body.version, days, account.id, body.password), { status: 201 });
+    return json(await createShare(
+      env, account.id, path, body.version, days, account.id, account.username, body.password,
+    ), { status: 201 });
   }
 
   if (pathname === '/api/publish' || pathname === '/api/publish/retry') {
@@ -298,7 +373,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       throw new HttpError(400, 'BAD_REQUEST');
     }
     const destination = folder ? `${folder}/${name}` : name;
-    const result = await queue.enqueue(source, body.version, destination, account.id, body.overwriteVersion);
+    const result = await queue.enqueue(source, body.version, destination, account.id, account.id, body.overwriteVersion);
     const status = result.error === 'DESTINATION_READ_ONLY' ? 403 : result.error ? 409 : 202;
     return json(result.error ? result : result.job, { status });
   }
@@ -307,7 +382,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     requireMethod(request, ['GET']);
     return json({
       siteName: env.SITE_NAME,
-      adminUsername: env.ADMIN_USERNAME,
+      passwordMinLength: 10,
       maxUploadBytes: MAX_UPLOAD_BYTES,
       partSize: PART_SIZE,
     });
@@ -327,8 +402,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       });
     }
     if (space === 'private') {
+      const actor = await requirePermission(request, env, 'private:read');
+      const owner = await resolvePrivateOwner(env, actor, url);
       if (path) await requireMount(env, 'private', path);
-      const result = await driveState(env).listPrivate(path, privateCursor(cursor));
+      const result = await driveState(env).listPrivate(owner.id, path, privateCursor(cursor));
       return json({ path, entries: result.entries, cursor: result.cursor ? JSON.stringify(result.cursor) : null });
     }
     const target = await resolveTarget(env, space, path);
@@ -388,12 +465,14 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     await enforceLimit(env, { binding: env.RL_LIST, key: `size:${ip}`, ...LIST_LIMIT });
     const path = normalizeRel(url.searchParams.get('path') ?? '');
     if (space === 'private') {
+      const actor = await requirePermission(request, env, 'private:read');
+      const owner = await resolvePrivateOwner(env, actor, url);
       if (path) {
         await requireMount(env, 'private', path);
-        return json(await driveState(env).privateStats(path));
+        return json(await driveState(env).privateStats(owner.id, path));
       }
       const mounts = await driveState(env).listMounts('private');
-      const pages = await Promise.all(mounts.map((mount) => driveState(env).privateStats(mount.name)));
+      const pages = await Promise.all(mounts.map((mount) => driveState(env).privateStats(owner.id, mount.name)));
       return json({
         bytes: pages.reduce((sum, item) => sum + item.bytes, 0),
         files: pages.reduce((sum, item) => sum + item.files, 0),
@@ -433,8 +512,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const key = `${path}/README.md`;
     let content: string | null;
     if (space === 'private') {
+      const actor = await requirePermission(request, env, 'private:read');
+      const owner = await resolvePrivateOwner(env, actor, url);
       const mount = await requireMount(env, 'private', path);
-      const file = await driveState(env).privateFile(key);
+      const file = await driveState(env).privateFile(owner.id, key);
       content = file && file.mountId === mount.id
         ? await readObjectText(await backendForMount(env, mount), file.objectKey, 64 * 1024, file.version)
         : null;
@@ -460,16 +541,50 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     assertOrigin(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:${ip}`, ...LOGIN_LIMIT });
     const body = await readJson<{ username?: string; password?: string }>(request);
-    const username = String(body.username ?? '');
+    const username = normalizeUsername(String(body.username ?? ''));
     const password = String(body.password ?? '');
-    const passwordOk = await verifyPassword(env, password || 'invalid-password');
-    if (!passwordOk || username !== env.ADMIN_USERNAME) {
+    if (username) {
+      await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:u:${username}`, ...USER_LOGIN_LIMIT });
+    }
+    const account = username ? await driveState(env).getAccountWithSecret(username) : null;
+    const passwordOk = await verifyPassword(account?.passwordHash ?? null, password || 'invalid-password');
+    if (!account || !passwordOk || account.status !== 'active') {
       throw new HttpError(401, 'INVALID_CREDENTIALS', '用户名或密码不正确');
     }
-    const token = await createSession(env, ADMIN_ACCOUNT_ID);
+    await driveState(env).updateLastLogin(account.id);
+    const token = await createSession(env, account.id);
     return json(
-      { ok: true, username },
+      {
+        ok: true,
+        ...accountPayload(account),
+        permissions: permissionsForRole(account.role),
+      },
       { headers: { 'set-cookie': serializeCookie(SESSION_COOKIE, token, { maxAge: SESSION_TTL_SECONDS }) } },
+    );
+  }
+
+  if (pathname === '/api/join') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    await enforceLimit(env, { binding: env.RL_LOGIN, key: `join:${ip}`, ...JOIN_LIMIT });
+    const body = await readJson<{
+      code?: string; username?: string; password?: string; displayName?: string;
+    }>(request);
+    const code = String(body.code ?? '');
+    if (!code || code.length > 200) throw new HttpError(400, 'INVITE_INVALID', '邀请链接无效或已过期。');
+    const username = assertUsername(String(body.username ?? ''));
+    const passwordHash = await hashPassword(assertPassword(String(body.password ?? '')));
+    const displayName = assertDisplayName(body.displayName);
+    const result = await driveState(env).redeemInvite(await inviteCodeHash(code), username, passwordHash, displayName);
+    if ('error' in result) {
+      if (result.error === 'USERNAME_TAKEN') throw new HttpError(409, 'USERNAME_TAKEN', '该用户名已被占用。');
+      throw new HttpError(400, 'INVITE_INVALID', '邀请链接无效或已过期。');
+    }
+    await driveState(env).updateLastLogin(result.account.id);
+    const token = await createSession(env, result.account.id);
+    return json(
+      { ok: true, ...accountPayload(result.account), permissions: permissionsForRole(result.account.role) },
+      { status: 201, headers: { 'set-cookie': serializeCookie(SESSION_COOKIE, token, { maxAge: SESSION_TTL_SECONDS }) } },
     );
   }
 
@@ -484,20 +599,137 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     requireMethod(request, ['GET']);
     await enforceLimit(env, { binding: env.RL_LIST, key: `session:${ip}`, ...LIST_LIMIT });
     const session = await getSession(request, env);
-    if (!session) {
-      const credentials = await listCredentials(env);
-      return json({ authenticated: false, passkeyCount: credentials.length });
-    }
+    if (!session) return json({ authenticated: false });
     const { account, exp } = session;
     const permissions = permissionsForRole(account.role);
-    const credentials = permissions.includes('passkeys:manage') ? await listCredentials(env) : undefined;
+    const credentials = await listCredentials(env, account.id);
     return json({
       authenticated: true,
-      username: account.username,
+      ...accountPayload(account),
       permissions,
       expiresAt: exp * 1000,
-      passkeys: credentials?.map((item) => ({ id: item.id, label: item.label, createdAt: item.createdAt })),
+      passkeys: credentials.map((item) => ({ id: item.id, label: item.label, createdAt: item.createdAt })),
     });
+  }
+
+  if (pathname === '/api/admin/password') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    const session = await getSession(request, env);
+    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    const body = await readJson<{ currentPassword?: string; newPassword?: string }>(request);
+    const secret = await driveState(env).getAccountWithSecret(session.account.username);
+    const current = String(body.currentPassword ?? '');
+    if (!secret || !(await verifyPassword(secret.passwordHash, current || 'invalid-password'))) {
+      throw new HttpError(403, 'WRONG_PASSWORD', '当前密码不正确。');
+    }
+    const next = assertPassword(String(body.newPassword ?? ''));
+    await driveState(env).setAccountPassword(session.account.id, await hashPassword(next), false);
+    await driveState(env).revokeAccountSessions(session.account.id, session.id);
+    return json({ ok: true });
+  }
+
+  if (pathname === '/api/admin/profile') {
+    requireMethod(request, ['PUT']);
+    assertOrigin(request, env);
+    const session = await getSession(request, env);
+    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    const body = await readJson<{ displayName?: string | null }>(request);
+    const displayName = assertDisplayName(body.displayName ?? undefined);
+    await driveState(env).setAccountDisplayName(session.account.id, displayName);
+    return json(accountPayload((await driveState(env).getAccount(session.account.id))!));
+  }
+
+  if (pathname === '/api/admin/sessions/revoke-others') {
+    requireMethod(request, ['POST']);
+    assertOrigin(request, env);
+    const session = await getSession(request, env);
+    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    await driveState(env).revokeAccountSessions(session.account.id, session.id);
+    return json({ ok: true });
+  }
+
+  if (pathname === '/api/admin/accounts') {
+    requireMethod(request, ['GET']);
+    await requirePermission(request, env, 'accounts:manage');
+    const state = driveState(env);
+    return json({ accounts: await state.listAccounts(), invites: await state.listInvites() });
+  }
+
+  if (pathname === '/api/admin/invites') {
+    requireMethod(request, ['GET', 'POST']);
+    const account = await requirePermission(request, env, 'accounts:manage');
+    const state = driveState(env);
+    if (request.method === 'GET') return json({ invites: await state.listInvites() });
+    assertOrigin(request, env);
+    const body = await readJson<{ days?: number }>(request);
+    const days = assertInviteDays(body.days);
+    const code = newInviteCode();
+    const invite = await state.createInvite({
+      id: crypto.randomUUID(),
+      codeHash: await inviteCodeHash(code),
+      createdBy: account.id,
+      expiresAt: Date.now() + days * 86_400_000,
+    });
+    return json({ ...invite, code }, { status: 201 });
+  }
+
+  if (pathname.startsWith('/api/admin/invites/')) {
+    requireMethod(request, ['DELETE']);
+    assertOrigin(request, env);
+    await requirePermission(request, env, 'accounts:manage');
+    const id = decodePath(pathname.slice('/api/admin/invites/'.length));
+    if (!id) throw new HttpError(400, 'BAD_REQUEST');
+    await driveState(env).revokeInvite(id);
+    return json({ ok: true });
+  }
+
+  if (pathname.startsWith('/api/admin/accounts/')) {
+    await requirePermission(request, env, 'accounts:manage');
+    const [id, action, ...extra] = pathname.slice('/api/admin/accounts/'.length).split('/');
+    if (!id || extra.length) throw new HttpError(404, 'NOT_FOUND');
+    const state = driveState(env);
+    const target = await state.getAccount(id);
+    if (!target) throw new HttpError(404, 'ACCOUNT_NOT_FOUND', '账号不存在。');
+    if (action === undefined) {
+      requireMethod(request, ['GET']);
+      return json({ ...target, usage: await state.accountUsage(id) });
+    }
+    assertOrigin(request, env);
+    requireMethod(request, ['POST']);
+    switch (action) {
+      case 'disable':
+        if (target.role === 'administrator' && target.status === 'active' && (await state.countActiveAdmins(id)) === 0) {
+          throw new HttpError(409, 'LAST_ADMIN', '不能禁用最后一个有效管理员。');
+        }
+        await state.setAccountStatus(id, 'disabled');
+        await state.revokeAccountSessions(id);
+        return json({ ok: true });
+      case 'enable':
+        await state.setAccountStatus(id, 'active');
+        return json({ ok: true });
+      case 'reset-password': {
+        const password = temporaryPassword();
+        await state.setAccountPassword(id, await hashPassword(password), true);
+        await state.revokeAccountSessions(id);
+        return json({ ok: true, password });
+      }
+      case 'role': {
+        const body = await readJson<{ role?: unknown }>(request);
+        const role = assertRole(body.role);
+        if (target.role === 'administrator' && role !== 'administrator'
+          && target.status === 'active' && (await state.countActiveAdmins(id)) === 0) {
+          throw new HttpError(409, 'LAST_ADMIN', '不能降级最后一个有效管理员。');
+        }
+        await state.setAccountRole(id, role);
+        return json({ ok: true });
+      }
+      case 'clear-passkeys':
+        await clearCredentials(env, id);
+        return json({ ok: true });
+      default:
+        throw new HttpError(404, 'NOT_FOUND');
+    }
   }
 
   if (pathname === '/api/admin/storage') {
@@ -609,19 +841,19 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (pathname === '/api/admin/passkey/register/options') {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
-    await requirePermission(request, env, 'passkeys:manage');
+    const account = await requirePermission(request, env, 'passkeys:manage');
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `pk:${ip}`, ...LOGIN_LIMIT });
-    const existing = await listCredentials(env);
-    const { options, cookie } = await registrationOptions(request, env, existing);
+    const existing = await listCredentials(env, account.id);
+    const { options, cookie } = await registrationOptions(request, env, account, existing);
     return json({ options }, { headers: { 'set-cookie': cookie } });
   }
 
   if (pathname === '/api/admin/passkey/register/verify') {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
-    await requirePermission(request, env, 'passkeys:manage');
-    const body = await readJson<Parameters<typeof verifyRegistration>[2]>(request);
-    const credential = await verifyRegistration(request, env, body);
+    const account = await requirePermission(request, env, 'passkeys:manage');
+    const body = await readJson<Parameters<typeof verifyRegistration>[3]>(request);
+    const credential = await verifyRegistration(request, env, account, body);
     return json(
       { ok: true, id: credential.id, label: credential.label },
       { headers: { 'set-cookie': clearChallengeCookie() } },
@@ -632,8 +864,14 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:${ip}`, ...LOGIN_LIMIT });
-    const credentials = await listCredentials(env);
-    const { options, cookie } = await authenticationOptions(request, env, credentials);
+    const body = await readJson<{ username?: string }>(request);
+    const username = normalizeUsername(String(body.username ?? ''));
+    if (username) {
+      await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:u:${username}`, ...USER_LOGIN_LIMIT });
+    }
+    const account = username ? await driveState(env).getAccountByUsername(username) : null;
+    if (!account || account.status !== 'active') throw new HttpError(400, 'NO_PASSKEYS', '该账号没有可用的通行密钥。');
+    const { options, cookie } = await authenticationOptions(request, env, account.id);
     return json({ options }, { headers: { 'set-cookie': cookie } });
   }
 
@@ -643,12 +881,15 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:${ip}`, ...LOGIN_LIMIT });
     const body = await readJson<Parameters<typeof verifyAuthentication>[2]>(request);
     const credential = await verifyAuthentication(request, env, body);
-    const token = await createSession(env, ADMIN_ACCOUNT_ID);
+    const account = await driveState(env).getAccount(credential.accountId);
+    if (!account || account.status !== 'active') throw new HttpError(401, 'INVALID_CREDENTIALS');
+    await driveState(env).updateLastLogin(account.id);
+    const token = await createSession(env, account.id);
     const headers = new Headers();
     headers.append('set-cookie', serializeCookie(SESSION_COOKIE, token, { maxAge: SESSION_TTL_SECONDS }));
     headers.append('set-cookie', clearChallengeCookie());
     return json(
-      { ok: true, username: env.ADMIN_USERNAME, label: credential.label },
+      { ok: true, ...accountPayload(account), permissions: permissionsForRole(account.role), label: credential.label },
       { headers },
     );
   }
@@ -656,10 +897,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (pathname.startsWith('/api/admin/passkey/')) {
     requireMethod(request, ['DELETE']);
     assertOrigin(request, env);
-    await requirePermission(request, env, 'passkeys:manage');
+    const account = await requirePermission(request, env, 'passkeys:manage');
     const id = decodePath(pathname.slice('/api/admin/passkey/'.length));
     if (!id) throw new HttpError(400, 'BAD_REQUEST');
-    await deleteCredential(env, id);
+    if (!(await deleteCredential(env, account.id, id))) {
+      throw new HttpError(404, 'PASSKEY_NOT_FOUND', '通行密钥不存在。');
+    }
     return json({ ok: true });
   }
 
@@ -667,6 +910,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, `${space}:upload`);
+    const owner = space === 'private' ? await resolvePrivateOwner(env, account, url) : account;
     await enforceLimit(env, { binding: env.RL_UPLOAD, key: `up:${ip}`, ...UPLOAD_LIMIT });
     const body = await readJson<{ path?: string; name?: string; size?: number; contentType?: string; overwrite?: boolean }>(request);
     const dir = normalizeRel(body.path ?? '');
@@ -678,13 +922,13 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     }
     const split = relInMount(dir);
     const mount = await requireWritableMount(env, space, dir);
-    const prefix = mountKeyPrefix(mount, space === 'private' ? account.username : undefined);
+    const prefix = mountKeyPrefix(mount, space === 'private' ? owner.username : undefined);
     const backend = await backendForMount(env, mount);
     const store = { backend, prefix };
     const rel = split.rel ? `${split.rel}/${name}` : name;
     const fullPath = `${dir}/${name}`;
     let key = keyFor(prefix, rel);
-    const target = space === 'private' ? await driveState(env).privateUploadTarget(fullPath, key, mount.id) : null;
+    const target = space === 'private' ? await driveState(env).privateUploadTarget(owner.id, fullPath, key, mount.id) : null;
     if (target?.folder) throw new HttpError(409, 'ALREADY_EXISTS', '同名文件夹已存在。');
     if (target?.parentFile) throw new HttpError(409, 'ALREADY_EXISTS', '父路径已有同名文件。');
     const folderProbe = target
@@ -699,7 +943,13 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const expectedVersion = target ? (target.file?.version ?? null) : (publicHead?.revision ?? null);
     if (target?.owner && target.owner !== fullPath) key = keyFor(prefix, `.versions/${crypto.randomUUID()}`);
     const privateUpload = space === 'private'
-      ? { path: fullPath, expectedVersion, writeId: crypto.randomUUID(), mountId: mount.id }
+      ? {
+        ownerId: owner.id,
+        path: fullPath,
+        expectedVersion,
+        writeId: crypto.randomUUID(),
+        mountId: mount.id,
+      }
       : undefined;
     const writeId = privateUpload?.writeId ?? crypto.randomUUID();
     const uploadId = await startMultipart(backend, key, rel, String(body.contentType ?? ''), {
@@ -712,7 +962,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       m: mount.id,
       space,
       accountId: account.id,
-      ...(privateUpload ? { privateUpload } : { expectedVersion, writeId }),
+      ...(privateUpload ? { ownerId: owner.id, privateUpload } : { expectedVersion, writeId }),
       exp: Math.floor(Date.now() / 1000) + UPLOAD_TTL_SECONDS,
     } satisfies UploadToken);
     return json({ path: fullPath, uploadId, token, partSize: PART_SIZE });
@@ -761,7 +1011,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       await abortMultipart(backend, token.k, token.u).catch(() => undefined);
       throw new HttpError(409, 'DESTINATION_CHANGED', '目标文件已变更。请重新上传并确认。');
     }
-    const rel = token.k.slice(mountKeyPrefix(mount, space === 'private' ? account.username : undefined).length);
+    const ownerAccount = privateUpload ? await driveState(env).getAccount(privateUpload.ownerId) : null;
+    if (privateUpload && !ownerAccount) throw new HttpError(404, 'ACCOUNT_NOT_FOUND', '账号不存在。');
+    const rel = token.k.slice(mountKeyPrefix(
+      mount,
+      space === 'private' ? ownerAccount!.username : undefined,
+    ).length);
     return json({ ok: true, path: privateUpload?.path ?? (rel ? `${mount.name}/${rel}` : mount.name) });
   }
 
@@ -778,6 +1033,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, `${space}:manage`);
+    const owner = space === 'private' ? await resolvePrivateOwner(env, account, url) : account;
     const body = await readJson<{ path?: string; name?: string }>(request);
     const dir = normalizeRel(body.path ?? '');
     if (!dir) throw new HttpError(400, 'MOUNT_REQUIRED', '请先进入一个存储位置。');
@@ -786,10 +1042,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const mount = await requireWritableMount(env, space, dir);
     const fullPath = `${dir}/${name}`;
     const rel = split.rel ? `${split.rel}/${name}` : name;
-    const prefix = mountKeyPrefix(mount, space === 'private' ? account.username : undefined);
+    const prefix = mountKeyPrefix(mount, space === 'private' ? owner.username : undefined);
     if (space === 'private') {
       keyFor(prefix, rel, true);
-      const result = await driveState(env).makePrivateFolder(fullPath, mount.id);
+      const result = await driveState(env).makePrivateFolder(owner.id, fullPath, mount.id);
       if (result !== 'OK') throw new HttpError(409, result);
     } else {
       await makeFolder({ backend: await backendForMount(env, mount), prefix }, rel);
@@ -801,6 +1057,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, 'private:manage');
+    const owner = await resolvePrivateOwner(env, account, url);
     const { files, folder } = await readJson<{ files?: Array<{ path?: string; version?: string; name?: string }>; folder?: string }>(request);
     if (!Array.isArray(files) || !files.length || files.length > 100 || typeof folder !== 'string') {
       throw new HttpError(400, 'BAD_REQUEST');
@@ -809,7 +1066,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     if (!dir) throw new HttpError(400, 'MOUNT_REQUIRED', '请先进入一个存储位置。');
     const destinationSplit = relInMount(dir);
     const mount = await requireWritableMount(env, 'private', dir);
-    const prefix = mountKeyPrefix(mount, account.username);
+    const prefix = mountKeyPrefix(mount, owner.username);
     const moves = files.map((file) => {
       if (typeof file?.path !== 'string' || typeof file.version !== 'string' || !file.version
         || (file.name !== undefined && typeof file.name !== 'string')) throw new HttpError(400, 'BAD_REQUEST');
@@ -828,7 +1085,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       || new Set(moves.map(({ destination }) => destination)).size !== moves.length) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
-    const result = await driveState(env).movePrivateFiles(moves, mount.id);
+    const result = await driveState(env).movePrivateFiles(owner.id, moves, mount.id);
     if (result !== 'OK') throw new HttpError(result === 'FOLDER_NOT_FOUND' ? 404 : 409, result);
     return json({ ok: true });
   }
@@ -836,14 +1093,15 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (pathname === '/api/file') {
     requireMethod(request, ['DELETE']);
     assertOrigin(request, env);
-    await requirePermission(request, env, `${space}:manage`);
+    const actor = await requirePermission(request, env, `${space}:manage`);
+    const owner = space === 'private' ? await resolvePrivateOwner(env, actor, url) : actor;
     const body = await readJson<{ path?: string; folder?: boolean }>(request);
     const path = normalizeRel(body.path ?? '');
     if (!path) throw new HttpError(400, 'BAD_PATH');
     if (!relInMount(path).rel) throw new HttpError(400, 'BAD_REQUEST', '不能删除存储位置本身。');
     if (space === 'private') {
       const mount = await requireWritableMount(env, 'private', path);
-      const result = await driveState(env).deletePrivate(path, Boolean(body.folder), mount.id);
+      const result = await driveState(env).deletePrivate(owner.id, path, Boolean(body.folder), mount.id);
       if (result !== 'OK') throw new HttpError(result === 'FILE_NOT_FOUND' ? 404 : 409, result);
       return json({ ok: true, path, parent: parentRel(path) });
     }

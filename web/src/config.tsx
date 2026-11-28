@@ -3,14 +3,14 @@ import { api } from './api';
 
 export interface SiteConfig {
   siteName: string;
-  adminUsername: string;
+  passwordMinLength: number;
   maxUploadBytes: number;
   partSize: number;
 }
 
 const defaults: SiteConfig = {
   siteName: '小绿网盘',
-  adminUsername: 'admin',
+  passwordMinLength: 10,
   maxUploadBytes: 25 * 1024 * 1024 * 10_000,
   partSize: 25 * 1024 * 1024,
 };

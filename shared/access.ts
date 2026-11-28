@@ -10,7 +10,8 @@ export type Permission =
   | 'publish:manage'
   | 'passkeys:manage'
   | 'shortcuts:manage'
-  | 'storage:manage';
+  | 'storage:manage'
+  | 'accounts:manage';
 
 const rolePermissions = {
   administrator: [
@@ -24,8 +25,16 @@ const rolePermissions = {
     'passkeys:manage',
     'shortcuts:manage',
     'storage:manage',
+    'accounts:manage',
   ],
-  member: ['private:read', 'shortcuts:manage'],
+  member: [
+    'private:read',
+    'private:upload',
+    'private:manage',
+    'shares:manage',
+    'passkeys:manage',
+    'shortcuts:manage',
+  ],
 } satisfies Record<AccountRole, Permission[]>;
 
 export function permissionsForRole(role: AccountRole): readonly Permission[] {

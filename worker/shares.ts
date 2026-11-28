@@ -5,6 +5,7 @@ import { bytesToHex, hexToBytes, hmac, signJson, timingSafeEqual, verifyJson } f
 import { getCookie, HttpError, serializeCookie } from './http';
 import { serveObject, toFileEntry, type FileEntry } from './r2';
 import type { Env } from './types';
+import type { Account } from './accounts';
 
 async function backendByMountId(env: Env, mountId: string): Promise<StorageBackend> {
   const mount = await driveState(env).mountById(mountId);
@@ -18,9 +19,18 @@ function inactiveStatus(share: ShareRecord) {
   return null;
 }
 
-export async function createShare(env: Env, path: string, version: string, days: number, createdBy: string, password?: string) {
+export async function createShare(
+  env: Env,
+  ownerId: string,
+  path: string,
+  version: string,
+  days: number,
+  createdBy: string,
+  ownerUsername: string,
+  password?: string,
+) {
   const state = driveState(env);
-  const reference = await state.privateFile(path);
+  const reference = await state.privateFile(ownerId, path);
   if (!reference || reference.version !== version) throw new HttpError(409, 'SOURCE_CHANGED');
   const mount = await state.mountById(reference.mountId);
   if (!mount?.enabled) throw new HttpError(409, 'SOURCE_CHANGED');
@@ -28,19 +38,34 @@ export async function createShare(env: Env, path: string, version: string, days:
   if (file?.revision !== version) throw new HttpError(409, 'SOURCE_CHANGED');
   const id = crypto.randomUUID();
   const proof = password ? bytesToHex(await passwordProof(env, id, password)) : null;
-  const share = await state.createShare(path, version, days, createdBy, reference.objectKey, reference.mountId, id, proof);
+  const share = await state.createShare(
+    ownerId, path, version, days, createdBy, reference.objectKey, reference.mountId, id, proof,
+  );
   if (!share) throw new HttpError(409, 'SOURCE_CHANGED');
-  return shareView(share, 'active');
+  return shareView({ ...share, ownerUsername }, 'active');
 }
 
 function shareView(share: ShareRecord, status: 'active' | 'revoked' | 'expired' | 'invalid') {
-  const { id, path, createdAt, createdBy, expiresAt, views, passwordProof } = share;
-  return { id, path, createdAt, createdBy, expiresAt, status, views, passwordProtected: Boolean(passwordProof) };
+  const { id, path, createdAt, createdBy, expiresAt, views, passwordProof, ownerUsername } = share;
+  return {
+    id,
+    path,
+    createdAt,
+    createdBy,
+    owner: ownerUsername ?? createdBy,
+    expiresAt,
+    status,
+    views,
+    passwordProtected: Boolean(passwordProof),
+  };
 }
 
-export async function listShares(env: Env, before: number | null) {
+export async function listShares(env: Env, before: number | null, viewer: Account) {
   const state = driveState(env);
-  const { shares, cursor } = await state.listShares(before);
+  const { shares, cursor } = await state.listShares(
+    before,
+    viewer.role === 'administrator' ? undefined : viewer.id,
+  );
   const views = [];
   const backends = new Map<string, StorageBackend>();
   // Leave room for other Worker connections while checking the current versions.
@@ -48,7 +73,8 @@ export async function listShares(env: Env, before: number | null) {
     views.push(...await Promise.all(shares.slice(offset, offset + 4).map(async (share) => {
       const inactive = inactiveStatus(share);
       if (inactive) return shareView(share, inactive);
-      const reference = share.objectKey ? await state.privateFile(share.path) : null;
+      if (share.ownerStatus === 'disabled') return shareView(share, 'invalid');
+      const reference = share.objectKey ? await state.privateFile(share.ownerId, share.path) : null;
       if (!reference || reference.objectKey !== share.objectKey || reference.version !== share.version) {
         return shareView(share, 'invalid');
       }

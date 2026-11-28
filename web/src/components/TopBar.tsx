@@ -5,9 +5,11 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { ColorMode } from '../theme';
 import { useConfig } from '../config';
+import { hasPermission, useSession } from '../session';
 
 interface Props {
   mode: ColorMode;
@@ -18,10 +20,14 @@ interface Props {
 export default function TopBar({ mode, onToggleMode, onOpenNav }: Props) {
   const { pathname } = useLocation();
   const { siteName } = useConfig();
+  const { session } = useSession();
   const [params, setParams] = useSearchParams();
   const privateSpace = pathname === '/private' || pathname.startsWith('/private/');
   const onBrowse = pathname === '/' || pathname.startsWith('/browse') || privateSpace;
-  const onAdmin = pathname.startsWith('/admin');
+  const canManage = hasPermission(session, 'accounts:manage') || hasPermission(session, 'storage:manage');
+  const onAdmin = pathname.startsWith('/admin') || (!canManage && pathname === '/account');
+  const accountHref = canManage ? '/admin' : session.authenticated ? '/account' : '/login';
+  const accountLabel = canManage ? '管理' : session.authenticated ? '账号' : '登录';
   const query = params.get('q') ?? '';
   const themeAction = mode === 'dark' ? '切换到浅色模式' : '切换到深色模式';
 
@@ -32,7 +38,7 @@ export default function TopBar({ mode, onToggleMode, onOpenNav }: Props) {
     folder = '';
   }
   const searchLabel = privateSpace
-    ? (folder ? `在「${folder}」中筛选文件` : '筛选当前私有目录')
+    ? (folder ? `在「${folder}」中筛选文件` : '筛选当前空间')
     : (folder ? `搜索「${folder}」及其子目录` : '搜索公开区文件');
 
   const updateQuery = (value: string) => {
@@ -138,11 +144,11 @@ export default function TopBar({ mode, onToggleMode, onOpenNav }: Props) {
           </IconButton>
         </Tooltip>
 
-        <Tooltip title={onAdmin ? '管理面板' : '管理'}>
+        <Tooltip title={onAdmin ? (canManage ? '管理面板' : '账号') : accountLabel}>
           <Box
             component={Link}
-            to="/admin"
-            aria-label="管理"
+            to={accountHref}
+            aria-label={accountLabel}
             aria-current={onAdmin ? 'page' : undefined}
             sx={{
               width: 40,
@@ -164,7 +170,9 @@ export default function TopBar({ mode, onToggleMode, onOpenNav }: Props) {
               '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
             }}
           >
-            <SettingsRoundedIcon sx={{ fontSize: 22 }} />
+            {canManage
+              ? <SettingsRoundedIcon sx={{ fontSize: 22 }} />
+              : <PersonOutlineRoundedIcon sx={{ fontSize: 22 }} />}
           </Box>
         </Tooltip>
       </Box>

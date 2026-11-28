@@ -1,7 +1,7 @@
 # 小绿网盘（midori-drive）问题清单
 
 > 基于当前工作区（含未提交改动）审查，日期：2026-11-28。
-> 基线验证（2026-11-28 存储加固后）：`npm run check`、`npm test`（webauthn 1 + backend 1 + s3 15 + drive 25）、`npm run build` 均通过。
+> 基线验证（2026-11-28 多用户改造后）：`npm run check`、`npm test`（webauthn 1 + backend 1 + s3 15 + drive 27）、`npm run build` 均通过。
 > 架构与流程说明见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 严重度：
@@ -24,7 +24,7 @@
 - P2-5：新增每日 03:00 UTC Cron，清理过期会话/分享、30 天前任务、空收藏、过期 challenge。
 - P2-7：私有/公开/发布均检查文件-文件夹及父级冲突；新增集成测试。
 - P2-8：新增 `ConfigProvider`，品牌、默认管理员名、上传上限从 `/api/config` 读取。
-- P2-9：`settings.credentialVersion` 跟踪密码哈希；密码变更后下一次请求清空全部会话。
+- P2-9：密码变更改为显式吊销该账号的会话；多账号下不再使用全局 `credentialVersion`。
 - P2-10：`verifyJson` 对畸形 Cookie 返回 `null`；新增集成测试。
 - P3-1：HEIC/HEIF 不再显示破图，改为不可预览提示。
 - P3-2：摘要/详情区分“本级/已加载页”和“含子目录”的全量统计。
@@ -36,8 +36,8 @@
 **部分修复**
 
 - P2-4：卸载页面前端会尽力 abort；浏览器直接关闭仍依赖 R2 生命周期规则（README 已补说明）。
-- P2-6：新增 `shortcuts:manage`，收藏/最近不再依赖 `public:manage`；但 member 仍没有创建/登录入口。
-- P2-11：`/api/admin/session` 已加 60/min/IP 限流；未登录仍会读取 KV 获取 `passkeyCount`。
+- P2-6：新增邀请制账号、成员登录、每账号独立私有空间与管理员参数化访问；成员仍不能发布或管理存储。
+- P2-11：`/api/admin/session` 已加 60/min/IP 限流；未登录响应不再读取 KV 或暴露通行密钥数量。
 - P2-12：新增 4 个集成测试、`npm test` 和 GitHub Actions CI；仍未引入 lint/format 与 UI 测试。
 - P2-2：UI 已明确标注“已加载页/仅已加载部分”；服务端私有搜索与全局排序仍未实现。
 - P3-5：移除未使用的 `listPasskeys`，修正 M3 注释与 README；`gen-theme.mjs` 仍需手动同步 `m3.ts`。
@@ -52,10 +52,22 @@
 - 后端创建/更新把凭证加密与配置写入放入同一事务；S3 分片上传转发 `Content-Length`，可重放请求对 429/5xx 重试一次。
 - S3 适配器按后端缓存 60 秒；匿名 `fresh=1` 不再绕过统计缓存。README/ARCHITECTURE 已同步。
 
+**多用户改造（2026-11-28，v3）**
+
+- 账号表增加密码哈希、显示名、状态、最近登录、强制改密；引导管理员从 env 一次性写入，之后以数据库为准。
+- 邀请制注册：一次性、7 天、可撤销，数据库只存 SHA-256；新增 `/join` 与账号管理 API/UI。
+- `private_entries` 主键改为 `(ownerId, path, type)`；私有读接口支持管理员 `?account=`，上传 token 绑定操作者与目标树。
+- 分享/发布记录增加 `ownerId`；成员只能管理自己的分享，管理员可查看/撤销全部。
+- 通行密钥按账号分区，challenge 绑定账号；旧全局索引首次访问时迁移给 `owner`。
+- 新增 `/login`、`/join`、`/account`、`/admin/users`；侧栏账号切换器与跨空间横幅。
+- `npm test` 扩展为 drive 27 个用例，覆盖成员隔离、邀请、改密、禁用、最后管理员保护、旧通行密钥迁移。
+
 **仍待处理**
 
 - P2-2 的完整方案：服务端排序/筛选/私有区搜索。
-- P2-6 的完整方案：成员账号创建、登录、ACL。
+- 账号间目录共享/ACL 与硬性配额。
+- 账号硬删除与文件转移流程。
+- 私有区服务端搜索。
 - P3-6：公开 Markdown/README 的外部图片隐私。
 - P3-5 的自动生成 `m3.ts`。
 - 私有 S3/R2 挂载的“扫描已有对象并重建索引”导入功能（当前新增挂载从空索引开始）。

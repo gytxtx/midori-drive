@@ -1,9 +1,10 @@
 # 小绿网盘（midori-drive）架构梳理
 
 > 基于当前工作区（含未提交改动）整理，日期：2026-11-28。
-> 验证结果：`npm run check`、`npm test`（webauthn 1 + backend 1 + s3 15 + drive 25）、`npm run build` 均通过。
+> 验证结果：`npm run check`、`npm test`（webauthn 1 + backend 1 + s3 15 + drive 27）、`npm run build` 均通过。
 > **v2 多存储改造见第 12 节**；第 4–6 节的路径示例仍按单挂载书写，实际路径现在以挂载名开头。
 > 2026-11-28 存储加固：挂载改名改为二进制前缀匹配、`enabled`/`writable` 统一在数据面强制、后端连接配置在挂载期间锁定、删除后端会级联清理私有索引、S3 分片上传携带 `Content-Length`。
+> **v3 多用户改造见第 13 节**；第 4–8 节中「全站共用一棵私有树」「单管理员」「ADMIN_PASSWORD_HASH 决定登录」等描述以第 13 节为准。
 > 已知问题与改进建议见 [ISSUES.md](./ISSUES.md)。
 
 ---
@@ -16,7 +17,7 @@
 - **私有区**：登录后可读写，默认数据位于独立的 `midori-drive-private` R2 桶，对象键按上传账号放在 `uploads/<account>/` 下；也可以通过挂载把其他 R2/S3 前缀暴露为私有目录。
 - **分享**：为私有区的单个文件生成免登录链接，支持密码、1/7/30 天有效期、逐条撤销、打开次数统计。
 - **发布**：把私有文件后台复制到公开区，带进度与失败重试。
-- **账号**：当前实际只有配置中的管理员；代码保留了 `administrator` / `member` 角色与权限位。
+- **账号**：多账号，`administrator` / `member` 两种角色；引导管理员由环境变量首次写入，之后由账号表管理。
 - **不使用 D1**：元数据放在 Durable Objects 的 SQLite 中，通行密钥放在 KV，文件放在 R2。
 
 技术栈：
@@ -343,20 +344,22 @@ parts(jobId, partNumber, etag, PRIMARY KEY(jobId, partNumber))
 
 ```text
 POST /api/admin/login
-  → 同源校验 + login 限流
-  → PBKDF2-SHA256(ADMIN_PASSWORD_HASH) 与输入密码比对
-  → 用户名必须等于 ADMIN_USERNAME
-  → DRIVE_STATE.addSession(randomUUID, exp, 'owner', credentialVersion)
-  → 签发 HMAC session-v3 Cookie
+  → 同源校验 + 按 IP / 按用户名限流
+  → 按用户名查 accounts
+  → PBKDF2-SHA256 与该账号 password_hash 比对，并检查 status = 'active'
+  → DRIVE_STATE.addSession(randomUUID, exp, accountId)
+  → 更新 last_login_at，签发 HMAC session-v3 Cookie
 ```
 
 **通行密钥**
 
 ```text
-options → 生成 32 字节 challenge，签名后写入 md_chal Cookie（5 分钟）
+options → 先输入用户名，查询该账号的凭据
+        → 生成 32 字节 challenge，签名后写入 md_chal Cookie（5 分钟，绑定 accountId）
         → 把 challenge 写入 DRIVE_STATE.passkey_challenges
 verify  → 校验 clientDataJSON（type/challenge/origin）
         → 校验 rpIdHash、UP flag、签名、signCount
+        → 校验凭据 accountId 与 challenge accountId 一致
         → 原子消费 challenge（重复使用返回 401 CHALLENGE_REUSED）
         → 创建同样的会话 Cookie，并清除 md_chal
 ```
@@ -371,17 +374,18 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 
 | 权限 | administrator | member |
 |---|---:|---:|
-| `private:read` | ✓ | ✓ |
-| `private:upload` | ✓ | ✗ |
-| `private:manage` | ✓ | ✗ |
+| `private:read` | ✓ | ✓（仅自己的空间） |
+| `private:upload` | ✓ | ✓（仅自己的空间） |
+| `private:manage` | ✓ | ✓（仅自己的空间） |
 | `public:upload` | ✓ | ✗ |
 | `public:manage` | ✓ | ✗ |
-| `shares:manage` | ✓ | ✗ |
+| `shares:manage` | ✓（全部） | ✓（仅自己的分享） |
 | `publish:manage` | ✓ | ✗ |
-| `passkeys:manage` | ✓ | ✗ |
+| `passkeys:manage` | ✓（仅自己） | ✓（仅自己） |
 | `shortcuts:manage` | ✓ | ✓ |
+| `storage:manage` / `accounts:manage` | ✓ | ✗ |
 
-> 当前没有创建 member 的入口；生产环境实际只有 `owner` 管理员。member 路径主要由集成测试覆盖。
+> v3 起成员可以通过邀请链接创建并登录；管理员可以传 `?account=<id>` 进入任意账号的空间。详见第 13 节。
 
 ### 6.3 上传
 
@@ -676,7 +680,7 @@ alarm()
 
 - Cloudflare 账号、R2 控制台、KV、DO 是可信的；能改这些配置的人等同管理员。
 - 私有桶的公开访问必须在 R2 控制台关闭。
-- 单管理员模型；分享链接是 bearer credential。
+- 多账号模型；管理员可以查看任意账号的空间，分享链接是 bearer credential。
 - 公开区的文件可被任何访客读取；公开 README 中的外链图片会由访客浏览器直接加载。
 
 ---
@@ -746,7 +750,7 @@ npm run build
 
 | 需求 | 当前状态 | 扩展方向 |
 |---|---|---|
-| 多用户/成员登录 | 有 `member` 角色和权限位，但无创建/登录入口 | 增加账号管理 API/UI；登录查 `accounts`；按账号隔离私有目录或 ACL |
+| 多用户/成员登录 | 已实现：邀请制账号、每账号独立私有空间、管理员参数化访问 | 后续可扩展账号间目录共享/ACL、硬配额 |
 | 私有区服务端搜索 | 前端只过滤已加载条目 | 在 `private_entries` 上做 `LIKE`/FTS 查询并分页 |
 | 目录分享 | 只支持单文件 | 分享记录增加 `type`/目录根，访问时做前缀校验 |
 | 目录移动/重命名 | 只支持文件 | 在事务内批量更新子路径、分享路径、隐式父目录 |
@@ -871,4 +875,102 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 - 根前缀重叠检测按物理存储身份执行：R2 按 binding，S3 按 `endpoint + bucket`。通过不同 endpoint 指向同一物理桶仍可能漏检；新增后端时请避免重复登记同一桶。
 - 私有挂载没有“扫描已有对象并重建索引”的导入功能：`private_entries` 是唯一事实来源，新增指向已有私有数据的挂载时目录为空。需要时请重新上传或另行实现受控导入。
 - 迁移后 `wrangler rollback` 不会回滚 DO 内路径；回滚前需评估。
+
+---
+
+## 13. v3：多账号与独立私有空间
+
+### 13.1 模型
+
+- `accounts(id, username UNIQUE, role, password_hash, display_name, status, last_login_at, must_change_password, created_at)`。
+- 用户名是登录标识，创建时统一小写，创建后不可修改；显示名可改。
+- `status` 为 `active` / `disabled`。禁用只禁止登录并吊销会话，数据和分享记录保留；重新启用后恢复。
+- 不提供账号硬删除。最后一名有效管理员不能被禁用或降级。
+- `invites(id, code_hash UNIQUE, created_by, created_at, expires_at, used_at, used_by, revoked_at)`。明文邀请码只在创建时返回一次，数据库只存 SHA-256。
+- `private_entries` 的主键为 `(ownerId, path, type)`；每个账号在每个私有挂载下有自己的隐式根行和目录树。
+- `shares` 与 `publish.jobs` 记录 `ownerId`；分享只能由文件所属账号创建，管理员可查看/撤销全部分享但不能代成员创建。
+- 通行密钥凭据记录 `accountId`，KV 索引按账号分区：`passkeys:index:<accountId>`；旧的全局 `passkeys:index` 在首次访问时迁移给 `owner`。
+- 挂载仍是全局的；每个账号看到同样的挂载列表，但树是各自的。新增挂载后，账号根行在首次写入时懒创建。
+
+### 13.2 权限
+
+| 权限 | administrator | member |
+|---|---:|---:|
+| `private:read` / `private:upload` / `private:manage` | ✓（可指定 `account` 访问他人） | ✓（仅自己） |
+| `shares:manage` | ✓（全部） | ✓（仅自己创建） |
+| `passkeys:manage` | ✓（仅自己） | ✓（仅自己） |
+| `shortcuts:manage` | ✓ | ✓ |
+| `public:upload` / `public:manage` / `publish:manage` | ✓ | ✗ |
+| `storage:manage` / `accounts:manage` | ✓ | ✗ |
+
+成员访问 `/admin` 会被重定向到 `/account`；未登录访问受保护路由会跳转 `/login?next=...`。
+
+### 13.3 登录、邀请与账号生命周期
+
+- 首次启动用 `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` 创建 `owner`；之后环境变量不再参与登录。每个账号的密码哈希独立存放在 `accounts.password_hash`。
+- 登录按用户名查账号，校验密码哈希和 `status`；成功后更新 `last_login_at`，签发绑定 `accountId` 的 7 天会话。
+- 通行密钥登录先输入用户名，再获取该账号的 `allowCredentials`；challenge 绑定账号，验证时要求凭据的 `accountId` 与 challenge 一致。
+- 管理员创建一次性邀请链接，被邀请人打开 `/join?code=...` 设置用户名、显示名和密码，创建 `member` 账号并自动登录。
+- 管理员重置密码会生成一次性临时密码、吊销该账号全部会话并设置 `mustChangePassword`；用户改密后清除该标记。
+- 修改密码 / 禁用账号只吊销该账号的会话；用户可以在 `/account` 主动退出其他会话。
+
+### 13.4 数据面隔离
+
+- 私有读接口先校验会话，再用 `resolvePrivateOwner()` 解析目标账号：默认是当前账号；管理员可以传 `?account=<id>`；成员传其他账号返回 403。
+- 上传 token 同时绑定 `accountId`（操作者）和 `ownerId`（目标树）；分片、完成、中止都校验两者。管理员向成员空间上传时，对象键写入该成员的前缀，用量计入该成员。
+- 分享和发布的源文件必须是操作者自己的文件；管理员在他人空间只能做上传、建目录、移动、删除等文件管理操作。
+- 私有文件名、目录索引、分享 JOIN、发布任务和执行中的复制都按 `ownerId` 限定；对象键继续使用 `uploads/<username>/...`，因此不需要搬迁对象。
+
+### 13.5 新增/调整的 API
+
+| 路径 | 方法 | 权限 | 说明 |
+|---|---|---|---|
+| `/api/join` | POST | 无（同源 + 限流） | 用邀请码创建账号并登录 |
+| `/api/admin/accounts` | GET | `accounts:manage` | 账号列表 + 用量 + 邀请列表 |
+| `/api/admin/accounts/:id` | GET | `accounts:manage` | 单个账号 + 用量 |
+| `/api/admin/accounts/:id/disable` | POST | `accounts:manage` | 禁用并吊销会话 |
+| `/api/admin/accounts/:id/enable` | POST | `accounts:manage` | 重新启用 |
+| `/api/admin/accounts/:id/reset-password` | POST | `accounts:manage` | 生成一次性临时密码 |
+| `/api/admin/accounts/:id/role` | POST | `accounts:manage` | 调整角色（含最后管理员保护） |
+| `/api/admin/accounts/:id/clear-passkeys` | POST | `accounts:manage` | 清除该账号全部通行密钥 |
+| `/api/admin/invites` | GET/POST | `accounts:manage` | 邀请列表 / 创建邀请 |
+| `/api/admin/invites/:id` | DELETE | `accounts:manage` | 撤销邀请 |
+| `/api/admin/password` | POST | 登录 | 修改自己的密码 |
+| `/api/admin/profile` | PUT | 登录 | 修改显示名 |
+| `/api/admin/sessions/revoke-others` | POST | 登录 | 退出其他会话 |
+
+私有读接口新增可选的 `?account=<id>`；`/api/shares`、`/api/publish` 不接受该参数，源文件始终属于操作者。
+
+### 13.6 前端结构
+
+- 路由：`/login`、`/join`、`/account`、`/admin`、`/admin/users`、`/admin/storage`；`/private/*` 显示为「我的空间」。
+- 登录页不再预填管理员用户名；`/api/config` 不再返回 `adminUsername`。
+- 管理员在侧栏「我的空间」上方选择账号；切换后 URL 带 `?account=<id>`，内容区顶部显示「正在查看 X 的空间」横幅。
+- `AccountScopeContext` 把 `accountId` 传给 `BrowsePage`、`Uploader`、`FolderPicker`、`MoveDialog`、`FileCard`、`DetailsPanel`、`PreviewDialog`，所有私有 API/文件 URL 自动附加 `account`。
+- 管理员在他人空间隐藏分享/发布/收藏入口；移动、上传、删除仍可用。
+- 管理员账号页 `/admin/users` 显示用户名、显示名、角色、状态、用量、最近登录，提供邀请、禁用/启用、重置密码、改角色、清除通行密钥、打开空间。
+- `/account` 提供显示名、改密、通行密钥、退出其他会话；被重置密码后强制先改密。
+
+### 13.7 迁移
+
+- `private_entries` 从 `(path, type)` 主键重建为 `(ownerId, path, type)`，旧行全部归 `owner`；`private_pending` 增加 `ownerId`。
+- `shares`、`jobs` 增加 `ownerId` 默认 `owner`；旧分享和发布记录继续有效。
+- `accounts` 增加密码哈希、显示名、状态、最近登录、强制改密和创建时间；引导管理员从 env 复制密码哈希，已有会话保持有效。
+- 通行密钥在首次访问时从全局索引迁移到 `owner` 的账号索引。
+- 迁移单向：一旦第二个账号产生数据，回滚到旧版本不再安全；升级前备份 Durable Object。
+
+### 13.8 代码落点
+
+```text
+worker/accounts.ts          账号类型、用户名/密码/显示名校验
+worker/auth.ts              每账号密码哈希、会话签发与校验
+worker/drive-state.ts       accounts/invites/shares schema、账号与邀请管理、owner 维度私有入口
+worker/private-catalog.ts   (ownerId, path, type) 目录索引、pending/cleanup
+worker/webauthn.ts          按账号分区凭据、challenge 绑定账号
+worker/shares.ts            按 owner 的分享创建/列表/撤销
+worker/publish.ts           发布任务 ownerId 与源文件归属校验
+worker/index.ts             /api/join、账号管理、?account= 解析、上传 token ownerId
+web/src/pages/LoginPage.tsx / JoinPage.tsx / AccountPage.tsx / AdminUsersPage.tsx
+web/src/account-scope.tsx   管理员跨账号浏览的 React 上下文
+```
 

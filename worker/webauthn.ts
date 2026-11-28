@@ -1,4 +1,5 @@
 import { HttpError, serializeCookie, getCookie, requestOrigin } from './http';
+import { ADMIN_ACCOUNT_ID, type Account } from './accounts';
 import {
   b64uToBytes,
   bytesToB64u,
@@ -12,7 +13,8 @@ import type { Env } from './types';
 
 const encoder = new TextEncoder();
 const CHALLENGE_COOKIE = 'md_chal';
-const INDEX_KEY = 'passkeys:index';
+const LEGACY_INDEX_KEY = 'passkeys:index';
+const INDEX_KEY = (accountId: string) => `passkeys:index:${accountId}`;
 
 function challengeState(env: Env) {
   // The offline WebAuthn self-test has no Durable Object binding.
@@ -32,6 +34,7 @@ async function consumeChallenge(env: Env, challenge: string, typ: 'reg' | 'auth'
 
 export interface StoredCredential {
   id: string;
+  accountId: string;
   jwk: { kty: string; crv?: string; x?: string; y?: string; n?: string; e?: string };
   alg: number;
   signCount: number;
@@ -44,6 +47,7 @@ interface ChallengePayload {
   ch: string;
   exp: number;
   origin: string;
+  accountId?: string;
 }
 
 type Cbor = number | boolean | null | string | Uint8Array | Cbor[] | { [key: string]: Cbor };
@@ -237,31 +241,62 @@ function decodeAuthData(authData: Uint8Array) {
   return { rpIdHash, flags, signCount };
 }
 
-export async function listCredentials(env: Env): Promise<StoredCredential[]> {
-  const ids = (await env.AUTH.get(INDEX_KEY, 'json')) as string[] | null;
-  if (!Array.isArray(ids) || ids.length === 0) return [];
+async function readIndex(env: Env, accountId: string): Promise<string[]> {
+  const ids = (await env.AUTH.get(INDEX_KEY(accountId), 'json')) as string[] | null;
+  if (Array.isArray(ids)) return ids;
+  if (accountId !== ADMIN_ACCOUNT_ID) return [];
+  // One-time migration from the single-account global index.
+  const legacy = (await env.AUTH.get(LEGACY_INDEX_KEY, 'json')) as string[] | null;
+  if (!Array.isArray(legacy) || legacy.length === 0) return [];
+  const migrated: string[] = [];
+  for (const id of legacy) {
+    const stored = (await env.AUTH.get(`passkey:${id}`, 'json')) as StoredCredential | null;
+    if (!stored) continue;
+    const credential = { ...stored, accountId: stored.accountId ?? ADMIN_ACCOUNT_ID };
+    await env.AUTH.put(`passkey:${id}`, JSON.stringify(credential));
+    migrated.push(id);
+  }
+  await env.AUTH.put(INDEX_KEY(accountId), JSON.stringify(migrated));
+  await env.AUTH.delete(LEGACY_INDEX_KEY);
+  return migrated;
+}
+
+export async function listCredentials(env: Env, accountId: string): Promise<StoredCredential[]> {
+  const ids = await readIndex(env, accountId);
+  if (ids.length === 0) return [];
   const credentials = await Promise.all(ids.map((id) => env.AUTH.get(`passkey:${id}`, 'json')));
-  return credentials.filter((value): value is StoredCredential => Boolean(value));
+  return credentials.filter((value): value is StoredCredential =>
+    Boolean(value) && (value as StoredCredential).accountId === accountId);
 }
 
 async function saveCredential(env: Env, credential: StoredCredential): Promise<void> {
   await env.AUTH.put(`passkey:${credential.id}`, JSON.stringify(credential));
-  const ids = ((await env.AUTH.get(INDEX_KEY, 'json')) as string[] | null) ?? [];
+  const ids = await readIndex(env, credential.accountId);
   if (!ids.includes(credential.id)) {
     ids.push(credential.id);
-    await env.AUTH.put(INDEX_KEY, JSON.stringify(ids));
+    await env.AUTH.put(INDEX_KEY(credential.accountId), JSON.stringify(ids));
   }
 }
 
-export async function deleteCredential(env: Env, id: string): Promise<void> {
+export async function deleteCredential(env: Env, accountId: string, id: string): Promise<boolean> {
+  const stored = (await env.AUTH.get(`passkey:${id}`, 'json')) as StoredCredential | null;
+  if (!stored || stored.accountId !== accountId) return false;
   await env.AUTH.delete(`passkey:${id}`);
-  const ids = ((await env.AUTH.get(INDEX_KEY, 'json')) as string[] | null) ?? [];
-  await env.AUTH.put(INDEX_KEY, JSON.stringify(ids.filter((item) => item !== id)));
+  const ids = await readIndex(env, accountId);
+  await env.AUTH.put(INDEX_KEY(accountId), JSON.stringify(ids.filter((item) => item !== id)));
+  return true;
+}
+
+export async function clearCredentials(env: Env, accountId: string): Promise<void> {
+  const ids = await readIndex(env, accountId);
+  await Promise.all(ids.map((id) => env.AUTH.delete(`passkey:${id}`)));
+  await env.AUTH.put(INDEX_KEY(accountId), JSON.stringify([]));
 }
 
 export async function registrationOptions(
   req: Request,
   env: Env,
+  account: Account,
   existing: StoredCredential[],
 ): Promise<{ options: Record<string, unknown>; cookie: string }> {
   const rpId = new URL(req.url).hostname;
@@ -271,6 +306,7 @@ export async function registrationOptions(
     ch: challenge,
     exp: Math.floor(Date.now() / 1000) + 300,
     origin: requestOrigin(req),
+    accountId: account.id,
   };
   const cookie = serializeCookie(CHALLENGE_COOKIE, await signJson(env.SESSION_SECRET, payload), {
     maxAge: 300,
@@ -280,7 +316,11 @@ export async function registrationOptions(
     options: {
       challenge,
       rp: { id: rpId, name: env.SITE_NAME },
-      user: { id: bytesToB64u(encoder.encode('admin')), name: 'admin', displayName: '小绿网盘管理员' },
+      user: {
+        id: bytesToB64u(encoder.encode(account.id)),
+        name: account.username,
+        displayName: account.displayName || account.username,
+      },
       pubKeyCredParams: [
         { type: 'public-key', alg: -7 },
         { type: 'public-key', alg: -257 },
@@ -314,6 +354,7 @@ export function clearChallengeCookie(): string {
 export async function verifyRegistration(
   req: Request,
   env: Env,
+  account: Account,
   body: {
     id?: string;
     rawId?: string;
@@ -326,6 +367,7 @@ export async function verifyRegistration(
   if (!clientDataJSON || !attestationObject) throw new HttpError(400, 'BAD_CREDENTIAL');
 
   const challenge = await readChallenge(req, env, 'reg');
+  if (challenge.accountId !== account.id) throw new HttpError(400, 'BAD_CHALLENGE');
   parseClientData(clientDataJSON, 'webauthn.create', challenge.ch, requestOrigin(req));
 
   const attestation = decodeCbor(b64uToBytes(attestationObject)).value;
@@ -363,6 +405,7 @@ export async function verifyRegistration(
 
   const credential: StoredCredential = {
     id,
+    accountId: account.id,
     jwk,
     alg,
     signCount,
@@ -376,8 +419,9 @@ export async function verifyRegistration(
 export async function authenticationOptions(
   req: Request,
   env: Env,
-  credentials: StoredCredential[],
+  accountId: string,
 ): Promise<{ options: Record<string, unknown>; cookie: string }> {
+  const credentials = await listCredentials(env, accountId);
   if (credentials.length === 0) throw new HttpError(400, 'NO_PASSKEYS');
   const rpId = new URL(req.url).hostname;
   const challenge = bytesToB64u(randomBytes(32));
@@ -386,6 +430,7 @@ export async function authenticationOptions(
     ch: challenge,
     exp: Math.floor(Date.now() / 1000) + 300,
     origin: requestOrigin(req),
+    accountId,
   };
   const cookie = serializeCookie(CHALLENGE_COOKIE, await signJson(env.SESSION_SECRET, payload), {
     maxAge: 300,
@@ -424,6 +469,9 @@ export async function verifyAuthentication(
   if (!credential) throw new HttpError(401, 'UNKNOWN_CREDENTIAL');
 
   const challenge = await readChallenge(req, env, 'auth');
+  if (!challenge.accountId || credential.accountId !== challenge.accountId) {
+    throw new HttpError(401, 'UNKNOWN_CREDENTIAL');
+  }
   parseClientData(clientDataJSON, 'webauthn.get', challenge.ch, requestOrigin(req));
 
   const authData = b64uToBytes(authenticatorDataEncoded);

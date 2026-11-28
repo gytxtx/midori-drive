@@ -16,9 +16,10 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import { api, ApiError, postJson } from '../api';
 import { useConfig } from '../config';
 import { errorMessage } from '../errors';
-import { driveApi, formatBytes, joinPath, parentPath } from '../util';
+import { driveApi, formatBytes, joinPath, parentPath, withAccount } from '../util';
 import { droppedFiles, selectedFiles, type UploadFile } from '../folder-upload';
 import { privateUploadPrefix } from '../session';
+import { useAccountScope } from '../account-scope';
 import type { Space } from '../types';
 
 interface Part {
@@ -74,9 +75,9 @@ function retryDelay(signal: AbortSignal) {
   });
 }
 
-function storageKey(space: Space, path: string, file: File): string {
+function storageKey(space: Space, accountId: string | undefined, path: string, file: File): string {
   const prefix = space === 'private' ? privateUploadPrefix : 'md-upload:';
-  return `${prefix}${path}:${file.name}:${file.size}:${file.lastModified}`;
+  return `${prefix}${accountId ? `${accountId}:` : ''}${path}:${file.name}:${file.size}:${file.lastModified}`;
 }
 
 function uploadStorage(space: Space): Storage {
@@ -105,7 +106,7 @@ function writeSaved(space: Space, key: string, saved: SavedUpload): void {
   }
 }
 
-async function initUpload(space: Space, file: File, path: string, signal: AbortSignal, onRateLimit: () => void): Promise<InitResponse> {
+async function initUpload(space: Space, accountId: string | undefined, file: File, path: string, signal: AbortSignal, onRateLimit: () => void): Promise<InitResponse> {
   const payload = {
     path,
     name: file.name,
@@ -115,7 +116,7 @@ async function initUpload(space: Space, file: File, path: string, signal: AbortS
   let overwrite = false;
   for (;;) {
     try {
-      return await api<InitResponse>(driveApi(space, 'upload/init'), {
+      return await api<InitResponse>(withAccount(driveApi(space, 'upload/init'), accountId), {
         method: 'POST',
         body: JSON.stringify({ ...payload, overwrite }),
         signal,
@@ -136,11 +137,11 @@ async function initUpload(space: Space, file: File, path: string, signal: AbortS
   }
 }
 
-async function putPart(space: Space, token: string, partNumber: number, blob: Blob, signal: AbortSignal): Promise<Part> {
+async function putPart(space: Space, accountId: string | undefined, token: string, partNumber: number, blob: Blob, signal: AbortSignal): Promise<Part> {
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await fetch(
-      `${driveApi(space, 'upload/part')}?token=${encodeURIComponent(token)}&part=${partNumber}`,
+      withAccount(`${driveApi(space, 'upload/part')}?token=${encodeURIComponent(token)}&part=${partNumber}`, accountId),
       { method: 'PUT', body: blob, credentials: 'same-origin', signal },
     );
     if (response.ok) return (await response.json()) as Part;
@@ -153,6 +154,7 @@ async function putPart(space: Space, token: string, partNumber: number, blob: Bl
 
 async function runUpload(
   space: Space,
+  accountId: string | undefined,
   file: File,
   path: string,
   key: string,
@@ -162,7 +164,7 @@ async function runUpload(
 ): Promise<void> {
   let saved = readSaved(space, key, file);
   if (!saved) {
-    const init = await initUpload(space, file, path, signal, onRateLimit);
+    const init = await initUpload(space, accountId, file, path, signal, onRateLimit);
     if (signal.aborted) throw new DOMException('aborted', 'AbortError');
     saved = {
       token: init.token,
@@ -201,7 +203,7 @@ async function runUpload(
         const start = (partNumber - 1) * state.partSize;
         const end = Math.min(start + state.partSize, file.size);
         const blob = file.slice(start, end);
-        const part = await putPart(space, state.token, partNumber, blob, signal);
+        const part = await putPart(space, accountId, state.token, partNumber, blob, signal);
         signal.throwIfAborted();
         done.set(part.partNumber, part);
         uploadedBytes += blob.size;
@@ -220,7 +222,7 @@ async function runUpload(
   signal.throwIfAborted();
 
   try {
-    await postJson(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, { parts: state.parts });
+    await postJson(withAccount(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, accountId), { parts: state.parts });
   } catch (error) {
     if (error instanceof ApiError && error.code === 'DESTINATION_CHANGED') uploadStorage(space).removeItem(key);
     if (error instanceof ApiError && error.code === 'BAD_UPLOAD_TOKEN') throw new UploadExpired('上传会话已过期');
@@ -241,6 +243,7 @@ export default function Uploader({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { maxUploadBytes } = useConfig();
+  const accountId = useAccountScope();
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -258,13 +261,13 @@ export default function Uploader({
         controller.abort();
         const item = itemsRef.current.find((entry) => entry.id === id);
         if (!item) continue;
-        const saved = readSaved(space, storageKey(space, item.directory, item.file), item.file);
+        const saved = readSaved(space, storageKey(space, accountId, item.directory, item.file), item.file);
         if (!saved) continue;
-        void postJson(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`)
+        void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId))
           .catch(() => undefined);
       }
     };
-  }, [space]);
+  }, [space, accountId]);
 
   const busy = items.some((item) => item.status === 'uploading' || item.status === 'queued');
   useEffect(() => {
@@ -279,11 +282,11 @@ export default function Uploader({
     const controller = new AbortController();
     controllers.current.set(item.id, controller);
     update(item.id, { status: 'uploading', progress: 0, error: undefined });
-    const key = storageKey(space, item.directory, item.file);
+    const key = storageKey(space, accountId, item.directory, item.file);
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-          await runUpload(space, item.file, item.directory, key, controller.signal,
+          await runUpload(space, accountId, item.file, item.directory, key, controller.signal,
             (value) => update(item.id, { progress: value, error: undefined }),
             () => update(item.id, { error: '已达到上传频率限制，稍后自动继续' }));
           break;
@@ -309,7 +312,7 @@ export default function Uploader({
     } finally {
       controllers.current.delete(item.id);
     }
-  }, [space, update]);
+  }, [space, accountId, update]);
 
   useEffect(() => {
     if (!busy && needsRefresh.current) {
@@ -355,10 +358,10 @@ export default function Uploader({
       return;
     }
     controllers.current.get(item.id)?.abort();
-    const key = storageKey(space, item.directory, item.file);
+    const key = storageKey(space, accountId, item.directory, item.file);
     const saved = readSaved(space, key, item.file);
     if (saved) {
-      void postJson(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`).catch(() => undefined);
+      void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId)).catch(() => undefined);
       uploadStorage(space).removeItem(key);
     }
   };

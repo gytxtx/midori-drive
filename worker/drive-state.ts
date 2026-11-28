@@ -1,5 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
-import { addAccountColumn, ADMIN_ACCOUNT_ID, type Account } from './accounts';
+import type { AccountRole } from '../shared/access';
+import {
+  addAccountColumn,
+  ADMIN_ACCOUNT_ID,
+  type Account,
+  type AccountStatus,
+  type AccountWithSecret,
+} from './accounts';
 import { decryptBackendSecret, encryptBackendSecret } from './backend-secrets';
 import type { S3Credentials } from './backends/s3';
 import type { StorageBackend, UploadedPart } from './backends/types';
@@ -22,6 +29,7 @@ import type { Env } from './types';
 
 export type ShareRecord = {
   id: string;
+  ownerId: string;
   path: string;
   objectKey: string | null;
   mountId: string;
@@ -32,6 +40,31 @@ export type ShareRecord = {
   revoked: number;
   passwordProof: string | null;
   views: number;
+  ownerUsername?: string;
+  ownerStatus?: 'active' | 'disabled';
+};
+
+export type AccountUsage = { bytes: number; files: number };
+export type AccountSummary = Account & { createdAt: number; lastLoginAt: number | null; usage: AccountUsage };
+export type InviteRecord = {
+  id: string;
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number;
+  usedAt: number | null;
+  usedBy: string | null;
+  revokedAt: number | null;
+};
+type AccountRow = {
+  id: string;
+  username: string;
+  role: AccountRole;
+  password_hash: string | null;
+  display_name: string | null;
+  status: AccountStatus;
+  last_login_at: number | null;
+  must_change_password: number;
+  created_at: number;
 };
 
 type FolderShortcut = { space: 'public' | 'private'; path: string };
@@ -69,12 +102,26 @@ export class DriveState extends DurableObject<Env> {
       id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
       role TEXT NOT NULL CHECK (role IN ('administrator', 'member'))
     )`);
+    ensureColumn(this.sql, 'accounts', 'password_hash', 'TEXT');
+    ensureColumn(this.sql, 'accounts', 'display_name', 'TEXT');
+    ensureColumn(this.sql, 'accounts', 'status', "TEXT NOT NULL DEFAULT 'active'");
+    ensureColumn(this.sql, 'accounts', 'last_login_at', 'INTEGER');
+    ensureColumn(this.sql, 'accounts', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
+    ensureColumn(this.sql, 'accounts', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
+    const seededAt = Date.now();
     this.sql.exec(
-      `INSERT INTO accounts (id, username, role) VALUES (?, ?, 'administrator')
-       ON CONFLICT (id) DO UPDATE SET username = excluded.username, role = excluded.role
-       WHERE accounts.username <> excluded.username OR accounts.role <> excluded.role`,
-      ADMIN_ACCOUNT_ID, env.ADMIN_USERNAME,
+      `INSERT OR IGNORE INTO accounts (id, username, role, password_hash, status, created_at)
+       VALUES (?, ?, 'administrator', ?, 'active', ?)`,
+      ADMIN_ACCOUNT_ID, this.env.ADMIN_USERNAME, this.env.ADMIN_PASSWORD_HASH, seededAt,
     );
+    // The environment hash is only a bootstrap credential: once an account has
+    // its own hash, changes made through the account API are authoritative.
+    this.sql.exec(
+      `UPDATE accounts SET password_hash = ? WHERE id = ? AND (password_hash IS NULL OR password_hash = '')`,
+      this.env.ADMIN_PASSWORD_HASH, ADMIN_ACCOUNT_ID,
+    );
+    this.sql.exec('UPDATE accounts SET created_at = ? WHERE created_at = 0', seededAt);
+    this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS accounts_username ON accounts (username)');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY, expires INTEGER NOT NULL, accountId TEXT NOT NULL
     )`);
@@ -97,7 +144,15 @@ export class DriveState extends DurableObject<Env> {
     }
     if (!shareColumns.has('passwordProof')) this.sql.exec('ALTER TABLE shares ADD COLUMN passwordProof TEXT');
     if (!shareColumns.has('views')) this.sql.exec('ALTER TABLE shares ADD COLUMN views INTEGER NOT NULL DEFAULT 0');
+    ensureColumn(this.sql, 'shares', 'ownerId', `TEXT NOT NULL DEFAULT '${ADMIN_ACCOUNT_ID}'`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS shares_path ON shares (path)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS shares_owner ON shares (ownerId, seq)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS invites (
+      id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL,
+      created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+      used_at INTEGER, used_by TEXT, revoked_at INTEGER
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS invites_created ON invites (created_at)');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS folder_shortcuts (
       accountId TEXT NOT NULL, space TEXT NOT NULL, path TEXT NOT NULL,
       starredAt INTEGER, visitedAt INTEGER, PRIMARY KEY (accountId, space, path)
@@ -213,6 +268,187 @@ export class DriveState extends DurableObject<Env> {
         `INSERT INTO settings (key, value) VALUES ('storage.version', '2')
          ON CONFLICT (key) DO UPDATE SET value = '2'`,
       );
+    });
+  }
+
+  private accountFromRow(row: AccountRow): Account {
+    return {
+      id: row.id,
+      username: row.username,
+      role: row.role,
+      displayName: row.display_name,
+      status: row.status === 'disabled' ? 'disabled' : 'active',
+      mustChangePassword: Boolean(row.must_change_password),
+    };
+  }
+
+  private accountRow(where: 'id' | 'username', value: string): AccountRow | null {
+    return this.sql.exec<AccountRow>(
+      `SELECT id, username, role, password_hash, display_name, status, last_login_at,
+              must_change_password, created_at
+       FROM accounts WHERE ${where} = ?`,
+      value,
+    ).toArray()[0] ?? null;
+  }
+
+  listAccounts(): AccountSummary[] {
+    const usage = new Map<string, AccountUsage>();
+    for (const row of this.sql.exec<{ ownerId: string; bytes: number; files: number }>(
+      `SELECT ownerId, COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS files
+       FROM private_entries WHERE type = 'file' GROUP BY ownerId`,
+    ).toArray()) {
+      usage.set(row.ownerId, { bytes: row.bytes, files: row.files });
+    }
+    return this.sql.exec<AccountRow>(
+      `SELECT id, username, role, password_hash, display_name, status, last_login_at,
+              must_change_password, created_at
+       FROM accounts ORDER BY created_at, username`,
+    ).toArray().map((row) => ({
+      ...this.accountFromRow(row),
+      createdAt: row.created_at,
+      lastLoginAt: row.last_login_at,
+      usage: usage.get(row.id) ?? { bytes: 0, files: 0 },
+    }));
+  }
+
+  getAccount(id: string): Account | null {
+    const row = this.accountRow('id', id);
+    return row ? this.accountFromRow(row) : null;
+  }
+
+  getAccountByUsername(username: string): Account | null {
+    const row = this.accountRow('username', username);
+    return row ? this.accountFromRow(row) : null;
+  }
+
+  getAccountWithSecret(username: string): AccountWithSecret | null {
+    const row = this.accountRow('username', username);
+    if (!row) return null;
+    return { ...this.accountFromRow(row), passwordHash: row.password_hash };
+  }
+
+  createAccount(input: {
+    username: string;
+    passwordHash: string;
+    displayName: string | null;
+    role?: AccountRole;
+  }): Account {
+    const id = crypto.randomUUID();
+    this.sql.exec(
+      `INSERT INTO accounts (id, username, role, password_hash, display_name, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'active', ?)`,
+      id, input.username, input.role ?? 'member', input.passwordHash, input.displayName, Date.now(),
+    );
+    this.ensureAccountRoots(id);
+    return this.getAccount(id)!;
+  }
+
+  private ensureAccountRoots(accountId: string): void {
+    for (const mount of this.listMounts('private', true)) {
+      this.sql.exec(
+        `INSERT OR IGNORE INTO private_entries (ownerId, path, type, parent, name, explicit, mountId)
+         VALUES (?, ?, 'folder', '', ?, 0, ?)`,
+        accountId, mount.name, mount.name, mount.id,
+      );
+    }
+  }
+
+  updateLastLogin(id: string): void {
+    this.sql.exec('UPDATE accounts SET last_login_at = ? WHERE id = ?', Date.now(), id);
+  }
+
+  setAccountPassword(id: string, passwordHash: string, mustChangePassword: boolean): void {
+    this.sql.exec(
+      'UPDATE accounts SET password_hash = ?, must_change_password = ? WHERE id = ?',
+      passwordHash, mustChangePassword ? 1 : 0, id,
+    );
+  }
+
+  setAccountDisplayName(id: string, displayName: string | null): void {
+    this.sql.exec('UPDATE accounts SET display_name = ? WHERE id = ?', displayName, id);
+  }
+
+  setAccountStatus(id: string, status: AccountStatus): void {
+    this.sql.exec('UPDATE accounts SET status = ? WHERE id = ?', status, id);
+  }
+
+  setAccountRole(id: string, role: AccountRole): void {
+    this.sql.exec('UPDATE accounts SET role = ? WHERE id = ?', role, id);
+  }
+
+  countActiveAdmins(excludingId?: string): number {
+    const { count } = this.sql.exec<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM accounts
+       WHERE role = 'administrator' AND status = 'active' AND id <> ?`,
+      excludingId ?? '',
+    ).one();
+    return count;
+  }
+
+  revokeAccountSessions(accountId: string, exceptSessionId?: string): void {
+    if (exceptSessionId) {
+      this.sql.exec('DELETE FROM sessions WHERE accountId = ? AND id <> ?', accountId, exceptSessionId);
+    } else {
+      this.sql.exec('DELETE FROM sessions WHERE accountId = ?', accountId);
+    }
+  }
+
+  accountUsage(ownerId: string): AccountUsage {
+    return this.sql.exec<AccountUsage>(
+      `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS files
+       FROM private_entries WHERE ownerId = ? AND type = 'file'`,
+      ownerId,
+    ).one();
+  }
+
+  createInvite(input: { id: string; codeHash: string; createdBy: string; expiresAt: number }): InviteRecord {
+    const createdAt = Date.now();
+    this.sql.exec(
+      `INSERT INTO invites (id, code_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
+      input.id, input.codeHash, input.createdBy, createdAt, input.expiresAt,
+    );
+    return { id: input.id, createdBy: input.createdBy, createdAt, expiresAt: input.expiresAt, usedAt: null, usedBy: null, revokedAt: null };
+  }
+
+  listInvites(): InviteRecord[] {
+    return this.sql.exec<{
+      id: string; createdBy: string; createdAt: number; expiresAt: number;
+      usedAt: number | null; usedBy: string | null; revokedAt: number | null;
+    }>(
+      `SELECT id, created_by AS createdBy, created_at AS createdAt, expires_at AS expiresAt,
+              used_at AS usedAt, used_by AS usedBy, revoked_at AS revokedAt
+       FROM invites ORDER BY created_at DESC LIMIT 100`,
+    ).toArray();
+  }
+
+  revokeInvite(id: string): void {
+    this.sql.exec('UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL', Date.now(), id);
+  }
+
+  redeemInvite(
+    codeHash: string,
+    username: string,
+    passwordHash: string,
+    displayName: string | null,
+  ): { account: Account } | { error: 'INVALID' | 'USERNAME_TAKEN' } {
+    return this.ctx.storage.transactionSync(() => {
+      const invite = this.sql.exec<{ id: string; expires_at: number }>(
+        `SELECT id, expires_at FROM invites
+         WHERE code_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
+        codeHash, Date.now(),
+      ).toArray()[0];
+      if (!invite) return { error: 'INVALID' } as const;
+      if (this.accountRow('username', username)) return { error: 'USERNAME_TAKEN' } as const;
+      const id = crypto.randomUUID();
+      const now = Date.now();
+      this.sql.exec(
+        `INSERT INTO accounts (id, username, role, password_hash, display_name, status, created_at)
+         VALUES (?, ?, 'member', ?, ?, 'active', ?)`,
+        id, username, passwordHash, displayName, now,
+      );
+      this.sql.exec('UPDATE invites SET used_at = ?, used_by = ? WHERE id = ?', now, id, invite.id);
+      this.ensureAccountRoots(id);
+      return { account: this.getAccount(id)! } as const;
     });
   }
 
@@ -625,8 +861,8 @@ export class DriveState extends DurableObject<Env> {
     }
   }
 
-  privateFile(path: string) {
-    return this.files.file(path);
+  privateFile(ownerId: string, path: string) {
+    return this.files.file(ownerId, path);
   }
 
   getFolderShortcuts(accountId: string) {
@@ -684,38 +920,38 @@ export class DriveState extends DurableObject<Env> {
     });
   }
 
-  privateUploadTarget(path: string, key: string, mountId: string) {
+  privateUploadTarget(ownerId: string, path: string, key: string, mountId: string) {
     return {
-      file: this.files.file(path),
-      folder: this.files.hasFolder(path),
-      parentFile: this.files.hasFileAncestor(path),
-      owner: this.files.objectOwner(mountId, key),
+      file: this.files.file(ownerId, path),
+      folder: this.files.hasFolder(ownerId, path),
+      parentFile: this.files.hasFileAncestor(ownerId, path),
+      owner: this.files.objectOwner(ownerId, mountId, key),
     };
   }
 
-  movePrivateFiles(moves: PrivateMove[], mountId: string) {
-    return this.files.moveFiles(moves, ({ source, destination }, file) => {
+  movePrivateFiles(ownerId: string, moves: PrivateMove[], mountId: string) {
+    return this.files.moveFiles(ownerId, moves, ({ source, destination }, file) => {
       this.sql.exec(
-        'UPDATE shares SET path = ? WHERE path = ? AND objectKey = ? AND version = ?',
-        destination, source, file.objectKey, file.version,
+        'UPDATE shares SET path = ? WHERE ownerId = ? AND path = ? AND objectKey = ? AND version = ?',
+        destination, ownerId, source, file.objectKey, file.version,
       );
     }, mountId);
   }
 
-  listPrivate(path: string, after: PrivateCursor | null) {
-    return this.files.list(path, after);
+  listPrivate(ownerId: string, path: string, after: PrivateCursor | null) {
+    return this.files.list(ownerId, path, after);
   }
 
-  privateStats(path: string) {
-    return this.files.stats(path);
+  privateStats(ownerId: string, path: string) {
+    return this.files.stats(ownerId, path);
   }
 
-  makePrivateFolder(path: string, mountId: string) {
-    return this.files.makeFolder(path, mountId);
+  makePrivateFolder(ownerId: string, path: string, mountId: string) {
+    return this.files.makeFolder(ownerId, path, mountId);
   }
 
-  deletePrivate(path: string, folder: boolean, mountId: string) {
-    return this.files.delete(path, folder, mountId);
+  deletePrivate(ownerId: string, path: string, folder: boolean, mountId: string) {
+    return this.files.delete(ownerId, path, folder, mountId);
   }
 
   completePrivateUpload(upload: PrivateUpload, uploadId: string, parts: UploadedPart[]) {
@@ -744,38 +980,24 @@ export class DriveState extends DurableObject<Env> {
     });
   }
 
-  private syncCredentialVersion(version: string): void {
-    const row = this.sql.exec<{ value: string }>(
-      "SELECT value FROM settings WHERE key = 'credentialVersion'",
-    ).toArray()[0];
-    if (!row) {
-      this.sql.exec("INSERT INTO settings (key, value) VALUES ('credentialVersion', ?)", version);
-      return;
-    }
-    if (row.value === version) return;
-    // Password hash changed: every previously issued session is now invalid.
-    this.sql.exec('DELETE FROM sessions');
-    this.sql.exec("UPDATE settings SET value = ? WHERE key = 'credentialVersion'", version);
-  }
-
-  addSession(id: string, expires: number, accountId: string, credentialVersion?: string): void {
+  addSession(id: string, expires: number, accountId: string): void {
     this.ctx.storage.transactionSync(() => {
-      if (credentialVersion) this.syncCredentialVersion(credentialVersion);
       this.sql.exec('DELETE FROM sessions WHERE expires <= ?', Date.now());
       this.sql.exec('INSERT INTO sessions (id, expires, accountId) VALUES (?, ?, ?)', id, expires, accountId);
     });
   }
 
-  getSessionAccount(id: string, accountId: string, credentialVersion?: string): Account | null {
-    return this.ctx.storage.transactionSync(() => {
-      if (credentialVersion) this.syncCredentialVersion(credentialVersion);
-      return this.sql.exec<Account>(
-        `SELECT accounts.id, accounts.username, accounts.role FROM sessions
-         JOIN accounts ON accounts.id = sessions.accountId
-         WHERE sessions.id = ? AND sessions.accountId = ? AND sessions.expires > ?`,
-        id, accountId, Date.now(),
-      ).toArray()[0] ?? null;
-    });
+  getSessionAccount(id: string, accountId: string): Account | null {
+    const row = this.sql.exec<AccountRow>(
+      `SELECT accounts.id, accounts.username, accounts.role, accounts.password_hash,
+              accounts.display_name, accounts.status, accounts.last_login_at,
+              accounts.must_change_password, accounts.created_at
+       FROM sessions JOIN accounts ON accounts.id = sessions.accountId
+       WHERE sessions.id = ? AND sessions.accountId = ? AND sessions.expires > ?
+         AND accounts.status = 'active'`,
+      id, accountId, Date.now(),
+    ).toArray()[0];
+    return row ? this.accountFromRow(row) : null;
   }
 
   revokeSession(id: string): void {
@@ -796,46 +1018,60 @@ export class DriveState extends DurableObject<Env> {
     await this.files.cleanup();
   }
 
-  createShare(path: string, version: string, days: number, createdBy: string, objectKey: string | null,
+  createShare(ownerId: string, path: string, version: string, days: number, createdBy: string, objectKey: string | null,
     mountId: string, id = crypto.randomUUID(), passwordProof: string | null = null): ShareRecord | null {
     if (objectKey !== null) {
-      const file = this.files.file(path);
+      const file = this.files.file(ownerId, path);
       if (file?.objectKey !== objectKey || file.version !== version) return null;
     }
     const createdAt = Date.now();
     const expiresAt = createdAt + days * 86_400_000;
     this.sql.exec(
-      `INSERT INTO shares (id, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, revoked, passwordProof)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-      id, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, passwordProof,
+      `INSERT INTO shares (id, ownerId, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, revoked, passwordProof)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      id, ownerId, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, passwordProof,
     );
-    return { id, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, revoked: 0, passwordProof, views: 0 };
+    return { id, ownerId, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, revoked: 0, passwordProof, views: 0 };
   }
 
   getShare(id: string): ShareRecord | null {
     return this.sql.exec<ShareRecord>(
-      `SELECT shares.* FROM shares JOIN private_entries AS file
-       ON file.path = shares.path AND file.type = 'file'
-       AND file.objectKey = shares.objectKey AND file.version = shares.version
-       AND file.mountId = shares.mountId
+      `SELECT shares.*, accounts.username AS ownerUsername FROM shares
+       JOIN private_entries AS file
+         ON file.ownerId = shares.ownerId AND file.path = shares.path AND file.type = 'file'
+         AND file.objectKey = shares.objectKey AND file.version = shares.version
+         AND file.mountId = shares.mountId
+       JOIN accounts ON accounts.id = shares.ownerId AND accounts.status = 'active'
        WHERE shares.id = ?`, id,
     ).toArray()[0] ?? null;
+  }
+
+  shareOwner(id: string): string | null {
+    return this.sql.exec<{ ownerId: string }>('SELECT ownerId FROM shares WHERE id = ?', id)
+      .toArray()[0]?.ownerId ?? null;
   }
 
   recordShareView(id: string): void {
     this.sql.exec('UPDATE shares SET views = views + 1 WHERE id = ? AND revoked = 0 AND expiresAt > ?', id, Date.now());
   }
 
-  listShares(before: number | null): { shares: ShareRecord[]; cursor: number | null } {
+  listShares(before: number | null, ownerId?: string): { shares: ShareRecord[]; cursor: number | null } {
     const rows = this.sql.exec<ShareRecord & { seq: number }>(
-      'SELECT * FROM shares WHERE seq < ? ORDER BY seq DESC LIMIT 21', before ?? Number.MAX_SAFE_INTEGER,
+      `SELECT shares.*, accounts.username AS ownerUsername, accounts.status AS ownerStatus FROM shares
+       JOIN accounts ON accounts.id = shares.ownerId
+       WHERE shares.seq < ? ${ownerId ? 'AND shares.ownerId = ?' : ''}
+       ORDER BY shares.seq DESC LIMIT 21`,
+      ...(ownerId ? [before ?? Number.MAX_SAFE_INTEGER, ownerId] : [before ?? Number.MAX_SAFE_INTEGER]),
     ).toArray();
     const page = rows.slice(0, 20);
     return { shares: page.map(({ seq: _seq, ...share }) => share), cursor: rows.length > 20 ? page[19].seq : null };
   }
 
-  revokeShare(id: string): void {
-    this.sql.exec('UPDATE shares SET revoked = 1 WHERE id = ?', id);
+  revokeShare(id: string, ownerId?: string): boolean {
+    const { rowsWritten } = ownerId
+      ? this.sql.exec('UPDATE shares SET revoked = 1 WHERE id = ? AND ownerId = ?', id, ownerId)
+      : this.sql.exec('UPDATE shares SET revoked = 1 WHERE id = ?', id);
+    return rowsWritten > 0;
   }
 }
 

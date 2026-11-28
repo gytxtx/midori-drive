@@ -1,0 +1,122 @@
+import { useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CircularProgress,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { postJson } from '../api';
+import { useConfig } from '../config';
+import { errorMessage } from '../errors';
+import { useSession } from '../session';
+
+export default function JoinPage() {
+  const { refresh } = useSession();
+  const { siteName, passwordMinLength } = useConfig();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const code = params.get('code') ?? '';
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (password !== confirm) {
+      setError('两次输入的密码不一致。');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await postJson('/api/join', { code, username, password, displayName: displayName || undefined });
+      await refresh();
+      navigate('/private', { replace: true });
+    } catch (cause) {
+      setError(errorMessage(cause, '创建账号失败'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-app-bg)', px: 2, py: 4 }}>
+      <Card sx={{ width: '100%', maxWidth: 480, borderRadius: '28px', bgcolor: 'var(--md-sys-color-surface-container)' }}>
+        <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
+          <Stack component="form" spacing={2.5} onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy) void submit();
+          }}>
+            <Box sx={{ textAlign: 'center' }}>
+              <Box sx={{
+                display: 'inline-grid', placeItems: 'center', width: 56, height: 56, borderRadius: '16px',
+                bgcolor: 'var(--md-sys-color-primary-container)', color: 'var(--md-sys-color-on-primary-container)',
+              }}>
+                <CloudQueueRoundedIcon sx={{ fontSize: 32 }} />
+              </Box>
+              <Typography component="h1" variant="h5" sx={{ mt: 1 }}>加入 {siteName}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                设置用户名和密码，创建你的个人空间
+              </Typography>
+            </Box>
+            {!code ? (
+              <Alert severity="error">邀请链接缺少有效凭证。请向管理员重新索取。</Alert>
+            ) : (
+              <Alert severity="info">邀请链接只可使用一次，创建账号后即失效。</Alert>
+            )}
+            <TextField
+              label="用户名"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              helperText="3–32 个字符，创建后不可修改，用于登录"
+              autoComplete="username"
+              autoFocus
+              fullWidth
+            />
+            <TextField
+              label="显示名（可选）"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              autoComplete="nickname"
+              fullWidth
+            />
+            <TextField
+              label="密码"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              helperText={`至少 ${passwordMinLength} 个字符`}
+              autoComplete="new-password"
+              fullWidth
+            />
+            <TextField
+              label="确认密码"
+              type="password"
+              value={confirm}
+              onChange={(event) => setConfirm(event.target.value)}
+              autoComplete="new-password"
+              fullWidth
+            />
+            {error && <Alert severity="error">{error}</Alert>}
+            <Button type="submit" variant="contained" disabled={busy || !code || !username || password.length < passwordMinLength}
+              sx={{ minHeight: 48 }}>
+              {busy ? <CircularProgress size={20} color="inherit" aria-label="正在创建账号" /> : '创建账号并登录'}
+            </Button>
+            <Typography variant="caption" color="text.secondary" textAlign="center">
+              已有账号？<Link to="/login">返回登录</Link>
+            </Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+    </Box>
+  );
+}

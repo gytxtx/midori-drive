@@ -1,0 +1,169 @@
+import { useEffect, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CircularProgress,
+  IconButton,
+  InputAdornment,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { postJson } from '../api';
+import { useConfig } from '../config';
+import { errorMessage } from '../errors';
+import { loginWithPasskey, passkeysSupported } from '../passkeys';
+import { useSession } from '../session';
+
+export default function LoginPage() {
+  const { ready, session, refresh } = useSession();
+  const { siteName } = useConfig();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const target = (() => {
+    const next = params.get('next') ?? '';
+    return next.startsWith('/') && !next.startsWith('//') ? next : '/private';
+  })();
+
+  useEffect(() => {
+    if (ready && session.authenticated) navigate(session.mustChangePassword ? '/account?force=1' : target, { replace: true });
+  }, [ready, session.authenticated, session.mustChangePassword, navigate, target]);
+
+  const login = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await postJson<{ mustChangePassword?: boolean }>('/api/admin/login', { username, password });
+      setPassword('');
+      await refresh();
+      navigate(result.mustChangePassword ? '/account?force=1' : target, { replace: true });
+    } catch (cause) {
+      setError(errorMessage(cause, '登录失败'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const passkeyLogin = async () => {
+    if (!username.trim()) {
+      setError('请先输入用户名，再使用通行密钥。');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await loginWithPasskey(username.trim());
+      await refresh();
+      navigate(target, { replace: true });
+    } catch (cause) {
+      setError(errorMessage(cause, '通行密钥登录失败'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!ready) return <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress aria-label="正在验证登录状态" /></Box>;
+  if (session.authenticated) return <Navigate to={session.mustChangePassword ? '/account?force=1' : target} replace />;
+
+  return (
+    <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-app-bg)', px: 2, py: 4 }}>
+      <Card sx={{ width: '100%', maxWidth: 432, borderRadius: '28px', bgcolor: 'var(--md-sys-color-surface-container)' }}>
+        <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
+          <Stack
+            component="form"
+            spacing={2.5}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy && password) void login();
+            }}
+          >
+            <Box sx={{ textAlign: 'center' }}>
+              <Box sx={{
+                display: 'inline-grid', placeItems: 'center', width: 56, height: 56, borderRadius: '16px',
+                bgcolor: 'var(--md-sys-color-primary-container)', color: 'var(--md-sys-color-on-primary-container)',
+              }}>
+                <CloudQueueRoundedIcon sx={{ fontSize: 32 }} />
+              </Box>
+              <Typography component="h1" variant="h5" sx={{ mt: 1 }}>登录 {siteName}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                使用账号密码，或先输入用户名再使用通行密钥
+              </Typography>
+            </Box>
+            <TextField
+              label="用户名"
+              name="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username"
+              autoFocus
+              slotProps={{ input: { startAdornment: <InputAdornment position="start"><PersonOutlineRoundedIcon fontSize="small" /></InputAdornment> } }}
+              fullWidth
+            />
+            <TextField
+              label="密码"
+              name="password"
+              type={passwordVisible ? 'text' : 'password'}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              slotProps={{
+                input: {
+                  startAdornment: <InputAdornment position="start"><LockOutlinedIcon fontSize="small" /></InputAdornment>,
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        edge="end" aria-label="显示密码" aria-pressed={passwordVisible}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => setPasswordVisible((current) => !current)}
+                      >
+                        {passwordVisible ? <VisibilityOffOutlinedIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                },
+              }}
+              fullWidth
+            />
+            {error && <Alert severity="error">{error}</Alert>}
+            <Button type="submit" variant="contained" disabled={busy || !password || !username} sx={{ minHeight: 48 }}>
+              {busy ? <CircularProgress size={20} color="inherit" aria-label="正在登录" /> : '登录'}
+            </Button>
+            <Button
+              variant="outlined"
+              startIcon={<FingerprintRoundedIcon />}
+              onClick={() => void passkeyLogin()}
+              disabled={busy || !username.trim() || !passkeysSupported()}
+              sx={{ minHeight: 48 }}
+            >
+              使用通行密钥
+            </Button>
+            {!passkeysSupported() && (
+              <Typography variant="caption" color="text.secondary" textAlign="center">
+                当前浏览器不支持通行密钥，请使用密码登录
+              </Typography>
+            )}
+            <Typography variant="caption" color="text.secondary" textAlign="center">
+              收到邀请链接？直接打开邀请链接即可创建账号。
+            </Typography>
+          </Stack>
+        </CardContent>
+      </Card>
+    </Box>
+  );
+}

@@ -49,11 +49,38 @@ export interface PasskeyInfo {
 
 export interface SessionInfo {
   authenticated: boolean;
+  id?: string;
   username?: string;
+  displayName?: string | null;
+  role?: 'administrator' | 'member';
+  status?: 'active' | 'disabled';
+  mustChangePassword?: boolean;
   permissions?: Permission[];
   expiresAt?: number;
   passkeys?: PasskeyInfo[];
-  passkeyCount?: number;
+}
+
+export interface AccountSummary {
+  id: string;
+  username: string;
+  displayName: string | null;
+  role: 'administrator' | 'member';
+  status: 'active' | 'disabled';
+  mustChangePassword: boolean;
+  createdAt: number;
+  lastLoginAt: number | null;
+  usage: { bytes: number; files: number };
+}
+
+export interface Invite {
+  id: string;
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number;
+  usedAt: number | null;
+  usedBy: string | null;
+  revokedAt: number | null;
+  code?: string;
 }
 
 export interface Share {
@@ -64,6 +91,8 @@ export interface Share {
   passwordProtected: boolean;
   views: number;
   status: 'active' | 'expired' | 'revoked' | 'invalid';
+  owner?: string;
+  createdBy?: string;
 }
 
 export interface PublishJob {

@@ -3,7 +3,8 @@ import { Box, Button, CircularProgress, List, ListItemButton, ListItemIcon, List
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import { api } from '../api';
 import type { ListResponse, Space } from '../types';
-import { driveApi, joinPath, parentPath } from '../util';
+import { driveApi, joinPath, parentPath, withAccount } from '../util';
+import { useAccountScope } from '../account-scope';
 
 export default function FolderPicker({ space, folder, onChange, disabled }: {
   space: Space;
@@ -15,6 +16,7 @@ export default function FolderPicker({ space, folder, onChange, disabled }: {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const request = useRef<AbortController>();
+  const accountId = useAccountScope();
 
   const load = useCallback(async (target: string, cursor?: string) => {
     request.current?.abort();
@@ -25,7 +27,7 @@ export default function FolderPicker({ space, folder, onChange, disabled }: {
     try {
       const query = new URLSearchParams({ path: target });
       if (cursor) query.set('cursor', cursor);
-      const response = await api<ListResponse>(`${driveApi(space, 'list')}?${query}`, { signal: controller.signal });
+      const response = await api<ListResponse>(withAccount(`${driveApi(space, 'list')}?${query}`, accountId), { signal: controller.signal });
       if (controller.signal.aborted) return;
       const names = response.entries.flatMap((entry) => entry.type === 'folder' ? [entry.name] : []);
       setPage((previous) => ({
@@ -38,7 +40,7 @@ export default function FolderPicker({ space, folder, onChange, disabled }: {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [space]);
+  }, [space, accountId]);
 
   useEffect(() => {
     void load(folder);

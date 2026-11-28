@@ -26,6 +26,7 @@ type PublishError = 'SOURCE_CHANGED' | 'DESTINATION_CHANGED' | 'DESTINATION_NOT_
 type Job = {
   seq: number;
   id: string;
+  ownerId: string;
   source: string;
   sourceMountId: string;
   sourceKey: string | null;
@@ -91,6 +92,9 @@ export class PublishQueue extends DurableObject<Env> {
     if (!columns.has('destinationMountId')) {
       this.sql.exec(`ALTER TABLE jobs ADD COLUMN destinationMountId TEXT NOT NULL DEFAULT '${DEFAULT_DESTINATION_MOUNT}'`);
     }
+    if (!columns.has('ownerId')) {
+      this.sql.exec("ALTER TABLE jobs ADD COLUMN ownerId TEXT NOT NULL DEFAULT 'owner'");
+    }
     this.sql.exec('CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, seq)');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS parts (
       jobId TEXT NOT NULL, partNumber INTEGER NOT NULL, etag TEXT NOT NULL,
@@ -120,8 +124,8 @@ export class PublishQueue extends DurableObject<Env> {
     }
   }
 
-  async enqueue(source: string, sourceVersion: string, destination: string, createdBy: string, overwriteVersion?: string) {
-    const reference = await driveState(this.env).privateFile(source);
+  async enqueue(source: string, sourceVersion: string, destination: string, createdBy: string, ownerId: string, overwriteVersion?: string) {
+    const reference = await driveState(this.env).privateFile(ownerId, source);
     if (!reference || reference.version !== sourceVersion) return { error: 'SOURCE_CHANGED' as const };
     const sourceTarget = await mountForPath(this.env, 'private', source);
     const destinationTarget = await mountForPath(this.env, 'public', destination);
@@ -148,10 +152,10 @@ export class PublishQueue extends DurableObject<Env> {
     const id = crypto.randomUUID();
     const partSize = Math.max(25, Math.ceil(file.size / (10_000 * MEBIBYTE))) * MEBIBYTE;
     const job = this.sql.exec<Job>(
-      `INSERT INTO jobs (id, source, sourceMountId, sourceKey, sourceVersion, destination, destinationMountId,
+      `INSERT INTO jobs (id, ownerId, source, sourceMountId, sourceKey, sourceVersion, destination, destinationMountId,
          destinationVersion, size, copied, partSize, status, createdAt, createdBy)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'queued', ?, ?) RETURNING *`,
-      id, source, sourceTarget.mount.id, reference.objectKey, file.revision, destination,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'queued', ?, ?) RETURNING *`,
+      id, ownerId, source, sourceTarget.mount.id, reference.objectKey, file.revision, destination,
       destinationTarget.mount.id, existing?.revision ?? null, file.size, partSize, Date.now(), createdBy,
     ).one();
     await this.wake();
@@ -309,7 +313,7 @@ export class PublishQueue extends DurableObject<Env> {
 
         const [source, reference] = await Promise.all([
           sourceBackend.head(sourceKey),
-          driveState(this.env).privateFile(job.source),
+          driveState(this.env).privateFile(job.ownerId, job.source),
         ]);
         if (source?.revision !== job.sourceVersion || reference?.objectKey !== sourceKey || reference.version !== job.sourceVersion) {
           throw new PublishFailure('SOURCE_CHANGED');

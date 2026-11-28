@@ -42,7 +42,8 @@ import { api, deleteJson, postJson } from '../api';
 import { errorMessage } from '../errors';
 import { hasPermission, useSession } from '../session';
 import type { Entry, FileEntry, ListResponse, Space, Stats } from '../types';
-import { browseUrl, driveApi, fileKind, fileUrl, formatBytes, joinPath } from '../util';
+import { browseUrl, driveApi, fileKind, fileUrl, formatBytes, joinPath, withAccount } from '../util';
+import { AccountScopeContext } from '../account-scope';
 import Breadcrumbs from '../components/Breadcrumbs';
 import FileCard, { type ViewMode } from '../components/FileCard';
 import DetailsPanel from '../components/DetailsPanel';
@@ -106,18 +107,36 @@ export default function BrowsePage({ space }: { space: Space }) {
   const stackedInfo = useMediaQuery(theme.breakpoints.down('lg'));
   const { session } = useSession();
   const privateSpace = space === 'private';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const accountId = privateSpace ? (searchParams.get('account') ?? undefined) : undefined;
+  const foreign = Boolean(
+    session.authenticated && session.role === 'administrator' && session.id
+      && accountId && accountId !== session.id,
+  );
   const atRoot = !(params['*'] ?? '').split('/').filter(Boolean).length;
   const canManage = !atRoot && hasPermission(session, `${space}:manage`);
   const canUpload = !atRoot && hasPermission(session, `${space}:upload`);
-  const canShare = privateSpace && hasPermission(session, 'shares:manage');
-  const canPublish = privateSpace && hasPermission(session, 'publish:manage');
-  const canUseShortcuts = hasPermission(session, 'shortcuts:manage');
-  const spaceLabel = privateSpace ? '私有区' : '公开区';
+  const canShare = privateSpace && !foreign && hasPermission(session, 'shares:manage');
+  const canPublish = privateSpace && !foreign && hasPermission(session, 'publish:manage');
+  const canUseShortcuts = !foreign && hasPermission(session, 'shortcuts:manage');
+  const spaceLabel = privateSpace ? '我的空间' : '公开区';
+  const [ownerName, setOwnerName] = useState('');
+
+  useEffect(() => {
+    if (!foreign || !accountId) {
+      setOwnerName('');
+      return;
+    }
+    let cancelled = false;
+    api<{ username: string; displayName: string | null }>(`/api/admin/accounts/${encodeURIComponent(accountId)}`)
+      .then((account) => { if (!cancelled) setOwnerName(account.displayName || account.username); })
+      .catch(() => { if (!cancelled) setOwnerName(accountId); });
+    return () => { cancelled = true; };
+  }, [accountId, foreign]);
 
   const path = useMemo(() => (params['*'] ?? '').split('/').filter(Boolean).join('/'), [params]);
   const folderName = path ? (path.split('/').pop() ?? spaceLabel) : spaceLabel;
 
-  const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get('q') ?? '';
   const setQuery = useCallback(
     (value: string) => {
@@ -196,7 +215,7 @@ export default function BrowsePage({ space }: { space: Space }) {
     setError(null);
     setEntries([]);
     setCursor(null);
-    api<ListResponse>(`${driveApi(space, 'list')}?path=${encodeURIComponent(path)}`)
+    api<ListResponse>(withAccount(`${driveApi(space, 'list')}?path=${encodeURIComponent(path)}`, accountId))
       .then((response) => {
         if (cancelled) return;
         setEntries(response.entries);
@@ -211,7 +230,7 @@ export default function BrowsePage({ space }: { space: Space }) {
     return () => {
       cancelled = true;
     };
-  }, [path, reloadToken, space]);
+  }, [path, reloadToken, space, accountId]);
 
   const freshStatsRef = useRef(false);
   useEffect(() => {
@@ -219,7 +238,7 @@ export default function BrowsePage({ space }: { space: Space }) {
     const fresh = freshStatsRef.current;
     freshStatsRef.current = false;
     setStats(null);
-    api<Stats>(`${driveApi(space, 'size')}?path=${encodeURIComponent(path)}&fresh=${fresh ? '1' : '0'}`)
+    api<Stats>(withAccount(`${driveApi(space, 'size')}?path=${encodeURIComponent(path)}&fresh=${fresh ? '1' : '0'}`, accountId))
       .then((value) => {
         if (!cancelled) setStats(value);
       })
@@ -227,12 +246,12 @@ export default function BrowsePage({ space }: { space: Space }) {
     return () => {
       cancelled = true;
     };
-  }, [path, reloadToken, space]);
+  }, [path, reloadToken, space, accountId]);
 
   useEffect(() => {
     let cancelled = false;
     setReadme(null);
-    api<{ content: string }>(`${driveApi(space, 'readme')}?path=${encodeURIComponent(path)}`)
+    api<{ content: string }>(withAccount(`${driveApi(space, 'readme')}?path=${encodeURIComponent(path)}`, accountId))
       .then((value) => {
         if (!cancelled) setReadme(value.content);
       })
@@ -240,13 +259,13 @@ export default function BrowsePage({ space }: { space: Space }) {
     return () => {
       cancelled = true;
     };
-  }, [path, reloadToken, space]);
+  }, [path, reloadToken, space, accountId]);
 
   const reload = useCallback(() => {
     freshStatsRef.current = true;
     setReloadToken((value) => value + 1);
-    if (space === 'public') window.dispatchEvent(new Event('md-stats-changed'));
-  }, [space]);
+    window.dispatchEvent(new Event('md-stats-changed'));
+  }, []);
 
   const loadingMoreRef = useRef(false);
   const pathRef = useRef(path);
@@ -258,7 +277,10 @@ export default function BrowsePage({ space }: { space: Space }) {
     setLoadingMore(true);
     try {
       const response = await api<ListResponse>(
-        `${driveApi(space, 'list')}?path=${encodeURIComponent(requestPath)}&cursor=${encodeURIComponent(cursor)}`,
+        withAccount(
+          `${driveApi(space, 'list')}?path=${encodeURIComponent(requestPath)}&cursor=${encodeURIComponent(cursor)}`,
+          accountId,
+        ),
       );
       if (pathRef.current !== requestPath) return;
       setEntries((current) => [...current, ...response.entries]);
@@ -270,7 +292,7 @@ export default function BrowsePage({ space }: { space: Space }) {
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-  }, [cursor, path, space]);
+  }, [cursor, path, space, accountId]);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -323,7 +345,7 @@ export default function BrowsePage({ space }: { space: Space }) {
 
   const openEntry = (entry: Entry) => {
     if (entry.type === 'folder') {
-      navigate(browseUrl(joinPath(path, entry.name), space));
+      navigate(browseUrl(joinPath(path, entry.name), space, accountId));
       return;
     }
     setPreview(entry);
@@ -332,7 +354,7 @@ export default function BrowsePage({ space }: { space: Space }) {
   const downloadEntry = (entry: Entry) => {
     if (entry.type === 'folder') return;
     const link = document.createElement('a');
-    link.href = fileUrl(joinPath(path, entry.name), false, space);
+    link.href = fileUrl(joinPath(path, entry.name), false, space, accountId);
     link.download = entry.name;
     link.style.display = 'none';
     document.body.appendChild(link);
@@ -343,7 +365,7 @@ export default function BrowsePage({ space }: { space: Space }) {
   const copyLink = async (entry: Entry) => {
     if (entry.type === 'folder') return;
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${fileUrl(joinPath(path, entry.name))}`);
+      await navigator.clipboard.writeText(`${window.location.origin}${fileUrl(joinPath(path, entry.name), false, space, accountId)}`);
       setSnack({ message: '链接已复制', severity: 'success' });
     } catch {
       setSnack({ message: '复制失败', severity: 'error' });
@@ -385,7 +407,7 @@ export default function BrowsePage({ space }: { space: Space }) {
     try {
       const results = await Promise.allSettled(
         items.map((entry) =>
-          deleteJson(driveApi(space, 'file'), { path: joinPath(path, entry.name), folder: entry.type === 'folder' }),
+          deleteJson(withAccount(driveApi(space, 'file'), accountId), { path: joinPath(path, entry.name), folder: entry.type === 'folder' }),
         ),
       );
       const failed = results.filter((result) => result.status === 'rejected').length;
@@ -407,7 +429,7 @@ export default function BrowsePage({ space }: { space: Space }) {
     if (!name) return;
     setCreating(true);
     try {
-      await postJson(driveApi(space, 'mkdir'), { path, name });
+      await postJson(withAccount(driveApi(space, 'mkdir'), accountId), { path, name });
       setMkdirOpen(false);
       setFolderNameInput('');
       setSnack({ message: '文件夹已创建', severity: 'success' });
@@ -423,10 +445,10 @@ export default function BrowsePage({ space }: { space: Space }) {
   const visibleFolder = !loading && !error;
   const remoteSearch = !privateSpace && query.trim();
   useEffect(() => {
-    if (canUseShortcuts && visibleFolder && !remoteSearch) {
+    if (canUseShortcuts && !foreign && visibleFolder && !remoteSearch) {
       void postJson('/api/folder-shortcuts', { space, path, action: 'visit' }).catch(() => undefined);
     }
-  }, [canUseShortcuts, visibleFolder, remoteSearch, space, path]);
+  }, [canUseShortcuts, foreign, visibleFolder, remoteSearch, space, path]);
 
   const previewIndex = preview ? files.findIndex((file) => file.name === preview.name) : -1;
   const adjacentPreview = previewIndex < 0 ? undefined : {
@@ -506,6 +528,7 @@ export default function BrowsePage({ space }: { space: Space }) {
   if (remoteSearch) return <PublicSearch key={JSON.stringify([path, remoteSearch])} path={path} query={remoteSearch} />;
 
   return (
+    <AccountScopeContext.Provider value={accountId}>
     <Box sx={{ px: { xs: 0, md: 2 }, pt: { xs: 0, md: 2 }, pb: { xs: '84px', md: 2 } }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
         <Box
@@ -522,10 +545,20 @@ export default function BrowsePage({ space }: { space: Space }) {
           }}
         >
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-            <Breadcrumbs path={path} space={space} />
+            <Breadcrumbs path={path} space={space} accountId={accountId} />
             {canUseShortcuts && <FavoriteFolderButton space={space} path={path}
               onError={(message) => setSnack({ message, severity: 'error' })} />}
           </Box>
+
+          {foreign && (
+            <Alert
+              severity="info"
+              sx={{ mt: 1.5, alignItems: 'center' }}
+              action={<Button color="inherit" size="small" onClick={() => navigate('/private')}>返回我的空间</Button>}
+            >
+              正在查看 <strong>{ownerName || accountId}</strong> 的空间，文件操作会作用于该账号。
+            </Alert>
+          )}
 
           <Typography
             component="p"
@@ -1156,5 +1189,6 @@ export default function BrowsePage({ space }: { space: Space }) {
         </Alert>
       </Snackbar>
     </Box>
+    </AccountScopeContext.Provider>
   );
 }

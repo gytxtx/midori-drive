@@ -35,6 +35,10 @@ const kv = {
   },
 };
 const env = { AUTH: kv, SESSION_SECRET: SECRET, SITE_NAME: '小绿网盘' };
+const account = {
+  id: 'owner', username: 'admin', displayName: '管理员', role: 'administrator',
+  status: 'active', mustChangePassword: false,
+};
 
 function b64u(bytes) {
   let bin = '';
@@ -106,7 +110,9 @@ async function hmac(secret, data) {
 async function challengeCookie(type, challenge) {
   const payload = b64u(
     encoder.encode(
-      JSON.stringify({ typ: type, ch: challenge, exp: Math.floor(Date.now() / 1000) + 300, origin: ORIGIN }),
+      JSON.stringify({
+        typ: type, ch: challenge, exp: Math.floor(Date.now() / 1000) + 300, origin: ORIGIN, accountId: account.id,
+      }),
     ),
   );
   const sig = b64u(await hmac(SECRET, payload));
@@ -152,7 +158,7 @@ async function register() {
     ]),
   );
 
-  const credential = await verifyRegistration(makeRequest(await challengeCookie('reg', challenge)), env, {
+  const credential = await verifyRegistration(makeRequest(await challengeCookie('reg', challenge)), env, account, {
     id: b64u(credentialId),
     rawId: b64u(credentialId),
     label: '自测密钥',
