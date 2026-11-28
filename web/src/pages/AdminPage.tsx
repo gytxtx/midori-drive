@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import GroupRoundedIcon from '@mui/icons-material/GroupRounded';
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
+import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import AdminShell from '../components/AdminShell';
@@ -50,7 +50,9 @@ export default function AdminPage() {
         })
         .catch(() => undefined);
     }
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [canAccounts, canStorage]);
 
   return (
@@ -60,11 +62,23 @@ export default function AdminPage() {
           <Card component="section">
             <CardContent sx={{ p: 3 }}>
               <Stack direction="row" spacing={1.25} alignItems="center">
-                <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-primary-container)', color: 'var(--md-sys-color-on-primary-container)' }}>
+                <Box
+                  sx={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '12px',
+                    display: 'grid',
+                    placeItems: 'center',
+                    bgcolor: 'var(--md-sys-color-primary-container)',
+                    color: 'var(--md-sys-color-on-primary-container)',
+                  }}
+                >
                   <GroupRoundedIcon />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <Typography component="h2" variant="h6">账号与邀请</Typography>
+                  <Typography component="h2" variant="h6">
+                    账号与邀请
+                  </Typography>
                   <Typography variant="caption" color="text.secondary" className="md-tabular">
                     {userStats
                       ? `${userStats.accounts} 个账号，${userStats.activeInvites} 条可用邀请，私有已用 ${formatBytes(userStats.bytes)}`
@@ -86,11 +100,23 @@ export default function AdminPage() {
           <Card component="section">
             <CardContent sx={{ p: 3 }}>
               <Stack direction="row" spacing={1.25} alignItems="center">
-                <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-secondary-container)', color: 'var(--md-sys-color-on-secondary-container)' }}>
+                <Box
+                  sx={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '12px',
+                    display: 'grid',
+                    placeItems: 'center',
+                    bgcolor: 'var(--md-sys-color-secondary-container)',
+                    color: 'var(--md-sys-color-on-secondary-container)',
+                  }}
+                >
                   <StorageRoundedIcon />
                 </Box>
                 <Box sx={{ flex: 1 }}>
-                  <Typography component="h2" variant="h6">存储与挂载</Typography>
+                  <Typography component="h2" variant="h6">
+                    存储与挂载
+                  </Typography>
                   <Typography variant="caption" color="text.secondary" className="md-tabular">
                     {storageStats
                       ? `${storageStats.backends} 个后端，${storageStats.activeMounts}/${storageStats.mounts} 个挂载启用中`
@@ -111,10 +137,21 @@ export default function AdminPage() {
         <Card component="section">
           <CardContent sx={{ p: 3 }}>
             <Stack direction="row" spacing={1.25} alignItems="center">
-              <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-surface-container-high)' }}>
+              <Box
+                sx={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '12px',
+                  display: 'grid',
+                  placeItems: 'center',
+                  bgcolor: 'var(--md-sys-color-surface-container-high)',
+                }}
+              >
                 <FolderRoundedIcon color="primary" />
               </Box>
-              <Typography component="h2" variant="h6">我的空间</Typography>
+              <Typography component="h2" variant="h6">
+                我的空间
+              </Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
               进入自己的私有空间管理文件；如需查看其他成员的目录，可在左侧栏「切换其他账号空间」快速切换。
@@ -128,17 +165,32 @@ export default function AdminPage() {
         <Card component="section">
           <CardContent sx={{ p: 3 }}>
             <Stack direction="row" spacing={1.25} alignItems="center">
-              <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-sys-color-surface-container-high)' }}>
+              <Box
+                sx={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: '12px',
+                  display: 'grid',
+                  placeItems: 'center',
+                  bgcolor: 'var(--md-sys-color-surface-container-high)',
+                }}
+              >
                 <PublicRoundedIcon color="primary" />
               </Box>
-              <Typography component="h2" variant="h6">公开区与发布</Typography>
+              <Typography component="h2" variant="h6">
+                公开区与发布
+              </Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
               公开区对访客开放浏览与下载；私有文件可通过后台发布任务复制到公开区。
             </Typography>
             <Stack direction="row" spacing={1} sx={{ mt: 2.5 }}>
-              <Button component={Link} to="/" variant="outlined">浏览公开区</Button>
-              <Button component={Link} to="/publish" variant="outlined">发布任务</Button>
+              <Button component={Link} to="/" variant="outlined">
+                浏览公开区
+              </Button>
+              <Button component={Link} to="/publish" variant="outlined">
+                发布任务
+              </Button>
             </Stack>
           </CardContent>
         </Card>

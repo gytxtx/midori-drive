@@ -7,14 +7,7 @@
  * its SHA-256 can be signed; that costs memory proportional to the object (or
  * part) size but is required by some strict third-party S3 implementations.
  */
-import {
-  encodeS3Component,
-  encodeS3Path,
-  sha256Base64,
-  sha256Hex,
-  signS3Headers,
-  type S3Credentials,
-} from './signing';
+import { encodeS3Component, encodeS3Path, type S3Credentials, sha256Base64, sha256Hex, signS3Headers } from './signing';
 import {
   escapeXml,
   parseCompleteMultipartUploadResponseXml,
@@ -146,9 +139,11 @@ function quoteEtag(etag: string): string {
 /** Wraps a stream with a known length so Workers can send Content-Length. */
 function withContentLength(body: ReadableStream | ArrayBuffer, contentLength?: number): ReadableStream | ArrayBuffer {
   if (contentLength === undefined || !(body instanceof ReadableStream)) return body;
-  const Fixed = (globalThis as {
-    FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
-  }).FixedLengthStream;
+  const Fixed = (
+    globalThis as {
+      FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
+    }
+  ).FixedLengthStream;
   return Fixed ? body.pipeThrough(new Fixed(contentLength)) : body;
 }
 
@@ -191,9 +186,7 @@ export class S3Client {
     if (options.continuationToken !== undefined) query.push(['continuation-token', options.continuationToken]);
     if (options.maxKeys !== undefined) query.push(['max-keys', String(options.maxKeys)]);
 
-    const url = `${this.requestUrl()}?${query
-      .map(([name, value]) => `${encodeS3Component(name)}=${encodeS3Component(value)}`)
-      .join('&')}`;
+    const url = `${this.requestUrl()}?${query.map(([name, value]) => `${encodeS3Component(name)}=${encodeS3Component(value)}`).join('&')}`;
     const response = await this.send('GET', url, { retry: true });
     return parseListObjectsV2Xml(await response.text());
   }
@@ -212,11 +205,7 @@ export class S3Client {
     return this.send('GET', this.requestUrl(key), { headers, allowNotFound: true, retry: true });
   }
 
-  putObject(
-    key: string,
-    body: ReadableStream | Uint8Array,
-    options?: PutMetadataOptions,
-  ): Promise<Response> {
+  putObject(key: string, body: ReadableStream | Uint8Array, options?: PutMetadataOptions): Promise<Response> {
     return this.send('PUT', this.requestUrl(key), { headers: metadataHeaders(options), body, retry: true });
   }
 
@@ -230,9 +219,7 @@ export class S3Client {
 
     for (let offset = 0; offset < unique.length; offset += DELETE_OBJECTS_BATCH_SIZE) {
       const chunk = unique.slice(offset, offset + DELETE_OBJECTS_BATCH_SIZE);
-      const body = `<Delete><Quiet>true</Quiet>${chunk
-        .map((key) => `<Object><Key>${escapeXml(key)}</Key></Object>`)
-        .join('')}</Delete>`;
+      const body = `<Delete><Quiet>true</Quiet>${chunk.map((key) => `<Object><Key>${escapeXml(key)}</Key></Object>`).join('')}</Delete>`;
       const response = await this.send('POST', `${this.requestUrl()}?delete`, {
         headers: {
           'content-type': 'application/xml',

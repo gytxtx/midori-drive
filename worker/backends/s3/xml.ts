@@ -36,17 +36,13 @@ export interface ParsedS3Error {
   requestId: string | null;
 }
 
-export type ParsedCopyObjectResponse =
-  | { kind: 'result'; etag: string; lastModified: string }
-  | { kind: 'error'; error: ParsedS3Error };
+export type ParsedCopyObjectResponse = { kind: 'result'; etag: string; lastModified: string } | { kind: 'error'; error: ParsedS3Error };
 
 export interface ParsedCreateMultipartUploadResponse {
   uploadId: string;
 }
 
-export type ParsedCompleteMultipartUploadResponse =
-  | { kind: 'result'; etag: string }
-  | { kind: 'error'; error: ParsedS3Error };
+export type ParsedCompleteMultipartUploadResponse = { kind: 'result'; etag: string } | { kind: 'error'; error: ParsedS3Error };
 
 export class S3XmlError extends Error {
   constructor() {
@@ -63,19 +59,23 @@ function normalizeName(name: string): string {
 function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, body: string) => {
     if (body[0] === '#') {
-      const code = body[1] === 'x' || body[1] === 'X'
-        ? Number.parseInt(body.slice(2), 16)
-        : Number.parseInt(body.slice(1), 10);
+      const code = body[1] === 'x' || body[1] === 'X' ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
       if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) throw new S3XmlError();
       return String.fromCodePoint(code);
     }
     switch (body.toLowerCase()) {
-      case 'amp': return '&';
-      case 'lt': return '<';
-      case 'gt': return '>';
-      case 'quot': return '"';
-      case 'apos': return "'";
-      default: throw new S3XmlError();
+      case 'amp':
+        return '&';
+      case 'lt':
+        return '<';
+      case 'gt':
+        return '>';
+      case 'quot':
+        return '"';
+      case 'apos':
+        return "'";
+      default:
+        throw new S3XmlError();
     }
   });
 }
@@ -242,16 +242,17 @@ export function parseListObjectsV2Xml(xml: string): S3ListObjectsResult {
   if (encodingType !== null && encodingType !== '' && encodingType !== 'url') throw new S3XmlError();
   const decode = encodingType === 'url' ? decodeUrlEncodedField : (value: string) => value;
 
-  const objects = childElements(root, 'Contents').map((item): S3ListedObject => ({
-    key: decode(requiredText(item, 'Key')),
-    lastModified: elementText(item, 'LastModified'),
-    etag: elementText(item, 'ETag'),
-    size: nonNegativeInteger(elementText(item, 'Size'), 0),
-    storageClass: elementText(item, 'StorageClass'),
-  }));
+  const objects = childElements(root, 'Contents').map(
+    (item): S3ListedObject => ({
+      key: decode(requiredText(item, 'Key')),
+      lastModified: elementText(item, 'LastModified'),
+      etag: elementText(item, 'ETag'),
+      size: nonNegativeInteger(elementText(item, 'Size'), 0),
+      storageClass: elementText(item, 'StorageClass'),
+    }),
+  );
 
-  const commonPrefixes = childElements(root, 'CommonPrefixes')
-    .map((item) => decode(requiredText(item, 'Prefix')));
+  const commonPrefixes = childElements(root, 'CommonPrefixes').map((item) => decode(requiredText(item, 'Prefix')));
 
   const isTruncated = elementText(root, 'IsTruncated') ?? 'false';
   if (isTruncated !== 'true' && isTruncated !== 'false') throw new S3XmlError();
@@ -305,9 +306,13 @@ export function parseDeleteObjectsResponseXml(xml: string): ParsedS3Error[] {
 
 /** Escape text for XML element content. Quotes stay literal so multipart ETags arrive quoted. */
 export function escapeXml(value: string): string {
-  return value.replace(/[&<>]/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-  })[character]!);
+  return value.replace(
+    /[&<>]/g,
+    (character) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+      })[character]!,
+  );
 }

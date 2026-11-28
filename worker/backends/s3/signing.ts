@@ -95,9 +95,7 @@ function rawPathname(rawUrl: string): string {
   const pathStart = rawUrl.indexOf('/', authorityStart);
   const firstSuffix = [queryStart, fragmentStart].filter((index) => index !== -1).sort((left, right) => left - right)[0];
   if (pathStart === -1 || (firstSuffix !== undefined && pathStart > firstSuffix)) return '/';
-  const pathEnd = [queryStart, fragmentStart]
-    .filter((index) => index > pathStart)
-    .sort((left, right) => left - right)[0];
+  const pathEnd = [queryStart, fragmentStart].filter((index) => index > pathStart).sort((left, right) => left - right)[0];
   return rawUrl.slice(pathStart, pathEnd);
 }
 
@@ -162,23 +160,12 @@ function canonicalHeaders(rawUrl: string, requestHeaders: Headers): { headers: s
   };
 }
 
-export function canonicalizeS3Request(
-  method: string,
-  rawUrl: string,
-  requestHeaders: Headers,
-  payloadHash: string,
-): CanonicalS3Request {
+export function canonicalizeS3Request(method: string, rawUrl: string, requestHeaders: Headers, payloadHash: string): CanonicalS3Request {
   const { headers, signedHeaders } = canonicalHeaders(rawUrl, requestHeaders);
   return {
-    canonicalRequest: [
-      method.toUpperCase(),
-      canonicalUri(rawUrl),
-      canonicalQuery(rawUrl),
-      headers,
-      '',
-      signedHeaders,
-      payloadHash,
-    ].join('\n'),
+    canonicalRequest: [method.toUpperCase(), canonicalUri(rawUrl), canonicalQuery(rawUrl), headers, '', signedHeaders, payloadHash].join(
+      '\n',
+    ),
     signedHeaders,
   };
 }
@@ -213,8 +200,7 @@ export async function signS3Headers(options: SignS3HeadersOptions): Promise<Head
 
   headers.set(
     'authorization',
-    `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope},` +
-      `SignedHeaders=${signedHeaders},Signature=${signature}`,
+    `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope},` + `SignedHeaders=${signedHeaders},Signature=${signature}`,
   );
   return headers;
 }

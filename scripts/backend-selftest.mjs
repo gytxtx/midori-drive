@@ -35,24 +35,25 @@ test('R2Backend satisfies the storage contract', async (t) => {
   await writeFile(modulePath, bundle.outputFiles[0].text);
   const { R2Backend, metadataValue } = await import(pathToFileURL(modulePath).href);
 
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    workers: [{
-      name: 'backend-selftest',
-      compatibilityDate: '2026-11-01',
-      modules: true,
-      script: 'export default { fetch() { return new Response("ok"); } };',
-      r2Buckets: ['TEST'],
-    }],
-  }));
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      workers: [
+        {
+          name: 'backend-selftest',
+          compatibilityDate: '2026-11-01',
+          modules: true,
+          script: 'export default { fetch() { return new Response("ok"); } };',
+          r2Buckets: ['TEST'],
+        },
+      ],
+    }),
+  );
   t.after(() => mf.dispose());
 
   const backend = new R2Backend(await mf.getR2Bucket('TEST'));
   const encoder = new TextEncoder();
 
-  assert.deepEqual(
-    [...backend.capabilities].sort(),
-    ['batchDelete', 'listWithMetadata', 'multipart'],
-  );
+  assert.deepEqual([...backend.capabilities].sort(), ['batchDelete', 'listWithMetadata', 'multipart']);
 
   const put = await backend.put('a/one.txt', encoder.encode('hello world'), {
     contentType: 'text/plain',
@@ -75,7 +76,10 @@ test('R2Backend satisfies the storage contract', async (t) => {
   await backend.put('a/dir/nested.txt', encoder.encode('nested'));
   const page = await backend.list({ prefix: 'a/', delimiter: '/', limit: 10 });
   assert.deepEqual(page.prefixes, ['a/dir/']);
-  assert.deepEqual(page.objects.map((object) => object.key), ['a/one.txt']);
+  assert.deepEqual(
+    page.objects.map((object) => object.key),
+    ['a/one.txt'],
+  );
   assert.equal(page.cursor, null);
 
   for (let index = 0; index < 3; index += 1) {

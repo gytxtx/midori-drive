@@ -71,12 +71,8 @@ describe('fileUrl', () => {
     expect(fileUrl('a/b.txt')).toBe('/file/a/b.txt');
     expect(fileUrl('a/b c.txt', true)).toBe('/file/a/b%20c.txt?inline=1');
     expect(fileUrl('a/b.txt', false, 'private')).toBe('/api/private/file/a/b.txt');
-    expect(fileUrl('a/b.txt', true, 'private', 'owner')).toBe(
-      '/api/private/file/a/b.txt?inline=1&account=owner',
-    );
-    expect(fileUrl('a/b.txt', false, 'private', 'owner')).toBe(
-      '/api/private/file/a/b.txt?account=owner',
-    );
+    expect(fileUrl('a/b.txt', true, 'private', 'owner')).toBe('/api/private/file/a/b.txt?inline=1&account=owner');
+    expect(fileUrl('a/b.txt', false, 'private', 'owner')).toBe('/api/private/file/a/b.txt?account=owner');
   });
 });
 

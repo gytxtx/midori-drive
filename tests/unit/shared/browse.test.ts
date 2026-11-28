@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type BrowseOptions,
   compareEntries,
+  type Entry,
+  type EntryPosition,
   fileKind,
   fileNameMatcher,
   matchesFilter,
-  type BrowseOptions,
-  type Entry,
-  type EntryPosition,
 } from '../../../shared/browse';
 
 const asc = (sort: BrowseOptions['sort'], order: BrowseOptions['order'] = 'asc'): BrowseOptions => ({
@@ -49,12 +49,8 @@ describe('compareEntries', () => {
   });
 
   it('sorts files by modified time with invalid dates as zero', () => {
-    expect(
-      compareEntries(file('a', 0, '2024-01-01T00:00:00Z'), file('b', 0, '2024-02-01T00:00:00Z'), asc('modified')),
-    ).toBeLessThan(0);
-    expect(
-      compareEntries(file('a', 0, 'not-a-date'), file('b', 0, '2024-02-01T00:00:00Z'), asc('modified')),
-    ).toBeLessThan(0);
+    expect(compareEntries(file('a', 0, '2024-01-01T00:00:00Z'), file('b', 0, '2024-02-01T00:00:00Z'), asc('modified'))).toBeLessThan(0);
+    expect(compareEntries(file('a', 0, 'not-a-date'), file('b', 0, '2024-02-01T00:00:00Z'), asc('modified'))).toBeLessThan(0);
     expect(compareEntries(file('z', 0, '2024-01-01'), file('a', 0, '2024-01-01'), asc('modified'))).toBeGreaterThan(0);
   });
 });

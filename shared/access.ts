@@ -27,14 +27,7 @@ const rolePermissions = {
     'storage:manage',
     'accounts:manage',
   ],
-  member: [
-    'private:read',
-    'private:upload',
-    'private:manage',
-    'shares:manage',
-    'passkeys:manage',
-    'shortcuts:manage',
-  ],
+  member: ['private:read', 'private:upload', 'private:manage', 'shares:manage', 'passkeys:manage', 'shortcuts:manage'],
 } satisfies Record<AccountRole, Permission[]>;
 
 export function permissionsForRole(role: AccountRole): readonly Permission[] {

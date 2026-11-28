@@ -13,8 +13,7 @@ import {
   verifyJson,
 } from '../../../worker/crypto';
 
-const hex = (bytes: Uint8Array) =>
-  [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+const hex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
 describe('base64url', () => {
   it('encodes without padding and uses the URL safe alphabet', () => {
@@ -61,12 +60,8 @@ describe('timingSafeEqual', () => {
 
 describe('sha256', () => {
   it('hashes empty input and UTF-8 bytes', async () => {
-    expect(hex(await sha256(new Uint8Array(0)))).toBe(
-      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    );
-    expect(hex(await sha256(new TextEncoder().encode('abc')))).toBe(
-      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-    );
+    expect(hex(await sha256(new Uint8Array(0)))).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    expect(hex(await sha256(new TextEncoder().encode('abc')))).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
 });
 

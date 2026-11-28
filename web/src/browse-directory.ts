@@ -26,14 +26,16 @@ export function useBrowseDirectory(url: string | null, revision: number) {
     if (!url) return;
     const controller = new AbortController();
     request.current = { controller, key, loadingMore: false };
-    api<ListResponse>(url, { signal: controller.signal }).then((data) => {
-      if (!controller.signal.aborted) {
-        const entries = [...new Map(data.entries.map((entry) => [entryKey(entry), entry])).values()];
-        setState({ key, data: { ...data, entries } });
-      }
-    }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setState({ key, error: errorMessage(cause, '目录加载失败') });
-    });
+    api<ListResponse>(url, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          const entries = [...new Map(data.entries.map((entry) => [entryKey(entry), entry])).values()];
+          setState({ key, data: { ...data, entries } });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setState({ key, error: errorMessage(cause, '目录加载失败') });
+      });
     return () => controller.abort();
   }, [key, url]);
 
@@ -42,7 +44,7 @@ export function useBrowseDirectory(url: string | null, revision: number) {
     const cursor = current?.data?.cursor;
     if (!url || !cursor || active?.key !== key || active.loadingMore || active.controller.signal.aborted) return;
     active.loadingMore = true;
-    setState((previous) => previous?.key === key ? { ...previous, loadingMore: true } : previous);
+    setState((previous) => (previous?.key === key ? { ...previous, loadingMore: true } : previous));
     try {
       const next = await api<ListResponse>(`${url}&cursor=${encodeURIComponent(cursor)}`, { signal: active.controller.signal });
       if (active.controller.signal.aborted) return;
@@ -57,7 +59,7 @@ export function useBrowseDirectory(url: string | null, revision: number) {
     } finally {
       active.loadingMore = false;
       if (!active.controller.signal.aborted) {
-        setState((previous) => previous?.key === key && previous.loadingMore ? { ...previous, loadingMore: false } : previous);
+        setState((previous) => (previous?.key === key && previous.loadingMore ? { ...previous, loadingMore: false } : previous));
       }
     }
   }

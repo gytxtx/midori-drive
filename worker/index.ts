@@ -1,6 +1,7 @@
 import { permissionsForRole } from '../shared/access';
-import { fileNameMatcher, type BrowseOptions, type Entry, type EntryPosition, type FileEntry } from '../shared/browse';
+import { type BrowseOptions, type Entry, type EntryPosition, type FileEntry, fileNameMatcher } from '../shared/browse';
 import {
+  type Account,
   ADMIN_ACCOUNT_ID,
   assertDisplayName,
   assertPassword,
@@ -8,10 +9,7 @@ import {
   assertUsername,
   normalizeUsername,
   quotaExceeded,
-  type Account,
 } from './accounts';
-import { errorResponse, json, withSecurityHeaders, HttpError, serializeCookie } from './http';
-import { assertObjectName, decodePath, keyFor, normalizeRel, parentRel } from './paths';
 import {
   assertOrigin,
   createSession,
@@ -19,19 +17,30 @@ import {
   hashPassword,
   requirePermission,
   revokeSession,
-  verifyPassword,
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
+  verifyPassword,
 } from './auth';
-import { bytesToB64u, bytesToHex, randomBytes, sha256, signJson, verifyJson } from './crypto';
-import { clientIp, enforceLimit } from './ratelimit';
-import {
-  catalogMountPath, logicalCatalogPath, logicalMountPath, mountKeyPrefix, mountRelativePath, ROOT_MOUNT_NAME,
-  splitMountPath, type BackendConfig, type BackendKind, type ResolvedMount,
-} from './mounts';
-import { backendForMount, clearStorageRuntimeCache } from './storage-runtime';
 import type { S3Credentials } from './backends/s3';
 import type { StorageBackend } from './backends/types';
+import { bytesToB64u, bytesToHex, randomBytes, sha256, signJson, verifyJson } from './crypto';
+import { driveState } from './drive-state';
+import { errorResponse, HttpError, json, serializeCookie, withSecurityHeaders } from './http';
+import {
+  type BackendConfig,
+  type BackendKind,
+  catalogMountPath,
+  logicalCatalogPath,
+  logicalMountPath,
+  mountKeyPrefix,
+  mountRelativePath,
+  type ResolvedMount,
+  ROOT_MOUNT_NAME,
+  splitMountPath,
+} from './mounts';
+import { assertObjectName, decodePath, keyFor, normalizeRel, parentRel } from './paths';
+import { PRIVATE_UPLOAD_ID, type PrivateCursor, type PrivateUpload } from './private-catalog';
+import { publishQueue } from './publish';
 import {
   abortMultipart,
   deleteEntry,
@@ -42,13 +51,17 @@ import {
   makeFolder,
   readObjectText,
   readText,
+  type Space,
   searchFilePage,
   serveFile,
   serveObject,
   startMultipart,
   uploadPart,
-  type Space,
 } from './r2';
+import { clientIp, enforceLimit } from './ratelimit';
+import { createShare, isRecordId, listShares, openShare, unlockShare } from './shares';
+import { backendForMount, clearStorageRuntimeCache } from './storage-runtime';
+import type { Env } from './types';
 import {
   authenticationOptions,
   clearChallengeCookie,
@@ -59,14 +72,9 @@ import {
   verifyAuthentication,
   verifyRegistration,
 } from './webauthn';
-import type { Env } from './types';
-import { driveState } from './drive-state';
-import { publishQueue } from './publish';
-import { PRIVATE_UPLOAD_ID, type PrivateCursor, type PrivateUpload } from './private-catalog';
-import { createShare, isRecordId, listShares, openShare, unlockShare } from './shares';
 
-export { RateLimiter } from './limiter';
 export { DriveState } from './drive-state';
+export { RateLimiter } from './limiter';
 export { PublishQueue } from './publish';
 
 const PART_SIZE = 25 * 1024 * 1024;
@@ -151,7 +159,7 @@ async function requireWritablePath(env: Env, space: Space, path: string) {
 }
 
 async function requireUnreservedPath(env: Env, mount: ResolvedMount, rel: string) {
-  if (mount.name === ROOT_MOUNT_NAME && await driveState(env).isNamedMount(mount.space, rel)) {
+  if (mount.name === ROOT_MOUNT_NAME && (await driveState(env).isNamedMount(mount.space, rel))) {
     throw new HttpError(409, 'ALREADY_EXISTS', '该路径已用于其他挂载。');
   }
 }
@@ -210,10 +218,17 @@ const ROOT_STATS_MOUNTS = 4;
 
 async function rootStats(env: Env, mounts: ResolvedMount[]) {
   const selected = mounts.slice(0, ROOT_STATS_MOUNTS);
-  const results = await Promise.all(selected.map(async (mount) => dirStats({
-    backend: await backendForMount(env, mount),
-    prefix: mount.rootPrefix,
-  }, '')));
+  const results = await Promise.all(
+    selected.map(async (mount) =>
+      dirStats(
+        {
+          backend: await backendForMount(env, mount),
+          prefix: mount.rootPrefix,
+        },
+        '',
+      ),
+    ),
+  );
   return {
     bytes: results.reduce((sum, item) => sum + item.bytes, 0),
     files: results.reduce((sum, item) => sum + item.files, 0),
@@ -231,19 +246,21 @@ async function requireUploadToken(
   allowInactive = false,
 ): Promise<{ token: UploadToken; mount: ResolvedMount }> {
   const token = await verifyJson<UploadToken>(env.SESSION_SECRET, url.searchParams.get('token'));
-  if (!token || token.typ !== 'upload' || (token.space ?? 'public') !== space
-    || (token.accountId ?? ADMIN_ACCOUNT_ID) !== accountId
-    || (!allowExpired && token.exp <= Math.floor(Date.now() / 1000))
-    || !token.m) {
+  if (
+    !token ||
+    token.typ !== 'upload' ||
+    (token.space ?? 'public') !== space ||
+    (token.accountId ?? ADMIN_ACCOUNT_ID) !== accountId ||
+    (!allowExpired && token.exp <= Math.floor(Date.now() / 1000)) ||
+    !token.m
+  ) {
     throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
   }
-  if (space === 'private' && (!token.ownerId || !token.privateUpload
-    || token.privateUpload.ownerId !== token.ownerId)) {
+  if (space === 'private' && (!token.ownerId || !token.privateUpload || token.privateUpload.ownerId !== token.ownerId)) {
     throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
   }
   const mount = await driveState(env).mountById(token.m);
-  if (!mount || mount.space !== space
-    || (space === 'private' && token.privateUpload?.mountId !== mount.id)) {
+  if (!mount || mount.space !== space || (space === 'private' && token.privateUpload?.mountId !== mount.id)) {
     throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
   }
   if (!allowInactive) {
@@ -263,8 +280,13 @@ function privateCursor(raw: string | null): PrivateCursor | null {
   if (raw === null) return null;
   try {
     const value = JSON.parse(raw) as PrivateCursor;
-    if (typeof value?.name === 'string' && value.name.length > 0 && value.name.length <= 255
-      && (value.type === 'file' || value.type === 'folder')) return value;
+    if (
+      typeof value?.name === 'string' &&
+      value.name.length > 0 &&
+      value.name.length <= 255 &&
+      (value.type === 'file' || value.type === 'folder')
+    )
+      return value;
   } catch {
     // Invalid cursors share the same response.
   }
@@ -275,9 +297,17 @@ function browseOptions(params: URLSearchParams): BrowseOptions {
   const sort = params.get('sort') ?? 'name';
   const order = params.get('order') ?? 'asc';
   const filter = params.get('filter') ?? 'all';
-  if ((sort !== 'name' && sort !== 'modified' && sort !== 'size') || (order !== 'asc' && order !== 'desc')
-    || (filter !== 'all' && filter !== 'folder' && filter !== 'image' && filter !== 'video'
-      && filter !== 'audio' && filter !== 'doc' && filter !== 'archive')) {
+  if (
+    (sort !== 'name' && sort !== 'modified' && sort !== 'size') ||
+    (order !== 'asc' && order !== 'desc') ||
+    (filter !== 'all' &&
+      filter !== 'folder' &&
+      filter !== 'image' &&
+      filter !== 'video' &&
+      filter !== 'audio' &&
+      filter !== 'doc' &&
+      filter !== 'archive')
+  ) {
     throw new HttpError(400, 'BAD_BROWSE_OPTIONS');
   }
   return { sort, order, filter };
@@ -300,7 +330,8 @@ const PUBLIC_SEARCH_LIMIT = 150;
 async function publicSearch(env: Env, folder: string, query: string) {
   const mounts = folder ? [] : await driveState(env).listMounts('public', true);
   const reserved = new Set(mounts.filter(({ name }) => name !== ROOT_MOUNT_NAME).map(({ name }) => name));
-  const targets = folder ? [await requireLocatedPath(env, 'public', folder)]
+  const targets = folder
+    ? [await requireLocatedPath(env, 'public', folder)]
     : mounts.filter(({ enabled }) => enabled).map((mount) => ({ mount, rel: '' }));
   const queue = targets.map((target) => ({ ...target, cursor: undefined as string | undefined }));
   const matches = fileNameMatcher(query);
@@ -345,7 +376,13 @@ async function limitFile(request: Request, env: Env, ip: string) {
 
 const privateReadRoutes = new Set(['/api/list', '/api/search', '/api/size', '/api/readme']);
 const privateWriteRoutes = new Set([
-  '/api/mkdir', '/api/file', '/api/move', '/api/upload/init', '/api/upload/part', '/api/upload/complete', '/api/upload/abort',
+  '/api/mkdir',
+  '/api/file',
+  '/api/move',
+  '/api/upload/init',
+  '/api/upload/part',
+  '/api/upload/complete',
+  '/api/upload/abort',
 ]);
 
 async function handle(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -415,13 +452,16 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const body = await readJson<{ path?: string; version?: string; days?: number; password?: string }>(request);
     const path = normalizeRel(String(body.path ?? ''));
     const days = body.days ?? 7;
-    if (!path || typeof body.version !== 'string' || !body.version || ![1, 7, 30].includes(days)
-      || (body.password !== undefined && (typeof body.password !== 'string' || body.password.length > 128))) {
+    if (
+      !path ||
+      typeof body.version !== 'string' ||
+      !body.version ||
+      ![1, 7, 30].includes(days) ||
+      (body.password !== undefined && (typeof body.password !== 'string' || body.password.length > 128))
+    ) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
-    return json(await createShare(
-      env, account.id, path, body.version, days, account.id, account.username, body.password,
-    ), { status: 201 });
+    return json(await createShare(env, account.id, path, body.version, days, account.id, account.username, body.password), { status: 201 });
   }
 
   if (pathname === '/api/publish' || pathname === '/api/publish/retry') {
@@ -441,8 +481,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const source = normalizeRel(String(body.source ?? ''));
     const folder = normalizeRel(String(body.folder ?? ''));
     const name = assertObjectName(String(body.name ?? ''));
-    if (!source || typeof body.version !== 'string' || !body.version
-      || (body.overwriteVersion !== undefined && typeof body.overwriteVersion !== 'string')) {
+    if (
+      !source ||
+      typeof body.version !== 'string' ||
+      !body.version ||
+      (body.overwriteVersion !== undefined && typeof body.overwriteVersion !== 'string')
+    ) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
     const destination = folder ? `${folder}/${name}` : name;
@@ -474,9 +518,14 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       if (result.error === 'MOUNT_NOT_FOUND') throw new HttpError(404, result.error, '存储位置不存在。');
       if (result.error === 'BAD_CURSOR') throw new HttpError(400, result.error);
       return json({
-        path, entries: result.entries, rootMount: result.rootMount,
-        cursor: await writeBrowseCursor(env, scope, result.cursor
-          ? { position: result.cursor, mountRevision: result.mountRevision } : null),
+        path,
+        entries: result.entries,
+        rootMount: result.rootMount,
+        cursor: await writeBrowseCursor(
+          env,
+          scope,
+          result.cursor ? { position: result.cursor, mountRevision: result.mountRevision } : null,
+        ),
       });
     }
     const mounts = path ? [] : await driveState(env).listMounts(space, true);
@@ -531,7 +580,8 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const result = await driveState(env).searchPrivate(privateOwner.id, folder, query, after ?? '');
     if (!result) throw new HttpError(404, 'MOUNT_NOT_FOUND', '存储位置不存在。');
     return json({
-      files: result.files, complete: result.cursor === null,
+      files: result.files,
+      complete: result.cursor === null,
       cursor: await writeBrowseCursor(env, scope, result.cursor),
     });
   }
@@ -553,7 +603,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     if (action !== 'favorite' && action !== 'unfavorite' && action !== 'visit' && action !== 'clear-recent') {
       throw new HttpError(400, 'BAD_REQUEST');
     }
-    if (space !== 'public' && space !== 'private' || typeof path !== 'string') throw new HttpError(400, 'BAD_REQUEST');
+    if ((space !== 'public' && space !== 'private') || typeof path !== 'string') throw new HttpError(400, 'BAD_REQUEST');
     if (space === 'private' && !canReadPrivate) throw new HttpError(403, 'FORBIDDEN');
     const folder = normalizeRel(path);
     if (folder) {
@@ -597,9 +647,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     if (cached) return cached;
     const stats = path
       ? await (async () => {
-        const target = await resolveTarget(env, 'public', path);
-        return dirStats({ backend: target.backend, prefix: target.prefix }, target.rel);
-      })()
+          const target = await resolveTarget(env, 'public', path);
+          return dirStats({ backend: target.backend, prefix: target.prefix }, target.rel);
+        })()
       : await rootStats(env, mounts);
     const response = new Response(JSON.stringify(stats), {
       headers: {
@@ -620,15 +670,16 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const { mount, rel } = located;
     const readme = rel ? `${rel}/README.md` : 'README.md';
     const key = logicalMountPath(mount.name, readme);
-    if (!path && await driveState(env).isNamedMount(space, readme)) throw new HttpError(404, 'README_NOT_FOUND');
+    if (!path && (await driveState(env).isNamedMount(space, readme))) throw new HttpError(404, 'README_NOT_FOUND');
     let content: string | null;
     if (space === 'private') {
       const actor = await requirePermission(request, env, 'private:read');
       const owner = await resolvePrivateOwner(env, actor, url);
       const file = await driveState(env).privateFile(owner.id, catalogMountPath(mount.name, readme));
-      content = file && file.mountId === mount.id
-        ? await readObjectText(await backendForMount(env, mount), file.objectKey, 64 * 1024, file.version)
-        : null;
+      content =
+        file && file.mountId === mount.id
+          ? await readObjectText(await backendForMount(env, mount), file.objectKey, 64 * 1024, file.version)
+          : null;
     } else {
       content = await readText({ backend: await backendForMount(env, mount), prefix: mountKeyPrefix(mount) }, readme, 64 * 1024);
     }
@@ -677,7 +728,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     assertOrigin(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `join:${ip}`, ...JOIN_LIMIT });
     const body = await readJson<{
-      code?: string; username?: string; password?: string; displayName?: string;
+      code?: string;
+      username?: string;
+      password?: string;
+      displayName?: string;
     }>(request);
     const code = String(body.code ?? '');
     if (!code || code.length > 200) throw new HttpError(400, 'INVITE_INVALID', '邀请链接无效或已过期。');
@@ -826,8 +880,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       case 'role': {
         const body = await readJson<{ role?: unknown }>(request);
         const role = assertRole(body.role);
-        if (target.role === 'administrator' && role !== 'administrator'
-          && target.status === 'active' && (await state.countActiveAdmins(id)) === 0) {
+        if (
+          target.role === 'administrator' &&
+          role !== 'administrator' &&
+          target.status === 'active' &&
+          (await state.countActiveAdmins(id)) === 0
+        ) {
           throw new HttpError(409, 'LAST_ADMIN', '不能降级最后一个有效管理员。');
         }
         await state.setAccountRole(id, role);
@@ -923,7 +981,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     assertOrigin(request, env);
     await requirePermission(request, env, 'storage:manage');
     const body = await readJson<{
-      space?: string; name?: string; backendId?: string; rootPrefix?: string; writable?: boolean;
+      space?: string;
+      name?: string;
+      backendId?: string;
+      rootPrefix?: string;
+      writable?: boolean;
     }>(request);
     if (body.space !== 'public' && body.space !== 'private') {
       throw new HttpError(400, 'BAD_MOUNT_NAME', '挂载必须属于公开区或私有区。');
@@ -972,7 +1034,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       return json({ ok: true, disabled: result.value === 'DISABLED' });
     }
     const body = await readJson<{
-      name?: string; rootPrefix?: string; writable?: boolean; sortOrder?: number;
+      name?: string;
+      rootPrefix?: string;
+      writable?: boolean;
+      sortOrder?: number;
     }>(request);
     const result = await driveState(env).updateMount(id, body);
     if ('error' in result) throw new HttpError(result.status, result.error, result.message);
@@ -995,10 +1060,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const account = await requirePermission(request, env, 'passkeys:manage');
     const body = await readJson<Parameters<typeof verifyRegistration>[3]>(request);
     const credential = await verifyRegistration(request, env, account, body);
-    return json(
-      { ok: true, id: credential.id, label: credential.label },
-      { headers: { 'set-cookie': clearChallengeCookie() } },
-    );
+    return json({ ok: true, id: credential.id, label: credential.label }, { headers: { 'set-cookie': clearChallengeCookie() } });
   }
 
   if (pathname === '/api/admin/passkey/login/options') {
@@ -1058,7 +1120,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const name = assertObjectName(String(body.name ?? ''));
     const size = Number(body.size ?? 0);
     if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) {
-      throw new HttpError(400, 'BAD_SIZE', `文件大小必须大于 0，且不能超过 ${(MAX_UPLOAD_BYTES / (1024 ** 3)).toFixed(2)} GiB。`);
+      throw new HttpError(400, 'BAD_SIZE', `文件大小必须大于 0，且不能超过 ${(MAX_UPLOAD_BYTES / 1024 ** 3).toFixed(2)} GiB。`);
     }
     const { mount, rel: folder } = await requireWritablePath(env, space, dir);
     const rel = folder ? `${folder}/${name}` : name;
@@ -1072,11 +1134,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const target = space === 'private' ? await driveState(env).privateUploadTarget(owner.id, catalogPath, key, mount.id, size) : null;
     if (target?.folder) throw new HttpError(409, 'ALREADY_EXISTS', '同名文件夹已存在。');
     if (target?.parentFile) throw new HttpError(409, 'ALREADY_EXISTS', '父路径已有同名文件。');
-    const folderProbe = target
-      ? null
-      : await backend.list({ prefix: keyFor(prefix, rel, true), limit: 1 });
+    const folderProbe = target ? null : await backend.list({ prefix: keyFor(prefix, rel, true), limit: 1 });
     if (folderProbe?.objects.length) throw new HttpError(409, 'ALREADY_EXISTS', '同名文件夹已存在。');
-    if (!target && await hasFileAncestor(store, rel)) {
+    if (!target && (await hasFileAncestor(store, rel))) {
       throw new HttpError(409, 'ALREADY_EXISTS', '父路径已有同名文件。');
     }
     const publicHead = target ? null : await headFile(store, rel);
@@ -1084,16 +1144,17 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     if (target?.exceedsQuota) throw quotaExceeded();
     const expectedVersion = target ? (target.file?.version ?? null) : (publicHead?.revision ?? null);
     if (target?.owner && target.owner !== catalogPath) key = keyFor(prefix, `.versions/${crypto.randomUUID()}`);
-    const privateUpload = space === 'private'
-      ? {
-        ownerId: owner.id,
-        path: catalogPath,
-        expectedVersion,
-        writeId: crypto.randomUUID(),
-        mountId: mount.id,
-        size,
-      }
-      : undefined;
+    const privateUpload =
+      space === 'private'
+        ? {
+            ownerId: owner.id,
+            path: catalogPath,
+            expectedVersion,
+            writeId: crypto.randomUUID(),
+            mountId: mount.id,
+            size,
+          }
+        : undefined;
     const writeId = privateUpload?.writeId ?? crypto.randomUUID();
     const uploadId = await startMultipart(backend, key, rel, String(body.contentType ?? ''), {
       [PRIVATE_UPLOAD_ID]: writeId,
@@ -1167,7 +1228,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     let completed: boolean;
     if (privateUpload) {
       const result = await driveState(env).completePrivateUpload(
-        { ...privateUpload, objectKey: token.k }, token.u, normalized, mount.prefixRevision,
+        { ...privateUpload, objectKey: token.k },
+        token.u,
+        normalized,
+        mount.prefixRevision,
       );
       if (result === 'QUOTA_EXCEEDED') throw quotaExceeded();
       if (result === 'BAD_UPLOAD_TOKEN') {
@@ -1177,7 +1241,13 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       completed = result === 'OK';
     } else {
       completed = await publishQueue(env).completeUpload(
-        mount.id, token.k, token.u, normalized, mount.prefixRevision, token.expectedVersion, token.writeId,
+        mount.id,
+        token.k,
+        token.u,
+        normalized,
+        mount.prefixRevision,
+        token.expectedVersion,
+        token.writeId,
       );
     }
     if (!completed) {
@@ -1186,10 +1256,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     }
     const ownerAccount = privateUpload ? await driveState(env).getAccount(privateUpload.ownerId) : null;
     if (privateUpload && !ownerAccount) throw new HttpError(404, 'ACCOUNT_NOT_FOUND', '账号不存在。');
-    const rel = token.k.slice(mountKeyPrefix(
-      mount,
-      space === 'private' ? ownerAccount!.username : undefined,
-    ).length);
+    const rel = token.k.slice(mountKeyPrefix(mount, space === 'private' ? ownerAccount!.username : undefined).length);
     return json({ ok: true, path: privateUpload ? logicalCatalogPath(privateUpload.path) : logicalMountPath(mount.name, rel) });
   }
 
@@ -1229,19 +1296,27 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     assertOrigin(request, env);
     const account = await requirePermission(request, env, 'private:manage');
     const owner = await resolvePrivateOwner(env, account, url);
-    const { files, folder } = await readJson<{ files?: Array<{ path?: string; version?: string; name?: string }>; folder?: string }>(request);
+    const { files, folder } = await readJson<{ files?: Array<{ path?: string; version?: string; name?: string }>; folder?: string }>(
+      request,
+    );
     if (!Array.isArray(files) || !files.length || files.length > 100 || typeof folder !== 'string') {
       throw new HttpError(400, 'BAD_REQUEST');
     }
     const dir = normalizeRel(folder);
     const { mount, rel: destinationFolder } = await requireWritablePath(env, 'private', dir);
-    const reserved = mount.name === ROOT_MOUNT_NAME
-      ? new Set((await driveState(env).listMounts('private', true)).map(({ name }) => name))
-      : new Set<string>();
+    const reserved =
+      mount.name === ROOT_MOUNT_NAME
+        ? new Set((await driveState(env).listMounts('private', true)).map(({ name }) => name))
+        : new Set<string>();
     const prefix = mountKeyPrefix(mount, owner.username);
     const moves = files.map((file) => {
-      if (typeof file?.path !== 'string' || typeof file.version !== 'string' || !file.version
-        || (file.name !== undefined && typeof file.name !== 'string')) throw new HttpError(400, 'BAD_REQUEST');
+      if (
+        typeof file?.path !== 'string' ||
+        typeof file.version !== 'string' ||
+        !file.version ||
+        (file.name !== undefined && typeof file.name !== 'string')
+      )
+        throw new HttpError(400, 'BAD_REQUEST');
       const source = normalizeRel(file.path);
       if (!source) throw new HttpError(400, 'BAD_PATH');
       const sourceRel = mountRelativePath(mount.name, source);
@@ -1258,8 +1333,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
         version: file.version,
       };
     });
-    if (new Set(moves.map(({ source }) => source)).size !== moves.length
-      || new Set(moves.map(({ destination }) => destination)).size !== moves.length) {
+    if (
+      new Set(moves.map(({ source }) => source)).size !== moves.length ||
+      new Set(moves.map(({ destination }) => destination)).size !== moves.length
+    ) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
     const result = await driveState(env).movePrivateFiles(owner.id, moves, mount.id, mount.prefixRevision);
@@ -1279,7 +1356,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       const { mount, rel } = await requireWritablePath(env, 'private', path);
       if (!rel) throw new HttpError(400, 'BAD_REQUEST', '不能删除存储位置本身。');
       const result = await driveState(env).deletePrivate(
-        owner.id, catalogMountPath(mount.name, rel), Boolean(body.folder), mount.id, mount.prefixRevision,
+        owner.id,
+        catalogMountPath(mount.name, rel),
+        Boolean(body.folder),
+        mount.id,
+        mount.prefixRevision,
       );
       if (result !== 'OK') throw new HttpError(result === 'FILE_NOT_FOUND' ? 404 : 409, result);
       return json({ ok: true, path, parent: parentRel(path) });
@@ -1314,9 +1395,6 @@ export default {
 
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const now = Date.now();
-    ctx.waitUntil(Promise.all([
-      env.DRIVE_STATE.getByName('owner').cleanup(now),
-      env.PUBLISH_QUEUE.getByName('public').cleanup(now),
-    ]));
+    ctx.waitUntil(Promise.all([env.DRIVE_STATE.getByName('owner').cleanup(now), env.PUBLISH_QUEUE.getByName('public').cleanup(now)]));
   },
 } satisfies ExportedHandler<Env>;

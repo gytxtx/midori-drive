@@ -1,15 +1,3 @@
-import { useEffect, useState } from 'react';
-import {
-  Box,
-  Button,
-  IconButton,
-  LinearProgress,
-  Menu,
-  MenuItem,
-  Select,
-  Tooltip,
-  Typography,
-} from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
@@ -25,6 +13,8 @@ import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
+import { Box, Button, IconButton, LinearProgress, Menu, MenuItem, Select, Tooltip, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useConfig } from '../config';
@@ -66,11 +56,7 @@ const navSx = (active: boolean) => ({
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <Typography
-      variant="overline"
-      color="text.secondary"
-      sx={{ display: 'block', px: 2, pt: 1.5, pb: 0.5, letterSpacing: '0.06em' }}
-    >
+    <Typography variant="overline" color="text.secondary" sx={{ display: 'block', px: 2, pt: 1.5, pb: 0.5, letterSpacing: '0.06em' }}>
       {children}
     </Typography>
   );
@@ -96,17 +82,19 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
   const canManage = canManageAccounts || canManageStorage;
   const canUploadPrivate = hasPermission(session, 'private:upload');
   const hasActivityLinks =
-    hasPermission(session, 'shortcuts:manage') ||
-    hasPermission(session, 'shares:manage') ||
-    hasPermission(session, 'publish:manage');
+    hasPermission(session, 'shortcuts:manage') || hasPermission(session, 'shares:manage') || hasPermission(session, 'publish:manage');
 
   useEffect(() => {
     if (!canManageAccounts) return;
     let cancelled = false;
     api<{ accounts: AccountSummary[] }>('/api/admin/accounts')
-      .then((data) => { if (!cancelled) setAccounts(data.accounts); })
+      .then((data) => {
+        if (!cancelled) setAccounts(data.accounts);
+      })
       .catch(() => undefined);
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [canManageAccounts]);
 
   const switchAccount = (accountId: string) => {
@@ -126,17 +114,11 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
   const usageBytes = usage?.bytes ?? 0;
   const quotaBytes = session.authenticated ? (session.quotaBytes ?? null) : null;
   const hasQuota = quotaBytes !== null;
-  const usageRatio = hasQuota
-    ? (quotaBytes <= 0 ? (usageBytes > 0 ? 1 : 0) : Math.min(1, usageBytes / quotaBytes))
-    : 0;
+  const usageRatio = hasQuota ? (quotaBytes <= 0 ? (usageBytes > 0 ? 1 : 0) : Math.min(1, usageBytes / quotaBytes)) : 0;
   const usagePercent = hasQuota && usage ? Math.round(usageRatio * 100) : null;
-  const usagePercentLabel = usagePercent === null
-    ? null
-    : usagePercent === 0 && usageBytes > 0 ? '<1%' : `${usagePercent}%`;
+  const usagePercentLabel = usagePercent === null ? null : usagePercent === 0 && usageBytes > 0 ? '<1%' : `${usagePercent}%`;
   const quotaWarning = usageRatio >= 0.9;
-  const quotaCaption = hasQuota
-    ? `限额 ${formatBytes(quotaBytes)}`
-    : session.authenticated ? '未设置容量限额' : '公开区不限额';
+  const quotaCaption = hasQuota ? `限额 ${formatBytes(quotaBytes)}` : session.authenticated ? '未设置容量限额' : '公开区不限额';
 
   const closeMenu = () => setNewAnchor(null);
 
@@ -266,7 +248,11 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         </Menu>
       </Box>
 
-      <Box component="nav" aria-label="主导航" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, flex: 1, minHeight: 0, overflowY: 'auto' }}>
+      <Box
+        component="nav"
+        aria-label="主导航"
+        sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, flex: 1, minHeight: 0, overflowY: 'auto' }}
+      >
         <SectionLabel>空间</SectionLabel>
         <Box component={RouterLink} to="/" onClick={onNavigate} aria-current={onFiles ? 'page' : undefined} sx={navSx(onFiles)}>
           {onFiles ? <FolderRoundedIcon sx={{ fontSize: 21 }} /> : <FolderOutlinedIcon sx={{ fontSize: 21 }} />}
@@ -276,7 +262,13 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         </Box>
 
         {hasPermission(session, 'private:read') && (
-          <Box component={RouterLink} to="/private" onClick={onNavigate} aria-current={onPrivate && !selectedAccount ? 'page' : undefined} sx={navSx(onPrivate && !selectedAccount)}>
+          <Box
+            component={RouterLink}
+            to="/private"
+            onClick={onNavigate}
+            aria-current={onPrivate && !selectedAccount ? 'page' : undefined}
+            sx={navSx(onPrivate && !selectedAccount)}
+          >
             {onPrivate ? <LockRoundedIcon sx={{ fontSize: 21 }} /> : <LockOutlinedIcon sx={{ fontSize: 21 }} />}
             <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               我的空间
@@ -317,17 +309,35 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
           <>
             <SectionLabel>常用与活动</SectionLabel>
             {hasPermission(session, 'shortcuts:manage') && (
-              <Box component={RouterLink} to="/shortcuts" onClick={onNavigate} aria-current={pathname === '/shortcuts' ? 'page' : undefined} sx={navSx(pathname === '/shortcuts')}>
+              <Box
+                component={RouterLink}
+                to="/shortcuts"
+                onClick={onNavigate}
+                aria-current={pathname === '/shortcuts' ? 'page' : undefined}
+                sx={navSx(pathname === '/shortcuts')}
+              >
                 <StarOutlineRoundedIcon sx={{ fontSize: 21 }} /> 收藏与最近
               </Box>
             )}
             {hasPermission(session, 'shares:manage') && (
-              <Box component={RouterLink} to="/shares" onClick={onNavigate} aria-current={pathname === '/shares' ? 'page' : undefined} sx={navSx(pathname === '/shares')}>
+              <Box
+                component={RouterLink}
+                to="/shares"
+                onClick={onNavigate}
+                aria-current={pathname === '/shares' ? 'page' : undefined}
+                sx={navSx(pathname === '/shares')}
+              >
                 <ShareOutlinedIcon sx={{ fontSize: 21 }} /> 我的分享
               </Box>
             )}
             {hasPermission(session, 'publish:manage') && (
-              <Box component={RouterLink} to="/publish" onClick={onNavigate} aria-current={pathname === '/publish' ? 'page' : undefined} sx={navSx(pathname === '/publish')}>
+              <Box
+                component={RouterLink}
+                to="/publish"
+                onClick={onNavigate}
+                aria-current={pathname === '/publish' ? 'page' : undefined}
+                sx={navSx(pathname === '/publish')}
+              >
                 <PublishRoundedIcon sx={{ fontSize: 21 }} /> 发布任务
               </Box>
             )}
@@ -391,9 +401,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
               value={usagePercent ?? 0}
               aria-label={`${usageLabel}容量使用`}
               aria-valuetext={
-                usage
-                  ? `已用 ${formatBytes(usageBytes)}，限额 ${formatBytes(quotaBytes)}`
-                  : `限额 ${formatBytes(quotaBytes)}，正在统计用量`
+                usage ? `已用 ${formatBytes(usageBytes)}，限额 ${formatBytes(quotaBytes)}` : `限额 ${formatBytes(quotaBytes)}，正在统计用量`
               }
               sx={{
                 mt: 1,
@@ -415,9 +423,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
             {quotaCaption}
           </Typography>
           <Typography component="p" variant="caption" color="text.secondary" className="md-tabular" sx={{ display: 'block', mt: 0.25 }}>
-            {usage
-              ? `${usage.files} 个文件，${usage.folders} 个文件夹${usage.complete ? '' : '（部分）'}`
-              : '正在读取存储用量'}
+            {usage ? `${usage.files} 个文件，${usage.folders} 个文件夹${usage.complete ? '' : '（部分）'}` : '正在读取存储用量'}
           </Typography>
         </Box>
       </Box>

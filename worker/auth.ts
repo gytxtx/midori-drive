@@ -1,8 +1,8 @@
-import { permissionsForRole, type Permission } from '../shared/access';
-import { ADMIN_ACCOUNT_ID, type Account } from './accounts';
-import { HttpError, getCookie } from './http';
+import { type Permission, permissionsForRole } from '../shared/access';
+import { type Account, ADMIN_ACCOUNT_ID } from './accounts';
 import { bytesToHex, hexToBytes, signJson, timingSafeEqual, verifyJson } from './crypto';
 import { driveState } from './drive-state';
+import { getCookie, HttpError } from './http';
 import type { Env } from './types';
 
 export const SESSION_COOKIE = 'md_session';
@@ -35,18 +35,8 @@ function parseHash(stored: string): { iterations: number; salt: Uint8Array; hash
 }
 
 async function derive(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(password),
-    'PBKDF2',
-    false,
-    ['deriveBits'],
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
-    key,
-    256,
-  );
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, key, 256);
   return new Uint8Array(bits);
 }
 
@@ -78,13 +68,20 @@ export async function createSession(env: Env, accountId: string): Promise<string
 
 export async function getSession(req: Request, env: Env): Promise<Session | null> {
   const payload = await verifyJson<SessionPayload>(env.SESSION_SECRET, getCookie(req, SESSION_COOKIE));
-  if (!payload?.id || typeof payload.id !== 'string' || typeof payload.sub !== 'string'
-    || !Number.isSafeInteger(payload.exp) || payload.exp * 1000 <= Date.now()) return null;
-  const accountId = payload.typ === 'session-v3'
-    ? payload.sub
-    : payload.typ === 'session-v2' && (payload.sub === env.ADMIN_USERNAME || payload.sub === ADMIN_ACCOUNT_ID)
-      ? ADMIN_ACCOUNT_ID
-      : null;
+  if (
+    !payload?.id ||
+    typeof payload.id !== 'string' ||
+    typeof payload.sub !== 'string' ||
+    !Number.isSafeInteger(payload.exp) ||
+    payload.exp * 1000 <= Date.now()
+  )
+    return null;
+  const accountId =
+    payload.typ === 'session-v3'
+      ? payload.sub
+      : payload.typ === 'session-v2' && (payload.sub === env.ADMIN_USERNAME || payload.sub === ADMIN_ACCOUNT_ID)
+        ? ADMIN_ACCOUNT_ID
+        : null;
   if (!accountId) return null;
   const account = await driveState(env).getSessionAccount(payload.id, accountId);
   return account ? { id: payload.id, exp: payload.exp, account } : null;
@@ -107,6 +104,8 @@ export async function requirePermission(req: Request, env: Env, permission: Perm
 export function assertOrigin(req: Request, env: Env): void {
   const origin = req.headers.get('origin');
   if (!origin) throw new HttpError(403, 'ORIGIN_REQUIRED');
-  const allowed = env.ALLOWED_ORIGINS.split(',').map((item) => item.trim()).filter(Boolean);
+  const allowed = env.ALLOWED_ORIGINS.split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
   if (!allowed.includes(origin)) throw new HttpError(403, 'ORIGIN_NOT_ALLOWED');
 }

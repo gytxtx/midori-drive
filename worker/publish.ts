@@ -1,17 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import { addAccountColumn } from './accounts';
+import { metadataValue, PUBLISH_ID_METADATA, type PutOptions, type UploadedPart, WRITE_ID_METADATA } from './backends';
 import { driveState } from './drive-state';
-import { PRIVATE_UPLOAD_ID } from './private-catalog';
-import { keyFor } from './paths';
-import { hasFileAncestor, headFile, type StorageRef } from './r2';
-import {
-  PUBLISH_ID_METADATA,
-  WRITE_ID_METADATA,
-  metadataValue,
-  type PutOptions,
-  type UploadedPart,
-} from './backends';
 import { catalogMountPath, logicalMountPath, mountRelativePath } from './mounts';
+import { keyFor } from './paths';
+import { PRIVATE_UPLOAD_ID } from './private-catalog';
+import { hasFileAncestor, headFile, type StorageRef } from './r2';
 import { backendForMount } from './storage-runtime';
 import type { Env } from './types';
 
@@ -74,7 +68,12 @@ export class PublishQueue extends DurableObject<Env> {
       status TEXT NOT NULL, error TEXT, createdAt INTEGER NOT NULL, createdBy TEXT NOT NULL
     )`);
     addAccountColumn(this.sql, 'jobs', 'createdBy');
-    const columns = new Set(this.sql.exec<{ name: string }>('PRAGMA table_info(jobs)').toArray().map(({ name }) => name));
+    const columns = new Set(
+      this.sql
+        .exec<{ name: string }>('PRAGMA table_info(jobs)')
+        .toArray()
+        .map(({ name }) => name),
+    );
     if (!columns.has('sourceKey')) this.sql.exec('ALTER TABLE jobs ADD COLUMN sourceKey TEXT');
     if (!columns.has('sourceMountId')) {
       this.sql.exec(`ALTER TABLE jobs ADD COLUMN sourceMountId TEXT NOT NULL DEFAULT '${DEFAULT_SOURCE_MOUNT}'`);
@@ -83,7 +82,8 @@ export class PublishQueue extends DurableObject<Env> {
       this.sql.exec(`ALTER TABLE jobs ADD COLUMN destinationMountId TEXT NOT NULL DEFAULT '${DEFAULT_DESTINATION_MOUNT}'`);
     }
     if (!columns.has('sourcePrefixRevision')) this.sql.exec('ALTER TABLE jobs ADD COLUMN sourcePrefixRevision INTEGER NOT NULL DEFAULT 0');
-    if (!columns.has('destinationPrefixRevision')) this.sql.exec('ALTER TABLE jobs ADD COLUMN destinationPrefixRevision INTEGER NOT NULL DEFAULT 0');
+    if (!columns.has('destinationPrefixRevision'))
+      this.sql.exec('ALTER TABLE jobs ADD COLUMN destinationPrefixRevision INTEGER NOT NULL DEFAULT 0');
     if (!columns.has('destinationKey')) this.sql.exec('ALTER TABLE jobs ADD COLUMN destinationKey TEXT');
     if (!columns.has('ownerId')) {
       this.sql.exec("ALTER TABLE jobs ADD COLUMN ownerId TEXT NOT NULL DEFAULT 'owner'");
@@ -151,32 +151,47 @@ export class PublishQueue extends DurableObject<Env> {
 
     const id = crypto.randomUUID();
     const partSize = Math.max(25, Math.ceil(file.size / (10_000 * MEBIBYTE))) * MEBIBYTE;
-    const job = this.sql.exec<Job>(
-      `INSERT INTO jobs (id, ownerId, source, sourceMountId, sourcePrefixRevision, sourceKey, sourceVersion,
+    const job = this.sql
+      .exec<Job>(
+        `INSERT INTO jobs (id, ownerId, source, sourceMountId, sourcePrefixRevision, sourceKey, sourceVersion,
          destination, destinationMountId, destinationPrefixRevision, destinationKey,
          destinationVersion, size, copied, partSize, status, createdAt, createdBy)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'queued', ?, ?) RETURNING *`,
-      id, ownerId, source, sourceTarget.mount.id, sourceTarget.mount.prefixRevision, reference.objectKey, file.revision,
-      destination, destinationTarget.mount.id, destinationTarget.mount.prefixRevision,
-      keyFor(destinationStore.prefix, destinationTarget.rel), existing?.revision ?? null, file.size, partSize, Date.now(), createdBy,
-    ).one();
+        id,
+        ownerId,
+        source,
+        sourceTarget.mount.id,
+        sourceTarget.mount.prefixRevision,
+        reference.objectKey,
+        file.revision,
+        destination,
+        destinationTarget.mount.id,
+        destinationTarget.mount.prefixRevision,
+        keyFor(destinationStore.prefix, destinationTarget.rel),
+        existing?.revision ?? null,
+        file.size,
+        partSize,
+        Date.now(),
+        createdBy,
+      )
+      .one();
     await this.wake();
     return { job: jobView(job) };
   }
 
   listJobs(before: number | null) {
-    const rows = this.sql.exec<Job>(
-      'SELECT * FROM jobs WHERE seq < ? ORDER BY seq DESC LIMIT 21', before ?? Number.MAX_SAFE_INTEGER,
-    ).toArray();
+    const rows = this.sql
+      .exec<Job>('SELECT * FROM jobs WHERE seq < ? ORDER BY seq DESC LIMIT 21', before ?? Number.MAX_SAFE_INTEGER)
+      .toArray();
     return { jobs: rows.slice(0, 20).map(jobView), cursor: rows.length > 20 ? rows[19].seq : null };
   }
 
   cleanup(now = Date.now()): void {
     const cutoff = now - 30 * 86_400_000;
     this.ctx.storage.transactionSync(() => {
-      const old = this.sql.exec<{ id: string }>(
-        "SELECT id FROM jobs WHERE status IN ('completed', 'failed') AND createdAt <= ? LIMIT 500", cutoff,
-      ).toArray();
+      const old = this.sql
+        .exec<{ id: string }>("SELECT id FROM jobs WHERE status IN ('completed', 'failed') AND createdAt <= ? LIMIT 500", cutoff)
+        .toArray();
       for (const { id } of old) {
         this.sql.exec('DELETE FROM parts WHERE jobId = ?', id);
         this.sql.exec('DELETE FROM jobs WHERE id = ?', id);
@@ -207,13 +222,27 @@ export class PublishQueue extends DurableObject<Env> {
         `UPDATE jobs
          SET source = CASE WHEN source = ? THEN ? ELSE ? || substr(source, length(?) + 1) END
          WHERE sourceMountId = ? AND (source = ? OR substr(source, 1, length(?)) = ?)`,
-        oldBase, newBase, newPrefix, oldPrefix, mountId, oldBase, oldPrefix, oldPrefix,
+        oldBase,
+        newBase,
+        newPrefix,
+        oldPrefix,
+        mountId,
+        oldBase,
+        oldPrefix,
+        oldPrefix,
       );
       this.sql.exec(
         `UPDATE jobs
          SET destination = CASE WHEN destination = ? THEN ? ELSE ? || substr(destination, length(?) + 1) END
          WHERE destinationMountId = ? AND (destination = ? OR substr(destination, 1, length(?)) = ?)`,
-        oldBase, newBase, newPrefix, oldPrefix, mountId, oldBase, oldPrefix, oldPrefix,
+        oldBase,
+        newBase,
+        newPrefix,
+        oldPrefix,
+        mountId,
+        oldBase,
+        oldPrefix,
+        oldPrefix,
       );
     });
   }
@@ -305,12 +334,13 @@ export class PublishQueue extends DurableObject<Env> {
     if (!sourceRel) throw new PublishFailure('SOURCE_CHANGED');
     const targetKey = job.destinationKey ?? (destinationRel ? keyFor(destinationStore.prefix, destinationRel) : null);
     if (!targetKey) throw new PublishFailure('DESTINATION_NOT_FOUND');
-    const canServerCopy = job.size > 0
-      && job.size <= 5 * 1024 ** 3
-      && sourceMount.backendId === destinationMount.backendId
-      && sourceBackend.capabilities.has('serverSideCopy')
-      && typeof sourceBackend.copy === 'function'
-      && sourceKey !== targetKey;
+    const canServerCopy =
+      job.size > 0 &&
+      job.size <= 5 * 1024 ** 3 &&
+      sourceMount.backendId === destinationMount.backendId &&
+      sourceBackend.capabilities.has('serverSideCopy') &&
+      typeof sourceBackend.copy === 'function' &&
+      sourceKey !== targetKey;
 
     if (!job.uploadId || job.copied === job.size) {
       await this.serializePublicWrite(job.destinationMountId, targetKey, async () => {
@@ -346,9 +376,9 @@ export class PublishQueue extends DurableObject<Env> {
           const uploadId = await destinationStore.backend.createMultipart(targetKey, metadata);
           this.sql.exec("UPDATE jobs SET uploadId = ?, status = 'copying' WHERE id = ?", uploadId, job.id);
         } else {
-          const parts = this.sql.exec<{ partNumber: number; etag: string }>(
-            'SELECT partNumber, etag FROM parts WHERE jobId = ? ORDER BY partNumber', job.id,
-          ).toArray();
+          const parts = this.sql
+            .exec<{ partNumber: number; etag: string }>('SELECT partNumber, etag FROM parts WHERE jobId = ? ORDER BY partNumber', job.id)
+            .toArray();
           await destinationStore.backend.completeMultipart(targetKey, job.uploadId, parts);
           this.finish(job);
         }
@@ -373,9 +403,7 @@ export class PublishQueue extends DurableObject<Env> {
   async alarm() {
     // A backup wakeup preserves progress if the object restarts during the copy.
     await this.ctx.storage.setAlarm(Date.now() + 120_000);
-    const job = this.sql.exec<Job>(
-      "SELECT * FROM jobs WHERE status IN ('queued', 'copying') ORDER BY seq LIMIT 1",
-    ).toArray()[0];
+    const job = this.sql.exec<Job>("SELECT * FROM jobs WHERE status IN ('queued', 'copying') ORDER BY seq LIMIT 1").toArray()[0];
     if (job) {
       try {
         await this.copy(job);
@@ -384,11 +412,13 @@ export class PublishQueue extends DurableObject<Env> {
         if (!(error instanceof PublishFailure)) console.error('Publish copy failed', job.id, error);
         this.sql.exec("UPDATE jobs SET status = 'failed', error = ? WHERE id = ?", code, job.id);
         if (job.uploadId) {
-          const destinationMount = await driveState(this.env).mountById(job.destinationMountId).catch(() => null);
+          const destinationMount = await driveState(this.env)
+            .mountById(job.destinationMountId)
+            .catch(() => null);
           const rel = destinationMount ? mountRelativePath(destinationMount.name, job.destination) : null;
-          const key = job.destinationKey ?? (destinationMount?.prefixRevision === job.destinationPrefixRevision && rel
-            ? keyFor(destinationMount.rootPrefix, rel)
-            : null);
+          const key =
+            job.destinationKey ??
+            (destinationMount?.prefixRevision === job.destinationPrefixRevision && rel ? keyFor(destinationMount.rootPrefix, rel) : null);
           if (destinationMount && key) {
             const backend = await backendForMount(this.env, destinationMount);
             await backend.abortMultipart(key, job.uploadId).catch(() => undefined);

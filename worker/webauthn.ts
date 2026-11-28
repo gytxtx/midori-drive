@@ -1,14 +1,6 @@
-import { HttpError, serializeCookie, getCookie, requestOrigin } from './http';
-import { ADMIN_ACCOUNT_ID, type Account } from './accounts';
-import {
-  b64uToBytes,
-  bytesToB64u,
-  randomBytes,
-  sha256,
-  signJson,
-  timingSafeEqual,
-  verifyJson,
-} from './crypto';
+import { type Account, ADMIN_ACCOUNT_ID } from './accounts';
+import { b64uToBytes, bytesToB64u, randomBytes, sha256, signJson, timingSafeEqual, verifyJson } from './crypto';
+import { getCookie, HttpError, requestOrigin, serializeCookie } from './http';
 import type { Env } from './types';
 
 const encoder = new TextEncoder();
@@ -69,8 +61,7 @@ function decodeCbor(input: Uint8Array, start = 0): { value: Cbor; offset: number
     }
     if (info === 26) {
       ensure(4);
-      const value =
-        ((input[offset] << 24) | (input[offset + 1] << 16) | (input[offset + 2] << 8) | input[offset + 3]) >>> 0;
+      const value = ((input[offset] << 24) | (input[offset + 1] << 16) | (input[offset + 2] << 8) | input[offset + 3]) >>> 0;
       offset += 4;
       return value;
     }
@@ -216,12 +207,7 @@ function es256SignatureToRaw(der: Uint8Array): Uint8Array {
   return raw;
 }
 
-function parseClientData(
-  encoded: string,
-  expectedType: string,
-  expectedChallenge: string,
-  expectedOrigin: string,
-): void {
+function parseClientData(encoded: string, expectedType: string, expectedChallenge: string, expectedOrigin: string): void {
   let data: { type?: string; challenge?: string; origin?: string };
   try {
     data = JSON.parse(new TextDecoder().decode(b64uToBytes(encoded)));
@@ -265,8 +251,7 @@ export async function listCredentials(env: Env, accountId: string): Promise<Stor
   const ids = await readIndex(env, accountId);
   if (ids.length === 0) return [];
   const credentials = await Promise.all(ids.map((id) => env.AUTH.get(`passkey:${id}`, 'json')));
-  return credentials.filter((value): value is StoredCredential =>
-    Boolean(value) && (value as StoredCredential).accountId === accountId);
+  return credentials.filter((value): value is StoredCredential => Boolean(value) && (value as StoredCredential).accountId === accountId);
 }
 
 async function saveCredential(env: Env, credential: StoredCredential): Promise<void> {
@@ -488,13 +473,9 @@ export async function verifyAuthentication(
 
   const signatureBytes = b64uToBytes(signature);
   const verificationSignature = credential.alg === -7 ? es256SignatureToRaw(signatureBytes) : signatureBytes;
-  const key = await crypto.subtle.importKey(
-    'jwk',
-    credential.jwk as unknown as JsonWebKey,
-    importParams(credential.alg) as never,
-    false,
-    ['verify'],
-  );
+  const key = await crypto.subtle.importKey('jwk', credential.jwk as unknown as JsonWebKey, importParams(credential.alg) as never, false, [
+    'verify',
+  ]);
   const valid = await crypto.subtle.verify(
     verifyParams(credential.alg) as never,
     key,

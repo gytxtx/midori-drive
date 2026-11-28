@@ -16,11 +16,5 @@
       "@/*": ["web/src/*"]
     }
   },
-  "include": [
-    "tests/unit/shared/**/*.ts",
-    "tests/unit/worker/**/*.ts",
-    "tests/integration/**/*.ts",
-    "worker/**/*.ts",
-    "shared/**/*.ts"
-  ]
+  "include": ["tests/unit/shared/**/*.ts", "tests/unit/worker/**/*.ts", "tests/integration/**/*.ts", "worker/**/*.ts", "shared/**/*.ts"]
 }

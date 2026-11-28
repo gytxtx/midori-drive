@@ -22,7 +22,9 @@ export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
 
 export function normalizeUsername(raw: string): string {
-  return String(raw ?? '').trim().toLowerCase();
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase();
 }
 
 export function assertUsername(raw: string): string {
@@ -63,11 +65,7 @@ export function quotaExceeded(): HttpError {
   return new HttpError(409, 'QUOTA_EXCEEDED', '私有空间剩余容量不足，请释放空间或联系管理员调整限额。');
 }
 
-export function addAccountColumn(
-  sql: SqlStorage,
-  table: 'sessions' | 'shares' | 'jobs',
-  column: 'accountId' | 'createdBy',
-): void {
+export function addAccountColumn(sql: SqlStorage, table: 'sessions' | 'shares' | 'jobs', column: 'accountId' | 'createdBy'): void {
   const columns = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
   if (!columns.some((entry) => entry.name === column)) {
     // All records from the single-account version belong to the configured administrator.

@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
+import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Alert,
   Box,
@@ -12,10 +15,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
-import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
-import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { postJson } from '../api';
 import { useConfig } from '../config';
@@ -171,7 +171,10 @@ export default function JoinPage() {
               </Button>
 
               <Typography variant="caption" color="text.secondary" textAlign="center">
-                已有账号？<Link to="/login" style={{ color: 'var(--md-sys-color-primary)', fontWeight: 500 }}>返回登录</Link>
+                已有账号？
+                <Link to="/login" style={{ color: 'var(--md-sys-color-primary)', fontWeight: 500 }}>
+                  返回登录
+                </Link>
               </Typography>
             </Stack>
           </CardContent>

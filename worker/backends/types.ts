@@ -6,11 +6,7 @@
  * existing invariants (path identity, `.versions` avoidance, DO serialization)
  * stay in application code.
  */
-export type BackendCapability =
-  | 'multipart'
-  | 'listWithMetadata'
-  | 'serverSideCopy'
-  | 'batchDelete';
+export type BackendCapability = 'multipart' | 'listWithMetadata' | 'serverSideCopy' | 'batchDelete';
 
 /** A single object observation. `revision` is the app-level identity token. */
 export interface ObjectMeta {

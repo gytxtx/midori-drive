@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_ACCOUNT_ID,
-  PASSWORD_MAX_LENGTH,
-  PASSWORD_MIN_LENGTH,
   assertDisplayName,
   assertPassword,
   assertQuotaBytes,
   assertUsername,
   normalizeUsername,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
   quotaExceeded,
 } from '../../../worker/accounts';
 import { HttpError } from '../../../worker/http';

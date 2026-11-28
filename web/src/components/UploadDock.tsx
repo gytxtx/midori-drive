@@ -1,12 +1,12 @@
-import { useState } from 'react';
-import { Alert, Box, Button, Collapse, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
-import { useUploadQueue, type UploadItem } from '../upload-queue';
+import { Alert, Box, Button, Collapse, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
+import { useState } from 'react';
+import { type UploadItem, useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
 
 function statusText(item: UploadItem): string {
@@ -100,9 +100,7 @@ export default function UploadDock() {
         )}
       </Box>
 
-      {busy && collapsed && (
-        <LinearProgress variant="determinate" value={overallProgress} sx={{ height: 3, borderRadius: 0 }} />
-      )}
+      {busy && collapsed && <LinearProgress variant="determinate" value={overallProgress} sx={{ height: 3, borderRadius: 0 }} />}
 
       <Collapse in={!collapsed}>
         {notice && (
@@ -136,15 +134,12 @@ export default function UploadDock() {
                       </Typography>
                     </Box>
                     {(item.status === 'uploading' || item.status === 'queued') && (
-                      <LinearProgress
-                        variant="determinate"
-                        value={Math.round(item.progress * 100)}
-                        sx={{ mt: 0.75 }}
-                      />
+                      <LinearProgress variant="determinate" value={Math.round(item.progress * 100)} sx={{ mt: 0.75 }} />
                     )}
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 0.35, gap: 1 }}>
                       <Typography variant="caption" color={item.status === 'error' ? 'error' : 'text.secondary'} noWrap>
-                        {item.error || `${item.target.space === 'private' ? '我的空间' : '公开区'}：${item.directory ? `/${item.directory}` : '根目录'}`}
+                        {item.error ||
+                          `${item.target.space === 'private' ? '我的空间' : '公开区'}：${item.directory ? `/${item.directory}` : '根目录'}`}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" className="md-tabular" sx={{ flexShrink: 0 }}>
                         {statusText(item)}

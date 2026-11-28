@@ -1,5 +1,5 @@
-import { HttpError } from './http';
 import { b64uToBytes, bytesToB64u } from './crypto';
+import { HttpError } from './http';
 
 const encoder = new TextEncoder();
 const KEY_INFO = 'midori-drive/backend-secrets/v1';

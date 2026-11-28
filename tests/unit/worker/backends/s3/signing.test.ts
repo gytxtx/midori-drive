@@ -3,10 +3,10 @@ import {
   canonicalizeS3Request,
   encodeS3Component,
   encodeS3Path,
+  type S3Credentials,
   sha256Base64,
   sha256Hex,
   signS3Headers,
-  type S3Credentials,
 } from '../../../../../worker/backends/s3/signing';
 
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -49,9 +49,7 @@ describe('hashing helpers', () => {
   it('hashes strings and bytes to hex', async () => {
     expect(await sha256Hex('')).toBe(EMPTY_SHA256);
     expect(await sha256Hex(new Uint8Array(0))).toBe(EMPTY_SHA256);
-    expect(await sha256Hex('abc')).toBe(
-      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-    );
+    expect(await sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
     const text = 'héllo';
     expect(await sha256Hex(text)).toBe(await sha256Hex(new TextEncoder().encode(text)));
   });
@@ -77,40 +75,20 @@ describe('canonicalizeS3Request', () => {
     );
     expect(signedHeaders).toBe('host;x-test');
     expect(canonicalRequest).toBe(
-      [
-        'GET',
-        '/k/a%20b.txt',
-        'a=1&a=2&empty=&z=1',
-        'host:bucket.s3.example.com',
-        'x-test:a b',
-        '',
-        'host;x-test',
-        EMPTY_SHA256,
-      ].join('\n'),
+      ['GET', '/k/a%20b.txt', 'a=1&a=2&empty=&z=1', 'host:bucket.s3.example.com', 'x-test:a b', '', 'host;x-test', EMPTY_SHA256].join('\n'),
     );
   });
 
   it('encodes query names and values, sorts duplicate values and normalizes an empty path', () => {
-    const { canonicalRequest } = canonicalizeS3Request(
-      'PUT',
-      'https://b.example.com/?b=2&a=%E6%8A%A5&a=z',
-      new Headers(),
-      'HASH',
-    );
+    const { canonicalRequest } = canonicalizeS3Request('PUT', 'https://b.example.com/?b=2&a=%E6%8A%A5&a=z', new Headers(), 'HASH');
     expect(canonicalRequest.split('\n')[1]).toBe('/');
     expect(canonicalRequest.split('\n')[2]).toBe('a=%E6%8A%A5&a=z&b=2');
-    expect(canonicalizeS3Request('GET', 'https://b.example.com?x=1', new Headers(), 'H').canonicalRequest.split('\n')[1]).toBe(
-      '/',
-    );
+    expect(canonicalizeS3Request('GET', 'https://b.example.com?x=1', new Headers(), 'H').canonicalRequest.split('\n')[1]).toBe('/');
   });
 
   it('rejects invalid percent escapes and relative URLs', () => {
-    expect(() => canonicalizeS3Request('GET', 'https://b.example.com/%E0%A4%A', new Headers(), 'H')).toThrow(
-      TypeError,
-    );
-    expect(() => canonicalizeS3Request('GET', 'https://b.example.com/?q=%E0%A4%A', new Headers(), 'H')).toThrow(
-      TypeError,
-    );
+    expect(() => canonicalizeS3Request('GET', 'https://b.example.com/%E0%A4%A', new Headers(), 'H')).toThrow(TypeError);
+    expect(() => canonicalizeS3Request('GET', 'https://b.example.com/?q=%E0%A4%A', new Headers(), 'H')).toThrow(TypeError);
     expect(() => canonicalizeS3Request('GET', '/relative/path', new Headers(), 'H')).toThrow(TypeError);
   });
 });

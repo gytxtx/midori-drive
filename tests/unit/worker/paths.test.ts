@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../../../worker/http';
-import {
-  accountSegment,
-  assertObjectName,
-  baseName,
-  decodePath,
-  keyFor,
-  normalizeRel,
-  parentRel,
-} from '../../../worker/paths';
+import { accountSegment, assertObjectName, baseName, decodePath, keyFor, normalizeRel, parentRel } from '../../../worker/paths';
 
 function failure(run: () => unknown): HttpError {
   try {

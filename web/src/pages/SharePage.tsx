@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Alert, Box, Button, Card, CardContent, CircularProgress, Stack, TextField, Typography } from '@mui/material';
 import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import LinkOffRoundedIcon from '@mui/icons-material/LinkOffRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PreviewRoundedIcon from '@mui/icons-material/PreviewRounded';
+import { Alert, Box, Button, Card, CardContent, CircularProgress, Stack, TextField, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, ApiError, postJson } from '../api';
-import { useConfig } from '../config';
+import { ApiError, api, postJson } from '../api';
 import EntryIcon from '../components/EntryIcon';
 import PreviewDialog from '../components/PreviewDialog';
 import EmptyState from '../components/ui/EmptyState';
+import { useConfig } from '../config';
 import type { FileEntry } from '../types';
 import { fileKind, formatBytes, isPreviewable, shareUrl } from '../util';
 
@@ -95,7 +95,9 @@ function ShareContent({ id }: { id: string }) {
             {!state && (
               <Box sx={{ py: 4, display: 'flex', alignItems: 'center', gap: 1.5 }}>
                 <CircularProgress size={24} aria-label="正在打开分享链接" />
-                <Typography variant="body2" color="text.secondary">正在读取分享信息…</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  正在读取分享信息…
+                </Typography>
               </Box>
             )}
 
@@ -104,7 +106,11 @@ function ShareContent({ id }: { id: string }) {
                 icon={<LinkOffRoundedIcon />}
                 title="分享链接不可用"
                 description="该链接可能已过期、被撤销，或原文件已被移除。"
-                actions={<Button component={Link} to="/" variant="outlined">前往公开区</Button>}
+                actions={
+                  <Button component={Link} to="/" variant="outlined">
+                    前往公开区
+                  </Button>
+                }
               />
             )}
 
@@ -133,8 +139,12 @@ function ShareContent({ id }: { id: string }) {
                     <LockOutlinedIcon />
                   </Box>
                   <Box>
-                    <Typography component="h1" variant="h6">此分享受密码保护</Typography>
-                    <Typography variant="caption" color="text.secondary">请输入分享密码以查看并下载文件</Typography>
+                    <Typography component="h1" variant="h6">
+                      此分享受密码保护
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      请输入分享密码以查看并下载文件
+                    </Typography>
                   </Box>
                 </Stack>
                 <TextField
@@ -157,8 +167,16 @@ function ShareContent({ id }: { id: string }) {
 
             {state?.error === 'connection' && (
               <Stack spacing={2} alignItems="flex-start">
-                <Alert severity="error" sx={{ width: '100%' }}>暂时无法读取分享链接。</Alert>
-                <Button variant="outlined" onClick={() => { setState(null); setRevision((value) => value + 1); }}>
+                <Alert severity="error" sx={{ width: '100%' }}>
+                  暂时无法读取分享链接。
+                </Alert>
+                <Button
+                  variant="outlined"
+                  onClick={() => {
+                    setState(null);
+                    setRevision((value) => value + 1);
+                  }}
+                >
                   重试
                 </Button>
               </Stack>
@@ -193,7 +211,12 @@ function ShareContent({ id }: { id: string }) {
                     下载文件
                   </Button>
                   {isPreviewable(kind, file.name) && (
-                    <Button variant="outlined" startIcon={<PreviewRoundedIcon />} onClick={() => setPreview(true)} sx={{ minHeight: 44, px: 2.5 }}>
+                    <Button
+                      variant="outlined"
+                      startIcon={<PreviewRoundedIcon />}
+                      onClick={() => setPreview(true)}
+                      sx={{ minHeight: 44, px: 2.5 }}
+                    >
                       在线预览
                     </Button>
                   )}

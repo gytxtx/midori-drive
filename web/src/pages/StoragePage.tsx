@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import AddRoundedIcon from '@mui/icons-material/AddRounded';
+import CloudQueueOutlinedIcon from '@mui/icons-material/CloudQueueOutlined';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
 import {
   Alert,
   Box,
@@ -23,10 +26,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import CloudQueueOutlinedIcon from '@mui/icons-material/CloudQueueOutlined';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
-import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
+import { useEffect, useState } from 'react';
 import { api, deleteJson, postJson, putJson } from '../api';
 import AdminShell from '../components/AdminShell';
 import ImportFilesDialog from '../components/ImportFilesDialog';
@@ -135,7 +135,9 @@ export default function StoragePage() {
         <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
             <StorageOutlinedIcon color="primary" />
-            <Typography component="h2" variant="h6">{title}</Typography>
+            <Typography component="h2" variant="h6">
+              {title}
+            </Typography>
             <Box sx={{ flex: 1 }} />
             <Button
               size="small"
@@ -148,16 +150,13 @@ export default function StoragePage() {
             </Button>
           </Stack>
           {!mounts.length && (
-            <Typography variant="body2" color="text.secondary">还没有挂载。</Typography>
+            <Typography variant="body2" color="text.secondary">
+              还没有挂载。
+            </Typography>
           )}
           <Stack divider={<Divider flexItem />} spacing={1.5}>
             {mounts.map((mount) => (
-              <Stack
-                key={mount.id}
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1}
-                alignItems={{ xs: 'flex-start', sm: 'center' }}
-              >
+              <Stack key={mount.id} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'flex-start', sm: 'center' }}>
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
                     <Typography sx={{ fontWeight: 600 }}>{mount.name === '/' ? '/' : `/${mount.name}`}</Typography>
@@ -171,9 +170,13 @@ export default function StoragePage() {
                 </Box>
                 <Stack direction="row" spacing={1}>
                   {space === 'private' && mount.kind === 'r2' && mount.enabled && (
-                    <Button size="small" onClick={() => setImportMount(mount)}>导入文件</Button>
+                    <Button size="small" onClick={() => setImportMount(mount)}>
+                      导入文件
+                    </Button>
                   )}
-                  <Button size="small" onClick={() => setMountDialog({ open: true, space, mount })}>编辑</Button>
+                  <Button size="small" onClick={() => setMountDialog({ open: true, space, mount })}>
+                    编辑
+                  </Button>
                   {mount.enabled ? (
                     <Button size="small" color="warning" onClick={() => setConfirmTarget({ kind: 'mount', item: mount })}>
                       卸载
@@ -203,7 +206,9 @@ export default function StoragePage() {
       subtitle="管理存储后端与空间挂载。S3 凭证经 AES-GCM 加密保存，界面永远不会回显密钥。"
       actions={
         <>
-          <Button startIcon={<RefreshRoundedIcon />} onClick={() => void load()}>刷新</Button>
+          <Button startIcon={<RefreshRoundedIcon />} onClick={() => void load()}>
+            刷新
+          </Button>
           <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => setBackendDialog({ open: true })}>
             添加后端
           </Button>
@@ -226,10 +231,14 @@ export default function StoragePage() {
             <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
               <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
                 <CloudQueueOutlinedIcon color="primary" />
-                <Typography component="h2" variant="h6">存储后端</Typography>
+                <Typography component="h2" variant="h6">
+                  存储后端
+                </Typography>
               </Stack>
               {!snapshot?.backends.length && (
-                <Typography variant="body2" color="text.secondary">还没有存储后端。请先添加存储后端，再选择要挂载的空间。</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  还没有存储后端。请先添加存储后端，再选择要挂载的空间。
+                </Typography>
               )}
               <Stack divider={<Divider flexItem />} spacing={1.5}>
                 {snapshot?.backends.map((backend) => (
@@ -250,11 +259,11 @@ export default function StoragePage() {
                             label={backend.hasSecret ? '已保存凭证' : '缺少凭证'}
                           />
                         )}
-                        {backend.mountCount > 0 && (
-                          <StatusChip variant="outlined" label={`${backend.mountCount} 个挂载`} />
-                        )}
+                        {backend.mountCount > 0 && <StatusChip variant="outlined" label={`${backend.mountCount} 个挂载`} />}
                       </Stack>
-                      <Typography variant="caption" color="text.secondary" sx={mono}>{backendSummary(backend)}</Typography>
+                      <Typography variant="caption" color="text.secondary" sx={mono}>
+                        {backendSummary(backend)}
+                      </Typography>
                     </Box>
                     <Stack direction="row" spacing={1}>
                       <Button
@@ -264,7 +273,9 @@ export default function StoragePage() {
                       >
                         测试连接
                       </Button>
-                      <Button size="small" onClick={() => setBackendDialog({ open: true, backend })}>编辑</Button>
+                      <Button size="small" onClick={() => setBackendDialog({ open: true, backend })}>
+                        编辑
+                      </Button>
                       <Button size="small" color="error" onClick={() => setConfirmTarget({ kind: 'backend', item: backend })}>
                         删除
                       </Button>
@@ -284,7 +295,10 @@ export default function StoragePage() {
         open={backendDialog.open}
         backend={backendDialog.backend}
         onClose={() => setBackendDialog({ open: false })}
-        onSaved={async () => { setBackendDialog({ open: false }); await load(); }}
+        onSaved={async () => {
+          setBackendDialog({ open: false });
+          await load();
+        }}
       />
       <MountDialog
         open={mountDialog.open}
@@ -292,13 +306,18 @@ export default function StoragePage() {
         mount={mountDialog.mount}
         backends={snapshot?.backends ?? []}
         onClose={() => setMountDialog({ open: false, space: mountDialog.space })}
-        onSaved={async () => { setMountDialog({ open: false, space: mountDialog.space }); await load(); }}
+        onSaved={async () => {
+          setMountDialog({ open: false, space: mountDialog.space });
+          await load();
+        }}
       />
       {importMount && <ImportFilesDialog mount={importMount} onClose={() => setImportMount(undefined)} />}
 
       <ConfirmDialog
         open={confirmTarget !== null}
-        title={confirmTarget?.kind === 'backend' ? `删除存储后端「${confirmTarget.item.name}」` : `卸载挂载「${confirmTarget?.item.name ?? ''}」`}
+        title={
+          confirmTarget?.kind === 'backend' ? `删除存储后端「${confirmTarget.item.name}」` : `卸载挂载「${confirmTarget?.item.name ?? ''}」`
+        }
         description={
           confirmTarget?.kind === 'backend'
             ? '已卸载挂载的记录和私有目录索引会一并移除，桶内对象不会被删除；删除后无法在应用内恢复。'
@@ -380,9 +399,10 @@ function BackendDialog({
 
   const save = async () => {
     setError('');
-    const config: BackendConfig = kind === 'r2'
-      ? { binding }
-      : { endpoint: endpoint.trim(), region: region.trim(), bucket: bucket.trim(), addressingMode, signPayload };
+    const config: BackendConfig =
+      kind === 'r2'
+        ? { binding }
+        : { endpoint: endpoint.trim(), region: region.trim(), bucket: bucket.trim(), addressingMode, signPayload };
     const payload: Record<string, unknown> = { kind, name, config };
     if (!backend && mountSpace !== 'none') {
       payload.mount = { space: mountSpace, name: mountName, rootPrefix };
@@ -427,7 +447,13 @@ function BackendDialog({
       <DialogTitle>{backend ? '编辑存储后端' : '添加存储后端'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          <TextField select label="类型" value={kind} onChange={(event) => changeKind(event.target.value as BackendKind)} disabled={Boolean(backend)}>
+          <TextField
+            select
+            label="类型"
+            value={kind}
+            onChange={(event) => changeKind(event.target.value as BackendKind)}
+            disabled={Boolean(backend)}
+          >
             <MenuItem value="r2">R2 原生绑定</MenuItem>
             <MenuItem value="s3">S3 兼容</MenuItem>
           </TextField>
@@ -455,8 +481,20 @@ function BackendDialog({
                 disabled={connectionLocked}
               />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField label="区域" value={region} onChange={(event) => setRegion(event.target.value)} sx={{ flex: 1 }} disabled={connectionLocked} />
-                <TextField label="桶" value={bucket} onChange={(event) => setBucket(event.target.value)} sx={{ flex: 1 }} disabled={connectionLocked} />
+                <TextField
+                  label="区域"
+                  value={region}
+                  onChange={(event) => setRegion(event.target.value)}
+                  sx={{ flex: 1 }}
+                  disabled={connectionLocked}
+                />
+                <TextField
+                  label="桶"
+                  value={bucket}
+                  onChange={(event) => setBucket(event.target.value)}
+                  sx={{ flex: 1 }}
+                  disabled={connectionLocked}
+                />
               </Stack>
               <TextField
                 select
@@ -500,24 +538,49 @@ function BackendDialog({
                 onChange={(_, value) => setMountSpace(value as Space | 'none')}
               >
                 <FormControlLabel value="none" control={<Radio />} label="仅添加后端" />
-                <FormControlLabel value="private" control={<Radio />} label="挂载到私有区" disabled={!supportsSpace(kind, binding, 'private')} />
-                <FormControlLabel value="public" control={<Radio />} label="挂载到公开区" disabled={!supportsSpace(kind, binding, 'public')} />
+                <FormControlLabel
+                  value="private"
+                  control={<Radio />}
+                  label="挂载到私有区"
+                  disabled={!supportsSpace(kind, binding, 'private')}
+                />
+                <FormControlLabel
+                  value="public"
+                  control={<Radio />}
+                  label="挂载到公开区"
+                  disabled={!supportsSpace(kind, binding, 'public')}
+                />
               </RadioGroup>
               <FormHelperText id="initial-mount-help">公开区文件无需登录即可访问。</FormHelperText>
             </FormControl>
           )}
           {!backend && mountSpace !== 'none' && (
             <>
-              <TextField label="挂载名或 /" required value={mountName} onChange={(event) => setMountName(event.target.value)} helperText="输入 / 可将文件直接显示在空间根目录。" />
-              <TextField label="根前缀" value={rootPrefix} onChange={(event) => setRootPrefix(event.target.value)} helperText="留空表示桶根；同一存储下的根前缀不能重叠。" />
+              <TextField
+                label="挂载名或 /"
+                required
+                value={mountName}
+                onChange={(event) => setMountName(event.target.value)}
+                helperText="输入 / 可将文件直接显示在空间根目录。"
+              />
+              <TextField
+                label="根前缀"
+                value={rootPrefix}
+                onChange={(event) => setRootPrefix(event.target.value)}
+                helperText="留空表示桶根；同一存储下的根前缀不能重叠。"
+              />
             </>
           )}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={busy}>取消</Button>
-        <Button variant="contained" onClick={() => void save()} disabled={busy}>保存</Button>
+        <Button onClick={onClose} disabled={busy}>
+          取消
+        </Button>
+        <Button variant="contained" onClick={() => void save()} disabled={busy}>
+          保存
+        </Button>
       </DialogActions>
     </Dialog>
   );
@@ -585,8 +648,19 @@ function MountDialog({
       <DialogTitle>{mount ? '编辑存储位置' : `添加${space === 'public' ? '公开区' : '私有区'}挂载`}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          <TextField label="挂载名或 /" value={name} onChange={(event) => setName(event.target.value)} helperText="输入 / 可将文件直接显示在空间根目录。" />
-          <TextField select label="存储后端" value={backendId} onChange={(event) => setBackendId(event.target.value)} disabled={Boolean(mount)}>
+          <TextField
+            label="挂载名或 /"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            helperText="输入 / 可将文件直接显示在空间根目录。"
+          />
+          <TextField
+            select
+            label="存储后端"
+            value={backendId}
+            onChange={(event) => setBackendId(event.target.value)}
+            disabled={Boolean(mount)}
+          >
             {availableBackends.map((backend) => (
               <MenuItem key={backend.id} value={backend.id}>
                 {backend.name}（{kindLabel(backend.kind)}）
@@ -604,14 +678,21 @@ function MountDialog({
               切回原前缀时会恢复原有目录索引。
             </Typography>
           )}
-          <FormControlLabel control={<Switch checked={writable} onChange={(event) => setWritable(event.target.checked)} />} label="允许管理员写入" />
+          <FormControlLabel
+            control={<Switch checked={writable} onChange={(event) => setWritable(event.target.checked)} />}
+            label="允许管理员写入"
+          />
           {mount && !mount.enabled && <Alert severity="info">该挂载已卸载。保存修改不会自动恢复，请在列表中使用“恢复”。</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={busy}>取消</Button>
-        <Button variant="contained" onClick={() => void save()} disabled={busy}>保存</Button>
+        <Button onClick={onClose} disabled={busy}>
+          取消
+        </Button>
+        <Button variant="contained" onClick={() => void save()} disabled={busy}>
+          保存
+        </Button>
       </DialogActions>
     </Dialog>
   );

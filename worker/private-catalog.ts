@@ -1,10 +1,10 @@
-import { compareEntries, fileNameMatcher, matchesFilter, type BrowseOptions, type EntryPosition } from '../shared/browse';
+import { type BrowseOptions, compareEntries, type EntryPosition, fileNameMatcher, matchesFilter } from '../shared/browse';
 import { quotaExceeded } from './accounts';
+import { metadataValue, type ObjectMeta, type StorageBackend, type UploadedPart, WRITE_ID_METADATA } from './backends/types';
 import { HttpError } from './http';
 import { catalogMountPath, LEGACY_PRIVATE_MOUNT_ID, logicalCatalogPath, ROOT_MOUNT_NAME } from './mounts';
 import { baseName, normalizeRel } from './paths';
-import { toFileEntry, type Entry } from './r2';
-import { WRITE_ID_METADATA, metadataValue, type ObjectMeta, type StorageBackend, type UploadedPart } from './backends/types';
+import { type Entry, toFileEntry } from './r2';
 
 export const PRIVATE_UPLOAD_ID = WRITE_ID_METADATA;
 
@@ -122,36 +122,51 @@ export class PrivateCatalog {
   }
 
   file(ownerId: string, path: string): PrivateFile | null {
-    return this.sql.exec<PrivateFile>(
-      "SELECT objectKey, version, mountId, size FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'file'",
-      ownerId, path,
-    ).toArray()[0] ?? null;
+    return (
+      this.sql
+        .exec<PrivateFile>(
+          "SELECT objectKey, version, mountId, size FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'file'",
+          ownerId,
+          path,
+        )
+        .toArray()[0] ?? null
+    );
   }
 
   hasFolder(ownerId: string, path: string): boolean {
-    return this.sql.exec(
-      "SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder'", ownerId, path,
-    ).toArray().length > 0;
+    return (
+      this.sql.exec("SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder'", ownerId, path).toArray().length > 0
+    );
   }
 
   hasFileAncestor(ownerId: string, path: string): boolean {
     for (let parent = catalogParent(path); parent; parent = catalogParent(parent)) {
-      if (this.sql.exec(
-        "SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'file'", ownerId, parent,
-      ).toArray().length) return true;
+      if (this.sql.exec("SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'file'", ownerId, parent).toArray().length)
+        return true;
     }
     return false;
   }
 
   objectOwner(ownerId: string, mountId: string, key: string): string | null {
-    return this.sql.exec<{ path: string }>(
-      'SELECT path FROM private_entries WHERE ownerId = ? AND mountId = ? AND objectKey = ?',
-      ownerId, mountId, key,
-    ).toArray()[0]?.path ?? null;
+    return (
+      this.sql
+        .exec<{ path: string }>(
+          'SELECT path FROM private_entries WHERE ownerId = ? AND mountId = ? AND objectKey = ?',
+          ownerId,
+          mountId,
+          key,
+        )
+        .toArray()[0]?.path ?? null
+    );
   }
 
-  moveFiles(ownerId: string, moves: PrivateMove[], moved: (move: PrivateMove, file: PrivateFile) => void,
-    mountId: string, prefixRevision: number) {
+  moveFiles(
+    ownerId: string,
+    moves: PrivateMove[],
+    moved: (move: PrivateMove, file: PrivateFile) => void,
+    mountId: string,
+    prefixRevision: number,
+  ) {
     return this.write(async () => {
       if (!this.canWrite(mountId, prefixRevision)) return 'DESTINATION_CHANGED';
       await this.recover();
@@ -163,14 +178,17 @@ export class PrivateCatalog {
           if (file.mountId !== mountId) return 'SOURCE_CHANGED';
           const parent = catalogParent(destination);
           if (this.hasFileAncestor(ownerId, destination)) return 'ALREADY_EXISTS';
-          if (parent && !this.sql.exec(
-            "SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder'", ownerId, parent,
-          ).toArray().length) {
+          if (
+            parent &&
+            !this.sql.exec("SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder'", ownerId, parent).toArray()
+              .length
+          ) {
             return 'FOLDER_NOT_FOUND';
           }
-          if (source !== destination && this.sql.exec(
-            'SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ?', ownerId, destination,
-          ).toArray().length) {
+          if (
+            source !== destination &&
+            this.sql.exec('SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ?', ownerId, destination).toArray().length
+          ) {
             return 'ALREADY_EXISTS';
           }
           files.push(file);
@@ -180,7 +198,11 @@ export class PrivateCatalog {
           if (source === destination) return;
           this.sql.exec(
             "UPDATE private_entries SET path = ?, parent = ?, name = ? WHERE ownerId = ? AND path = ? AND type = 'file'",
-            destination, catalogParent(destination), baseName(destination), ownerId, source,
+            destination,
+            catalogParent(destination),
+            baseName(destination),
+            ownerId,
+            source,
           );
           moved(move, files[index]);
         });
@@ -193,11 +215,17 @@ export class PrivateCatalog {
   }
 
   list(ownerId: string, path: string, after: PrivateCursor | null) {
-    const rows = this.sql.exec<CatalogEntry>(
-      `SELECT type, name, size, modified, contentType, version FROM private_entries
+    const rows = this.sql
+      .exec<CatalogEntry>(
+        `SELECT type, name, size, modified, contentType, version FROM private_entries
        WHERE ownerId = ? AND parent = ? AND (name, type) > (?, ?) ORDER BY name, type LIMIT ?`,
-      ownerId, path, after?.name ?? '', after?.type ?? '', PAGE_SIZE + 1,
-    ).toArray();
+        ownerId,
+        path,
+        after?.name ?? '',
+        after?.type ?? '',
+        PAGE_SIZE + 1,
+      )
+      .toArray();
     const entries = rows.slice(0, PAGE_SIZE).map(catalogEntry);
     const last = entries.at(-1);
     const cursor = rows.length > PAGE_SIZE && last ? { name: last.name, type: last.type } : null;
@@ -230,7 +258,9 @@ export class PrivateCatalog {
     const rows = this.sql.exec<CatalogEntry>(
       `SELECT type, name, size, modified, contentType, version FROM private_entries
        WHERE ownerId = ? AND parent = ? AND mountId = ?`,
-      ownerId, path, mountId,
+      ownerId,
+      path,
+      mountId,
     );
     for (const row of rows) {
       if (!hidden.has(row.name)) add(catalogEntry(row));
@@ -238,26 +268,23 @@ export class PrivateCatalog {
     retainPage();
     const entries = matching.slice(0, BROWSE_PAGE_SIZE);
     const last = entries.at(-1);
-    const cursor: EntryPosition | null = matching.length > BROWSE_PAGE_SIZE && last
-      ? { type: last.type, name: last.name, ...(last.type === 'file' ? { size: last.size, modified: last.modified } : {}) }
-      : null;
+    const cursor: EntryPosition | null =
+      matching.length > BROWSE_PAGE_SIZE && last
+        ? { type: last.type, name: last.name, ...(last.type === 'file' ? { size: last.size, modified: last.modified } : {}) }
+        : null;
     return { entries, cursor };
   }
 
-  search(
-    ownerId: string,
-    path: string,
-    query: string,
-    after: string,
-    visible: (mountId: string, path: string) => boolean,
-  ) {
+  search(ownerId: string, path: string, query: string, after: string, visible: (mountId: string, path: string) => boolean) {
     const matches = fileNameMatcher(query);
     const args = path ? [`${path}/`, `${path}0`] : [];
     const rows = this.sql.exec<CatalogEntry & { path: string; mountId: string }>(
       `SELECT type, name, size, modified, contentType, version, path, mountId FROM private_entries
        WHERE ownerId = ? AND type = 'file' AND path > ? ${path ? 'AND path >= ? AND path < ?' : ''}
        ORDER BY path`,
-      ownerId, after, ...args,
+      ownerId,
+      after,
+      ...args,
     );
     const files = [];
     let cursor: string | null = null;
@@ -279,14 +306,21 @@ export class PrivateCatalog {
     // In binary ordering, the range [path + '/', path + '0') contains exactly the descendants.
     const filter = path ? 'AND path >= ? AND path < ?' : '';
     const args = path ? [`${path}/`, `${path}0`] : [];
-    const { bytes, files, folders, total } = this.sql.exec<{
-      bytes: number; files: number; folders: number; total: number;
-    }>(
-      `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(size) AS files,
+    const { bytes, files, folders, total } = this.sql
+      .exec<{
+        bytes: number;
+        files: number;
+        folders: number;
+        total: number;
+      }>(
+        `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(size) AS files,
               COUNT(*) - COUNT(size) AS folders, COUNT(*) AS total
        FROM (SELECT size FROM private_entries WHERE ownerId = ? ${filter} LIMIT ?)`,
-      ownerId, ...args, STAT_LIMIT + 1,
-    ).one();
+        ownerId,
+        ...args,
+        STAT_LIMIT + 1,
+      )
+      .one();
     return { bytes, files, folders, complete: total <= STAT_LIMIT };
   }
 
@@ -295,7 +329,11 @@ export class PrivateCatalog {
       this.sql.exec(
         `INSERT OR IGNORE INTO private_entries (ownerId, path, type, parent, name, explicit, mountId)
          VALUES (?, ?, 'folder', ?, ?, 0, ?)`,
-        ownerId, parent, catalogParent(parent), parent === ROOT_MOUNT_NAME ? parent : baseName(parent), mountId,
+        ownerId,
+        parent,
+        catalogParent(parent),
+        parent === ROOT_MOUNT_NAME ? parent : baseName(parent),
+        mountId,
       );
     }
   }
@@ -305,7 +343,10 @@ export class PrivateCatalog {
       const removed = this.sql.exec(
         `DELETE FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder' AND explicit = 0
          AND NOT EXISTS (SELECT 1 FROM private_entries WHERE ownerId = ? AND parent = ?)`,
-        ownerId, parent, ownerId, parent,
+        ownerId,
+        parent,
+        ownerId,
+        parent,
       );
       if (!removed.rowsWritten) break;
     }
@@ -323,9 +364,9 @@ export class PrivateCatalog {
   }
 
   async recover(mountId?: string) {
-    const pending = this.sql.exec<Pending>(
-      'SELECT ownerId, path, objectKey, writeId, previousKey, mountId FROM private_pending WHERE id = 1',
-    ).toArray()[0];
+    const pending = this.sql
+      .exec<Pending>('SELECT ownerId, path, objectKey, writeId, previousKey, mountId FROM private_pending WHERE id = 1')
+      .toArray()[0];
     if (!pending || (mountId !== undefined && pending.mountId !== mountId)) return false;
     let backend: StorageBackend;
     try {
@@ -363,7 +404,10 @@ export class PrivateCatalog {
        SELECT mountId, ?, ownerId, substr(path, length(?) + 2), type, substr(parent, length(?) + 2), name, explicit,
               objectKey, version, size, modified, contentType
        FROM private_entries WHERE mountId = ?`,
-      previous, mountName, mountName, mountId,
+      previous,
+      mountName,
+      mountName,
+      mountId,
     );
     this.sql.exec('DELETE FROM private_entries WHERE mountId = ?', mountId);
     this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ?', mountId);
@@ -374,7 +418,13 @@ export class PrivateCatalog {
               CASE WHEN path = '' THEN '' WHEN parent = '' THEN ? ELSE ? || parent END,
               CASE WHEN path = '' THEN ? ELSE name END, explicit, objectKey, version, size, modified, contentType
        FROM private_inactive_entries WHERE mountId = ? AND rootPrefix = ?`,
-      mountName, `${mountName}/`, mountName, `${mountName}/`, mountName, mountId, next,
+      mountName,
+      `${mountName}/`,
+      mountName,
+      `${mountName}/`,
+      mountName,
+      mountId,
+      next,
     );
     this.sql.exec('DELETE FROM private_inactive_entries WHERE mountId = ? AND rootPrefix = ?', mountId, next);
   }
@@ -384,9 +434,10 @@ export class PrivateCatalog {
       if (!this.canWrite(mountId, prefixRevision)) return 'DESTINATION_CHANGED';
       await this.recover();
       // A file and a folder must not share the same logical path.
-      if (this.sql.exec(
-        'SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ?', ownerId, path,
-      ).toArray().length || this.hasFileAncestor(ownerId, path)) {
+      if (
+        this.sql.exec('SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ?', ownerId, path).toArray().length ||
+        this.hasFileAncestor(ownerId, path)
+      ) {
         return 'ALREADY_EXISTS';
       }
       this.storage.transactionSync(() => {
@@ -394,7 +445,11 @@ export class PrivateCatalog {
         this.sql.exec(
           `INSERT INTO private_entries (ownerId, path, type, parent, name, explicit, mountId)
            VALUES (?, ?, 'folder', ?, ?, 1, ?)`,
-          ownerId, path, catalogParent(path), baseName(path), mountId,
+          ownerId,
+          path,
+          catalogParent(path),
+          baseName(path),
+          mountId,
         );
       });
       return 'OK';
@@ -403,7 +458,12 @@ export class PrivateCatalog {
 
   // The caller holds the catalog write lock while listing these objects and indexing them.
   importObjects(
-    ownerId: string, mountId: string, mountName: string, prefix: string, objects: ObjectMeta[], reserved?: ReadonlySet<string>,
+    ownerId: string,
+    mountId: string,
+    mountName: string,
+    prefix: string,
+    objects: ObjectMeta[],
+    reserved?: ReadonlySet<string>,
   ) {
     return this.storage.transactionSync(() => {
       const counts = { imported: 0, existing: 0, skipped: 0 };
@@ -418,14 +478,12 @@ export class PrivateCatalog {
           counts.existing++;
           continue;
         }
-        const occupied = this.sql.exec(
-          'SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? LIMIT 1',
-          ownerId, path,
-        ).toArray().length;
-        const pendingCleanup = this.sql.exec(
-          'SELECT 1 FROM private_cleanup WHERE mountId = ? AND objectKey = ?',
-          mountId, object.key,
-        ).toArray().length;
+        const occupied = this.sql
+          .exec('SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? LIMIT 1', ownerId, path)
+          .toArray().length;
+        const pendingCleanup = this.sql
+          .exec('SELECT 1 FROM private_cleanup WHERE mountId = ? AND objectKey = ?', mountId, object.key)
+          .toArray().length;
         if (occupied || pendingCleanup || this.hasFileAncestor(ownerId, path)) {
           counts.skipped++;
           continue;
@@ -443,7 +501,12 @@ export class PrivateCatalog {
     this.sql.exec(
       `INSERT INTO private_pending (id, ownerId, path, objectKey, writeId, previousKey, mountId)
        VALUES (1, ?, ?, ?, ?, ?, ?)`,
-      pending.ownerId, pending.path, pending.objectKey, pending.writeId, pending.previousKey, pending.mountId,
+      pending.ownerId,
+      pending.path,
+      pending.objectKey,
+      pending.writeId,
+      pending.previousKey,
+      pending.mountId,
     );
     return this.storage.sync();
   }
@@ -458,32 +521,34 @@ export class PrivateCatalog {
        ON CONFLICT (ownerId, path, type) DO UPDATE SET objectKey = excluded.objectKey, version = excluded.version,
          size = excluded.size, modified = excluded.modified, contentType = excluded.contentType,
          mountId = excluded.mountId`,
-      ownerId, path, catalogParent(path), file.name, object.key, object.revision,
-      file.size, file.modified, file.contentType, mountId,
+      ownerId,
+      path,
+      catalogParent(path),
+      file.name,
+      object.key,
+      object.revision,
+      file.size,
+      file.modified,
+      file.contentType,
+      mountId,
     );
   }
 
   private finishUpload(pending: Pending, object: ObjectMeta) {
     this.storage.transactionSync(() => {
       if (pending.previousKey && pending.previousKey !== pending.objectKey) {
-        this.sql.exec(
-          'INSERT OR IGNORE INTO private_cleanup (mountId, objectKey) VALUES (?, ?)',
-          pending.mountId, pending.previousKey,
-        );
+        this.sql.exec('INSERT OR IGNORE INTO private_cleanup (mountId, objectKey) VALUES (?, ?)', pending.mountId, pending.previousKey);
       }
-      this.sql.exec(
-        'DELETE FROM private_cleanup WHERE mountId = ? AND objectKey = ?',
-        pending.mountId, pending.objectKey,
-      );
+      this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ? AND objectKey = ?', pending.mountId, pending.objectKey);
       this.indexFile(pending.ownerId, pending.path, pending.mountId, object);
       this.sql.exec('DELETE FROM private_pending');
     });
   }
 
   async cleanup() {
-    const rows = this.sql.exec<{ mountId: string; objectKey: string }>(
-      'SELECT mountId, objectKey FROM private_cleanup LIMIT 100',
-    ).toArray();
+    const rows = this.sql
+      .exec<{ mountId: string; objectKey: string }>('SELECT mountId, objectKey FROM private_cleanup LIMIT 100')
+      .toArray();
     if (!rows.length) return;
     await this.storage.sync();
     const byMount = new Map<string, string[]>();
@@ -502,9 +567,12 @@ export class PrivateCatalog {
     }
   }
 
-  complete(upload: PrivateUpload, uploadId: string, parts: UploadedPart[], prefixRevision: number): Promise<
-    'OK' | 'DESTINATION_CHANGED' | 'QUOTA_EXCEEDED' | 'BAD_UPLOAD_TOKEN'
-  > {
+  complete(
+    upload: PrivateUpload,
+    uploadId: string,
+    parts: UploadedPart[],
+    prefixRevision: number,
+  ): Promise<'OK' | 'DESTINATION_CHANGED' | 'QUOTA_EXCEEDED' | 'BAD_UPLOAD_TOKEN'> {
     return this.write(async () => {
       if (!this.canWrite(upload.mountId, prefixRevision)) return 'DESTINATION_CHANGED';
       await this.recover();
@@ -554,14 +622,16 @@ export class PrivateCatalog {
       if (!this.canWrite(mountId, prefixRevision)) return 'DESTINATION_CHANGED';
       await this.recover();
       if (folder) {
-        const row = this.sql.exec<{ mountId: string }>(
-          "SELECT mountId FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder'", ownerId, path,
-        ).toArray()[0];
+        const row = this.sql
+          .exec<{ mountId: string }>(
+            "SELECT mountId FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder'",
+            ownerId,
+            path,
+          )
+          .toArray()[0];
         if (!row) return 'FILE_NOT_FOUND';
         if (row.mountId !== mountId) return 'FILE_NOT_FOUND';
-        if (this.sql.exec(
-          'SELECT 1 FROM private_entries WHERE ownerId = ? AND parent = ? LIMIT 1', ownerId, path,
-        ).toArray().length) {
+        if (this.sql.exec('SELECT 1 FROM private_entries WHERE ownerId = ? AND parent = ? LIMIT 1', ownerId, path).toArray().length) {
           return 'FOLDER_NOT_EMPTY';
         }
         this.finishDelete(ownerId, path, 'folder');
@@ -571,7 +641,12 @@ export class PrivateCatalog {
       if (!existing) return 'FILE_NOT_FOUND';
       if (existing.mountId !== mountId) return 'FILE_NOT_FOUND';
       await this.prepare({
-        ownerId, path, objectKey: existing.objectKey, writeId: null, previousKey: null, mountId: existing.mountId,
+        ownerId,
+        path,
+        objectKey: existing.objectKey,
+        writeId: null,
+        previousKey: null,
+        mountId: existing.mountId,
       });
       try {
         await (await this.resolveBackend(existing.mountId)).delete(existing.objectKey);

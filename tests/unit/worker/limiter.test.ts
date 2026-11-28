@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  LIMITER_SHARDS,
-  RateLimiter,
-  shardFor,
-  type RateLimitCheck,
-} from '../../../worker/limiter';
+import { LIMITER_SHARDS, type RateLimitCheck, RateLimiter, shardFor } from '../../../worker/limiter';
 
 function request(body: unknown): Request {
   return new Request('https://limiter.internal/', {
@@ -33,9 +28,7 @@ describe('shardFor', () => {
   });
 
   it('spreads typical keys across more than one shard', () => {
-    const shards = new Set(
-      Array.from({ length: 200 }, (_, index) => shardFor(`login:192.0.2.${index}`)),
-    );
+    const shards = new Set(Array.from({ length: 200 }, (_, index) => shardFor(`login:192.0.2.${index}`)));
     expect(shards.size).toBeGreaterThan(1);
   });
 

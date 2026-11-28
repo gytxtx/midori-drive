@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
+import { useState } from 'react';
+import { useAccountScope } from '../account-scope';
 import { ApiError, postJson } from '../api';
 import type { FileEntry } from '../types';
 import { joinPath, withAccount } from '../util';
-import { useAccountScope } from '../account-scope';
 import FolderPicker from './FolderPicker';
 
 const moveErrors: Record<string, string> = {
@@ -14,7 +14,12 @@ const moveErrors: Record<string, string> = {
   BAD_PATH: '目标路径无效或过长。',
 };
 
-export default function MoveDialog({ path, files, onClose, onMoved }: {
+export default function MoveDialog({
+  path,
+  files,
+  onClose,
+  onMoved,
+}: {
   path: string;
   files: FileEntry[];
   onClose: () => void;
@@ -58,9 +63,14 @@ export default function MoveDialog({ path, files, onClose, onMoved }: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={busy}>取消</Button>
-        <Button variant="contained" onClick={() => void submit()}
-          disabled={busy || (single !== null && !name.trim()) || (path === folder && name === (single?.name ?? ''))}>
+        <Button onClick={onClose} disabled={busy}>
+          取消
+        </Button>
+        <Button
+          variant="contained"
+          onClick={() => void submit()}
+          disabled={busy || (single !== null && !name.trim()) || (path === folder && name === (single?.name ?? ''))}
+        >
           {busy ? '正在保存…' : '保存'}
         </Button>
       </DialogActions>

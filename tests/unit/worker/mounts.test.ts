@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../../../worker/http';
 import {
-  LEGACY_PRIVATE_MOUNT_ID,
-  ROOT_MOUNT_NAME,
+  type BackendRecord,
   backendFor,
   catalogMountPath,
   ensurePrefix,
+  LEGACY_PRIVATE_MOUNT_ID,
   logicalCatalogPath,
   logicalMountPath,
+  type MountRecord,
   mountKeyPrefix,
   mountRelativePath,
+  ROOT_MOUNT_NAME,
   splitMountPath,
-  type BackendRecord,
-  type MountRecord,
 } from '../../../worker/mounts';
 import type { Env } from '../../../worker/types';
 
@@ -144,11 +144,9 @@ describe('backendFor', () => {
   it('rejects incomplete or unavailable R2 configurations', () => {
     const missingBinding = { id: 'b', kind: 'r2', name: 'r2', config: {} } satisfies BackendRecord;
     expect(failure(() => backendFor(fakeEnv, missingBinding)).code).toBe('BACKEND_UNAVAILABLE');
-    expect(
-      failure(() =>
-        backendFor({} as Env, { id: 'b', kind: 'r2', name: 'r2', config: { binding: 'PRIVATE_BUCKET' } }),
-      ).code,
-    ).toBe('BACKEND_UNAVAILABLE');
+    expect(failure(() => backendFor({} as Env, { id: 'b', kind: 'r2', name: 'r2', config: { binding: 'PRIVATE_BUCKET' } })).code).toBe(
+      'BACKEND_UNAVAILABLE',
+    );
   });
 
   it('requires credentials and complete S3 configuration', () => {
@@ -166,18 +164,20 @@ describe('backendFor', () => {
     expect(failure(() => backendFor(fakeEnv, record)).code).toBe('BACKEND_UNAVAILABLE');
     expect(
       failure(() =>
-        backendFor(fakeEnv, { ...record, config: { endpoint: record.config.endpoint } }, {
-          accessKeyId: 'a',
-          secretAccessKey: 'b',
-        }),
+        backendFor(
+          fakeEnv,
+          { ...record, config: { endpoint: record.config.endpoint } },
+          {
+            accessKeyId: 'a',
+            secretAccessKey: 'b',
+          },
+        ),
       ).code,
     ).toBe('BACKEND_UNAVAILABLE');
   });
 
   it('rejects unknown backend kinds', () => {
-    const error = failure(() =>
-      backendFor(fakeEnv, { id: 'b', kind: 'ftp' as 'r2', name: 'x', config: {} }),
-    );
+    const error = failure(() => backendFor(fakeEnv, { id: 'b', kind: 'ftp' as 'r2', name: 'x', config: {} }));
     expect(error.status).toBe(503);
     expect(error.code).toBe('BACKEND_UNAVAILABLE');
   });

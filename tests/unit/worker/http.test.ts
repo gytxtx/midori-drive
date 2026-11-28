@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  HttpError,
-  SECURITY_HEADERS,
   errorResponse,
   getCookie,
+  HttpError,
   json,
   requestOrigin,
+  SECURITY_HEADERS,
   serializeCookie,
   withSecurityHeaders,
 } from '../../../worker/http';
@@ -35,10 +35,7 @@ describe('json', () => {
   });
 
   it('honours status and extra headers while forcing content type', async () => {
-    const response = json(
-      { error: 'NOPE' },
-      { status: 418, headers: { 'content-type': 'text/plain', 'x-test': 'yes' } },
-    );
+    const response = json({ error: 'NOPE' }, { status: 418, headers: { 'content-type': 'text/plain', 'x-test': 'yes' } });
     expect(response.status).toBe(418);
     expect(response.headers.get('content-type')).toBe('application/json; charset=utf-8');
     expect(response.headers.get('x-test')).toBe('yes');
@@ -57,9 +54,7 @@ describe('withSecurityHeaders', () => {
   });
 
   it('preserves status, body and pre-existing header values', async () => {
-    const response = withSecurityHeaders(
-      new Response('body', { status: 202, headers: { 'x-frame-options': 'ALLOWALL' } }),
-    );
+    const response = withSecurityHeaders(new Response('body', { status: 202, headers: { 'x-frame-options': 'ALLOWALL' } }));
     expect(response.status).toBe(202);
     expect(await response.text()).toBe('body');
     expect(response.headers.get('x-frame-options')).toBe('ALLOWALL');
@@ -68,16 +63,13 @@ describe('withSecurityHeaders', () => {
 
 describe('requestOrigin', () => {
   it('returns the URL origin', () => {
-    expect(requestOrigin(new Request('https://drive.example.com/api/session?x=1'))).toBe(
-      'https://drive.example.com',
-    );
+    expect(requestOrigin(new Request('https://drive.example.com/api/session?x=1'))).toBe('https://drive.example.com');
     expect(requestOrigin(new Request('http://localhost:8787/'))).toBe('http://localhost:8787');
   });
 });
 
 describe('getCookie', () => {
-  const request = (cookie?: string) =>
-    new Request('https://example.com/', cookie === undefined ? undefined : { headers: { cookie } });
+  const request = (cookie?: string) => new Request('https://example.com/', cookie === undefined ? undefined : { headers: { cookie } });
 
   it('reads a cookie from a multi-cookie header', () => {
     expect(getCookie(request('a=1; session=abc123; b=2'), 'session')).toBe('abc123');
@@ -99,9 +91,7 @@ describe('getCookie', () => {
 
 describe('serializeCookie', () => {
   it('emits secure HttpOnly defaults', () => {
-    expect(serializeCookie('session', 'abc')).toBe(
-      'session=abc; Path=/; HttpOnly; Secure; SameSite=Lax',
-    );
+    expect(serializeCookie('session', 'abc')).toBe('session=abc; Path=/; HttpOnly; Secure; SameSite=Lax');
   });
 
   it('encodes the value, applies overrides and allows a zero max age', () => {
@@ -114,9 +104,7 @@ describe('serializeCookie', () => {
 
 describe('errorResponse', () => {
   it('serializes HttpError details and extra headers', async () => {
-    const response = errorResponse(
-      new HttpError(416, 'RANGE_NOT_SATISFIABLE', 'bad range', { 'content-range': 'bytes */10' }),
-    );
+    const response = errorResponse(new HttpError(416, 'RANGE_NOT_SATISFIABLE', 'bad range', { 'content-range': 'bytes */10' }));
     expect(response.status).toBe(416);
     expect(response.headers.get('content-range')).toBe('bytes */10');
     expect(await response.json()).toEqual({ error: 'RANGE_NOT_SATISFIABLE', message: 'bad range' });

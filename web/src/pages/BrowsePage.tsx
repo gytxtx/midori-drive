@@ -1,43 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import {
-  Alert,
-  Box,
-  Button,
-  Dialog,
-  Skeleton,
-  Snackbar,
-  Typography,
-  useMediaQuery,
-  useTheme,
-} from '@mui/material';
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded';
-import { compareEntries, matchesFilter, type FilterKey, type SortKey, type SortOrder } from '../../../shared/browse';
+import { Alert, Box, Button, Dialog, Skeleton, Snackbar, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { compareEntries, type FilterKey, matchesFilter, type SortKey, type SortOrder } from '../../../shared/browse';
+import { AccountScopeContext } from '../account-scope';
 import { api, deleteJson, postJson } from '../api';
 import { entryKey, useBrowseDirectory } from '../browse-directory';
+import Breadcrumbs from '../components/Breadcrumbs';
+import { BrowseOptionsDialog, DeleteConfirmDialog, MkdirDialog } from '../components/browse/BrowseDialogs';
+import BrowseToolbar from '../components/browse/BrowseToolbar';
+import DragDropOverlay from '../components/browse/DragDropOverlay';
+import EntryContextMenu, { type ContextMenuState } from '../components/browse/EntryContextMenu';
+import SelectionBar from '../components/browse/SelectionBar';
+import DetailsPanel from '../components/DetailsPanel';
+import DirectorySearch from '../components/DirectorySearch';
+import FavoriteFolderButton from '../components/FavoriteFolderButton';
+import FileCard, { type ViewMode } from '../components/FileCard';
+import MoveDialog from '../components/MoveDialog';
+import PreviewDialog from '../components/PreviewDialog';
+import PublishDialog from '../components/PublishDialog';
+import ReadmePanel from '../components/ReadmePanel';
+import ShareDialog from '../components/ShareDialog';
+import EmptyState from '../components/ui/EmptyState';
 import { errorMessage } from '../errors';
 import { droppedFiles } from '../folder-upload';
 import { hasPermission, useSession } from '../session';
 import type { Entry, FileEntry, Space, Stats } from '../types';
-import { useUploadQueue, type UploadTarget } from '../upload-queue';
+import { type UploadTarget, useUploadQueue } from '../upload-queue';
 import { browseUrl, driveApi, fileUrl, formatBytes, joinPath, withAccount } from '../util';
-import { AccountScopeContext } from '../account-scope';
-import Breadcrumbs from '../components/Breadcrumbs';
-import FileCard, { type ViewMode } from '../components/FileCard';
-import DetailsPanel from '../components/DetailsPanel';
-import PreviewDialog from '../components/PreviewDialog';
-import ReadmePanel from '../components/ReadmePanel';
-import ShareDialog from '../components/ShareDialog';
-import PublishDialog from '../components/PublishDialog';
-import MoveDialog from '../components/MoveDialog';
-import DirectorySearch from '../components/DirectorySearch';
-import FavoriteFolderButton from '../components/FavoriteFolderButton';
-import EmptyState from '../components/ui/EmptyState';
-import BrowseToolbar from '../components/browse/BrowseToolbar';
-import SelectionBar from '../components/browse/SelectionBar';
-import EntryContextMenu, { type ContextMenuState } from '../components/browse/EntryContextMenu';
-import { BrowseOptionsDialog, DeleteConfirmDialog, MkdirDialog } from '../components/browse/BrowseDialogs';
-import DragDropOverlay from '../components/browse/DragDropOverlay';
 
 const folderColumns = { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(210px, 1fr))' };
 const fileColumns = { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(172px, 1fr))' };
@@ -67,9 +57,7 @@ export default function BrowsePage({ space }: { space: Space }) {
   const privateSpace = space === 'private';
   const [searchParams, setSearchParams] = useSearchParams();
   const accountId = privateSpace ? (searchParams.get('account') ?? undefined) : undefined;
-  const foreign = Boolean(
-    session.authenticated && session.role === 'administrator' && session.id && accountId && accountId !== session.id,
-  );
+  const foreign = Boolean(session.authenticated && session.role === 'administrator' && session.id && accountId && accountId !== session.id);
   const atRoot = !(params['*'] ?? '').split('/').filter(Boolean).length;
   const canShare = privateSpace && !foreign && hasPermission(session, 'shares:manage');
   const canPublish = privateSpace && !foreign && hasPermission(session, 'publish:manage');
@@ -84,9 +72,15 @@ export default function BrowsePage({ space }: { space: Space }) {
     }
     let cancelled = false;
     api<{ username: string; displayName: string | null }>(`/api/admin/accounts/${encodeURIComponent(accountId)}`)
-      .then((account) => { if (!cancelled) setOwnerName(account.displayName || account.username); })
-      .catch(() => { if (!cancelled) setOwnerName(accountId); });
-    return () => { cancelled = true; };
+      .then((account) => {
+        if (!cancelled) setOwnerName(account.displayName || account.username);
+      })
+      .catch(() => {
+        if (!cancelled) setOwnerName(accountId);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, foreign]);
 
   const path = useMemo(() => (params['*'] ?? '').split('/').filter(Boolean).join('/'), [params]);
@@ -127,8 +121,7 @@ export default function BrowsePage({ space }: { space: Space }) {
   const writable = !atRoot || rootMount?.writable === true;
   const canManage = writable && hasPermission(session, `${space}:manage`);
   const canUpload = writable && hasPermission(session, `${space}:upload`);
-  const isMountEntry = (entry: Entry) =>
-    atRoot && entry.type === 'folder' && rootMount?.namedMounts.includes(entry.name) === true;
+  const isMountEntry = (entry: Entry) => atRoot && entry.type === 'folder' && rootMount?.namedMounts.includes(entry.name) === true;
 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [infoOpen, setInfoOpen] = useState(false);
@@ -259,10 +252,9 @@ export default function BrowsePage({ space }: { space: Space }) {
     readmeRequestedRef.current = readmeScope;
     const controller = new AbortController();
     readmeAbortRef.current = controller;
-    api<{ content: string }>(
-      withAccount(`${driveApi(space, 'readme')}?path=${encodeURIComponent(path)}`, accountId),
-      { signal: controller.signal },
-    )
+    api<{ content: string }>(withAccount(`${driveApi(space, 'readme')}?path=${encodeURIComponent(path)}`, accountId), {
+      signal: controller.signal,
+    })
       .then((value) => {
         if (!controller.signal.aborted) setReadme(value.content);
       })
@@ -374,7 +366,10 @@ export default function BrowsePage({ space }: { space: Space }) {
     try {
       const results = await Promise.allSettled(
         items.map((entry) =>
-          deleteJson(withAccount(driveApi(space, 'file'), accountId), { path: joinPath(path, entry.name), folder: entry.type === 'folder' }),
+          deleteJson(withAccount(driveApi(space, 'file'), accountId), {
+            path: joinPath(path, entry.name),
+            folder: entry.type === 'folder',
+          }),
         ),
       );
       const failed = results.filter((result) => result.status === 'rejected').length;
@@ -446,12 +441,13 @@ export default function BrowsePage({ space }: { space: Space }) {
   };
 
   const previewIndex = preview ? previewFiles.findIndex((file) => file.name === preview.name) : -1;
-  const adjacentPreview = previewIndex < 0
-    ? undefined
-    : {
-        previous: previewIndex > 0 ? () => setPreview(previewFiles[previewIndex - 1]) : undefined,
-        next: previewIndex + 1 < previewFiles.length ? () => setPreview(previewFiles[previewIndex + 1]) : undefined,
-      };
+  const adjacentPreview =
+    previewIndex < 0
+      ? undefined
+      : {
+          previous: previewIndex > 0 ? () => setPreview(previewFiles[previewIndex - 1]) : undefined,
+          next: previewIndex + 1 < previewFiles.length ? () => setPreview(previewFiles[previewIndex + 1]) : undefined,
+        };
   const canMoveSelection =
     privateSpace &&
     canManage &&
@@ -500,7 +496,13 @@ export default function BrowsePage({ space }: { space: Space }) {
   if (remoteSearch) {
     return (
       <AccountScopeContext.Provider value={accountId}>
-        <DirectorySearch key={JSON.stringify([directoryScope, remoteSearch])} path={path} query={remoteSearch} space={space} accountId={accountId} />
+        <DirectorySearch
+          key={JSON.stringify([directoryScope, remoteSearch])}
+          path={path}
+          query={remoteSearch}
+          space={space}
+          accountId={accountId}
+        />
       </AccountScopeContext.Provider>
     );
   }
@@ -532,11 +534,7 @@ export default function BrowsePage({ space }: { space: Space }) {
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
               <Breadcrumbs path={path} space={space} accountId={accountId} />
               {canUseShortcuts && (
-                <FavoriteFolderButton
-                  space={space}
-                  path={path}
-                  onError={(message) => setSnack({ message, severity: 'error' })}
-                />
+                <FavoriteFolderButton space={space} path={path} onError={(message) => setSnack({ message, severity: 'error' })} />
               )}
             </Box>
 
@@ -671,9 +669,7 @@ export default function BrowsePage({ space }: { space: Space }) {
                         : '这个目录是空的'
                 }
                 description={
-                  canUpload && !filtered && (rootMount || !atRoot)
-                    ? '拖拽文件或文件夹到此处，或点击左侧「+ 新建」开始上传。'
-                    : undefined
+                  canUpload && !filtered && (rootMount || !atRoot) ? '拖拽文件或文件夹到此处，或点击左侧「+ 新建」开始上传。' : undefined
                 }
                 actions={
                   <>
@@ -880,8 +876,16 @@ export default function BrowsePage({ space }: { space: Space }) {
           actions={
             preview && (canShare || canPublish) ? (
               <>
-                {canShare && <Button size="small" variant="outlined" onClick={() => shareFile(preview)}>分享</Button>}
-                {canPublish && <Button size="small" variant="outlined" onClick={() => publishFile(preview)}>发布</Button>}
+                {canShare && (
+                  <Button size="small" variant="outlined" onClick={() => shareFile(preview)}>
+                    分享
+                  </Button>
+                )}
+                {canPublish && (
+                  <Button size="small" variant="outlined" onClick={() => publishFile(preview)}>
+                    发布
+                  </Button>
+                )}
               </>
             ) : null
           }

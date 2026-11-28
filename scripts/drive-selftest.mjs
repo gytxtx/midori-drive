@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac, pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { setTimeout as wait } from 'node:timers/promises';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -115,28 +115,32 @@ test('drive authorization and background publishing', async (t) => {
   const storageSecret = randomBytes(32).toString('hex');
   const salt = randomBytes(16);
   const passwordHash = pbkdf2Sync(password, salt, 10_000, 32, 'sha256').toString('hex');
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    workers: [{
-      name: 'drive-selftest',
-      compatibilityDate: '2026-11-01',
-      modules: true,
-      script: bundle.outputFiles[0].text,
-      bindings: {
-        ADMIN_USERNAME: 'admin',
-        ADMIN_PASSWORD_HASH: `pbkdf2-sha256:10000:${salt.toString('hex')}:${passwordHash}`,
-        SESSION_SECRET: secret,
-        STORAGE_SECRET: storageSecret,
-        ALLOWED_ORIGINS: origin,
-      },
-      kvNamespaces: ['AUTH'],
-      r2Buckets: ['BUCKET', 'PRIVATE_BUCKET'],
-      durableObjects: {
-        DRIVE_STATE: { className: 'DriveState', useSQLite: true },
-        PUBLISH_QUEUE: { className: 'PublishQueue', useSQLite: true },
-        LIMITER: { className: 'RateLimiter', useSQLite: true },
-      },
-    }],
-  }));
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      workers: [
+        {
+          name: 'drive-selftest',
+          compatibilityDate: '2026-11-01',
+          modules: true,
+          script: bundle.outputFiles[0].text,
+          bindings: {
+            ADMIN_USERNAME: 'admin',
+            ADMIN_PASSWORD_HASH: `pbkdf2-sha256:10000:${salt.toString('hex')}:${passwordHash}`,
+            SESSION_SECRET: secret,
+            STORAGE_SECRET: storageSecret,
+            ALLOWED_ORIGINS: origin,
+          },
+          kvNamespaces: ['AUTH'],
+          r2Buckets: ['BUCKET', 'PRIVATE_BUCKET'],
+          durableObjects: {
+            DRIVE_STATE: { className: 'DriveState', useSQLite: true },
+            PUBLISH_QUEUE: { className: 'PublishQueue', useSQLite: true },
+            LIMITER: { className: 'RateLimiter', useSQLite: true },
+          },
+        },
+      ],
+    }),
+  );
   t.after(() => mf.dispose());
 
   const options = (cookie, data, method = 'POST') => ({ cookie, data, method });
@@ -155,7 +159,7 @@ test('drive authorization and background publishing', async (t) => {
       body: binary || data === undefined ? data : JSON.stringify(data),
       headers: {
         origin,
-        'CF-Connecting-IP': '192.0.2.' + (requestIp++ % 250 + 1),
+        'CF-Connecting-IP': '192.0.2.' + ((requestIp++ % 250) + 1),
         ...(binary ? { 'content-length': String(data.length) } : {}),
         ...(cookie ? { cookie } : {}),
         ...headers,
@@ -170,7 +174,10 @@ test('drive authorization and background publishing', async (t) => {
     return response.headers.get('set-cookie').split(';', 1)[0];
   }
   const [publicBucket, privateBucket, owner, secondSession] = await Promise.all([
-    mf.getR2Bucket('BUCKET'), mf.getR2Bucket('PRIVATE_BUCKET'), login(), login(),
+    mf.getR2Bucket('BUCKET'),
+    mf.getR2Bucket('PRIVATE_BUCKET'),
+    login(),
+    login(),
   ]);
   const privateFileUrl = `/api/private/file/${sourcePath}`;
   const ownerPayload = decodeToken(owner.slice('md_session='.length));
@@ -178,15 +185,26 @@ test('drive authorization and background publishing', async (t) => {
   const uploadRoute = '/api/private/upload';
   async function prepareUpload(cookie, path, name, data, overwrite = false) {
     const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
-    const response = await request(uploadRoute + '/init', 200, options(cookie, {
-      path: mountPath(path), name, size: bytes.length, contentType: 'text/plain', overwrite,
-    }));
+    const response = await request(
+      uploadRoute + '/init',
+      200,
+      options(cookie, {
+        path: mountPath(path),
+        name,
+        size: bytes.length,
+        contentType: 'text/plain',
+        overwrite,
+      }),
+    );
     const { token, partSize } = await response.json();
     const parts = [];
     for (let offset = 0; offset < bytes.length; offset += partSize) {
       const partNumber = offset / partSize + 1;
-      const uploaded = await request(uploadRoute + '/part?part=' + partNumber + '&token=' + token, 200,
-        options(cookie, bytes.subarray(offset, offset + partSize), 'PUT'));
+      const uploaded = await request(
+        uploadRoute + '/part?part=' + partNumber + '&token=' + token,
+        200,
+        options(cookie, bytes.subarray(offset, offset + partSize), 'PUT'),
+      );
       parts.push(await uploaded.json());
     }
     return { token, parts };
@@ -203,19 +221,26 @@ test('drive authorization and background publishing', async (t) => {
   }
   async function uploadPrivateAt(cookie, mount, path, name, data, overwrite = false) {
     const bytes = Buffer.from(data);
-    const init = await request('/api/private/upload/init', 200, options(cookie, {
-      path: path ? `${mount}/${path}` : mount,
-      name,
-      size: bytes.length,
-      contentType: 'text/plain',
-      overwrite,
-    }));
+    const init = await request(
+      '/api/private/upload/init',
+      200,
+      options(cookie, {
+        path: path ? `${mount}/${path}` : mount,
+        name,
+        size: bytes.length,
+        contentType: 'text/plain',
+        overwrite,
+      }),
+    );
     const { token, partSize } = await init.json();
     const parts = [];
     for (let offset = 0; offset < bytes.length; offset += partSize) {
       const partNumber = offset / partSize + 1;
-      const uploaded = await request('/api/private/upload/part?part=' + partNumber + '&token=' + token, 200,
-        options(cookie, bytes.subarray(offset, offset + partSize), 'PUT'));
+      const uploaded = await request(
+        '/api/private/upload/part?part=' + partNumber + '&token=' + token,
+        200,
+        options(cookie, bytes.subarray(offset, offset + partSize), 'PUT'),
+      );
       parts.push(await uploaded.json());
     }
     await finishUpload(cookie, { token, parts });
@@ -224,9 +249,18 @@ test('drive authorization and background publishing', async (t) => {
 
   const storageSnapshot = async () => (await request('/api/admin/storage', 200, { cookie: owner })).json();
   const createR2Backend = async (status, name, binding, mount) =>
-    (await request('/api/admin/storage/backends', status, options(owner, {
-      kind: 'r2', name, config: { binding }, mount,
-    }))).json();
+    (
+      await request(
+        '/api/admin/storage/backends',
+        status,
+        options(owner, {
+          kind: 'r2',
+          name,
+          config: { binding },
+          mount,
+        }),
+      )
+    ).json();
 
   await t.test('fresh storage stays empty until an administrator adds backends and mounts', async () => {
     const publicRoot = async () => (await (await request('/api/list', 200)).json()).entries;
@@ -248,7 +282,10 @@ test('drive authorization and background publishing', async (t) => {
 
     const mismatch = await createBackend(400, 'PRIVATE_BUCKET', { space: 'public', name: 'wrong', rootPrefix: 'uploads' });
     assert.equal(mismatch.error, 'MOUNT_SPACE_MISMATCH');
-    assert.deepEqual((await storageSnapshot()).backends.map(({ id }) => id), [unmounted.id]);
+    assert.deepEqual(
+      (await storageSnapshot()).backends.map(({ id }) => id),
+      [unmounted.id],
+    );
 
     const privateBackend = await createBackend(201, 'PRIVATE_BUCKET', { space: 'private', name: 'personal', rootPrefix: 'uploads' });
     assert.equal(privateBackend.mountCount, 1);
@@ -276,50 +313,115 @@ test('drive authorization and background publishing', async (t) => {
     const legacyPrivateMount = 'mount-r2-private';
     const legacyPublicBackend = 'backend-r2-public';
     const legacyPrivateBackend = 'backend-r2-private';
-    await request('/__test/mount', 204, options(null, {
-      id: legacyPublicMount, space: 'public', name: 'old-public', backendId: legacyPublicBackend,
-      rootPrefix: 'old-public/', backendName: 'R2 公开区',
-    }));
-    await request('/__test/mount', 204, options(null, {
-      id: legacyPrivateMount, space: 'private', name: 'r2', backendId: legacyPrivateBackend,
-      rootPrefix: 'old-private/', backendName: 'R2 私有区',
-    }));
+    await request(
+      '/__test/mount',
+      204,
+      options(null, {
+        id: legacyPublicMount,
+        space: 'public',
+        name: 'old-public',
+        backendId: legacyPublicBackend,
+        rootPrefix: 'old-public/',
+        backendName: 'R2 公开区',
+      }),
+    );
+    await request(
+      '/__test/mount',
+      204,
+      options(null, {
+        id: legacyPrivateMount,
+        space: 'private',
+        name: 'r2',
+        backendId: legacyPrivateBackend,
+        rootPrefix: 'old-private/',
+        backendName: 'R2 私有区',
+      }),
+    );
     const legacyPublicKey = 'old-public/old.txt';
     await publicBucket.put(legacyPublicKey, 'legacy public data', metadata);
     const legacyPrivateKey = await uploadPrivateAt(owner, 'r2', '', 'old.txt', 'legacy private data');
     const legacyPrivateFile = await privateBucket.head(legacyPrivateKey);
-    const legacyShare = await (await request('/api/shares', 201, options(owner, {
-      path: 'r2/old.txt', version: legacyPrivateFile.version,
-    }))).json();
-    const protectedShare = await (await request('/api/shares', 201, options(owner, {
-      path: 'r2/old.txt', version: legacyPrivateFile.version, password: 'legacy-share-password',
-    }))).json();
-    const unlock = await request(`/api/share/${protectedShare.id}/unlock`, 200, options(null, {
-      password: 'legacy-share-password',
-    }));
+    const legacyShare = await (
+      await request(
+        '/api/shares',
+        201,
+        options(owner, {
+          path: 'r2/old.txt',
+          version: legacyPrivateFile.version,
+        }),
+      )
+    ).json();
+    const protectedShare = await (
+      await request(
+        '/api/shares',
+        201,
+        options(owner, {
+          path: 'r2/old.txt',
+          version: legacyPrivateFile.version,
+          password: 'legacy-share-password',
+        }),
+      )
+    ).json();
+    const unlock = await request(
+      `/api/share/${protectedShare.id}/unlock`,
+      200,
+      options(null, {
+        password: 'legacy-share-password',
+      }),
+    );
     const shareCookie = unlock.headers.get('set-cookie').split(';')[0];
     const legacyPath = 'r2/renamed.txt';
     const legacyFileUrl = '/api/private/file/' + legacyPath;
-    await request('/api/private/move', 200, options(owner, {
-      folder: 'r2', files: [{ path: 'r2/old.txt', version: legacyPrivateFile.version, name: 'renamed.txt' }],
-    }));
+    await request(
+      '/api/private/move',
+      200,
+      options(owner, {
+        folder: 'r2',
+        files: [{ path: 'r2/old.txt', version: legacyPrivateFile.version, name: 'renamed.txt' }],
+      }),
+    );
 
     await createR2Backend(201, 'R2 公开区', 'BUCKET', {
-      space: 'public', name: 'manual-public', rootPrefix: 'manual-public/',
+      space: 'public',
+      name: 'manual-public',
+      rootPrefix: 'manual-public/',
     });
-    await request('/api/admin/storage/mounts', 201, options(owner, {
-      space: 'private', name: 'manual-private', backendId: legacyPrivateBackend, rootPrefix: 'retained/',
-    }));
+    await request(
+      '/api/admin/storage/mounts',
+      201,
+      options(owner, {
+        space: 'private',
+        name: 'manual-private',
+        backendId: legacyPrivateBackend,
+        rootPrefix: 'retained/',
+      }),
+    );
     const retainedKey = await uploadPrivateAt(owner, 'manual-private', '', 'keep.txt', 'retained private data');
     const retainedFile = await privateBucket.head(retainedKey);
-    const retainedShare = await (await request('/api/shares', 201, options(owner, {
-      path: 'manual-private/keep.txt', version: retainedFile.version,
-    }))).json();
+    const retainedShare = await (
+      await request(
+        '/api/shares',
+        201,
+        options(owner, {
+          path: 'manual-private/keep.txt',
+          version: retainedFile.version,
+        }),
+      )
+    ).json();
     await request('/api/folder-shortcuts', 200, options(owner, { space: 'public', path: 'old-public', action: 'favorite' }));
     await request('/api/folder-shortcuts', 200, options(owner, { space: 'private', path: 'manual-private', action: 'favorite' }));
-    await request(`/api/admin/storage/mounts/${legacyPublicMount}`, 200, options(owner, {
-      writable: false, sortOrder: 12,
-    }, 'PUT'));
+    await request(
+      `/api/admin/storage/mounts/${legacyPublicMount}`,
+      200,
+      options(
+        owner,
+        {
+          writable: false,
+          sortOrder: 12,
+        },
+        'PUT',
+      ),
+    );
     assert.equal(await (await request('/file/old-public/old.txt', 200)).text(), 'legacy public data');
     await request(legacyFileUrl, 200, { cookie: owner });
     const before = await storageSnapshot();
@@ -329,11 +431,15 @@ test('drive authorization and background publishing', async (t) => {
     const after = await storageSnapshot();
     assert.deepEqual(after, before);
     const publicList = await (await request('/api/list?path=old-public&browse=1', 200)).json();
-    assert.deepEqual(publicList.entries.map(({ name }) => name), ['old.txt']);
+    assert.deepEqual(
+      publicList.entries.map(({ name }) => name),
+      ['old.txt'],
+    );
     const privateList = await (await request('/api/private/list?path=r2&browse=1', 200, { cookie: owner })).json();
-    assert.deepEqual(privateList.entries.map(({ name, version }) => ({ name, version })), [
-      { name: 'renamed.txt', version: legacyPrivateFile.version },
-    ]);
+    assert.deepEqual(
+      privateList.entries.map(({ name, version }) => ({ name, version })),
+      [{ name: 'renamed.txt', version: legacyPrivateFile.version }],
+    );
     assert.equal(await (await request('/file/old-public/old.txt', 200)).text(), 'legacy public data');
     assert.equal(await (await request(legacyFileUrl, 200, { cookie: owner })).text(), 'legacy private data');
     await request(legacyFileUrl, 401);
@@ -347,9 +453,13 @@ test('drive authorization and background publishing', async (t) => {
     const entries = await (await request('/__test/private-entries', 200)).json();
     assert.ok(entries.some(({ mountId, path }) => mountId === legacyPrivateMount && path === legacyPath));
     const shortcuts = await (await request('/api/folder-shortcuts', 200, { cookie: owner })).json();
-    assert.deepEqual(shortcuts.favorites.sort((a, b) => a.space.localeCompare(b.space)), [
-      { space: 'private', path: 'manual-private' }, { space: 'public', path: 'old-public' },
-    ]);
+    assert.deepEqual(
+      shortcuts.favorites.sort((a, b) => a.space.localeCompare(b.space)),
+      [
+        { space: 'private', path: 'manual-private' },
+        { space: 'public', path: 'old-public' },
+      ],
+    );
     await request('/__test/restart-drive-state', 204);
     assert.deepEqual(await storageSnapshot(), after);
     assert.equal(await (await request(`/api/share/${legacyShare.id}/file`, 200)).text(), 'legacy private data');
@@ -373,14 +483,21 @@ test('drive authorization and background publishing', async (t) => {
     }
 
     const reattached = await createR2Backend(201, 'Reattached private R2', 'PRIVATE_BUCKET', {
-      space: 'private', name: 'recovered', rootPrefix: 'old-private/', writable: false,
+      space: 'private',
+      name: 'recovered',
+      rootPrefix: 'old-private/',
+      writable: false,
     });
     const reattachedMount = (await storageSnapshot()).mounts.find(({ backendId }) => backendId === reattached.id);
     const recoveredUrl = '/api/private/file/recovered/old.txt';
     await request(recoveredUrl, 404, { cookie: owner });
-    const restored = await request(`/api/admin/storage/mounts/${reattachedMount.id}/import`, 200, options(owner, {
-      accountId: 'owner',
-    }));
+    const restored = await request(
+      `/api/admin/storage/mounts/${reattachedMount.id}/import`,
+      200,
+      options(owner, {
+        accountId: 'owner',
+      }),
+    );
     assert.deepEqual(await restored.json(), { imported: 1, existing: 0, skipped: 0, cursor: null });
     assert.equal(await (await request(recoveredUrl, 200, { cookie: owner })).text(), 'legacy private data');
     assert.equal((await privateBucket.head(legacyPrivateKey)).version, legacyPrivateFile.version);
@@ -391,10 +508,14 @@ test('drive authorization and background publishing', async (t) => {
   });
 
   const publicBackend = await createR2Backend(201, 'Test public R2', 'BUCKET', {
-    space: 'public', name: 'r2', rootPrefix: 'public/',
+    space: 'public',
+    name: 'r2',
+    rootPrefix: 'public/',
   });
   const privateBackend = await createR2Backend(201, 'Test private R2', 'PRIVATE_BUCKET', {
-    space: 'private', name: 'r2', rootPrefix: 'uploads/',
+    space: 'private',
+    name: 'r2',
+    rootPrefix: 'uploads/',
   });
   const publicMount = (await storageSnapshot()).mounts.find(({ space }) => space === 'public');
 
@@ -424,15 +545,24 @@ test('drive authorization and background publishing', async (t) => {
     const listing = await (await request('/api/admin/accounts', 200, { cookie: owner })).json();
     assert.equal(listing.accounts.find(({ id }) => id === account.id).quotaBytes, 7);
 
-    const tooBig = await request(`${uploadRoute}/init?account=${account.id}`, 409, options(owner, {
-      path: mountPath(''), name: 'too-big.txt', size: 8,
-    }));
+    const tooBig = await request(
+      `${uploadRoute}/init?account=${account.id}`,
+      409,
+      options(owner, {
+        path: mountPath(''),
+        name: 'too-big.txt',
+        size: 8,
+      }),
+    );
     assert.equal((await tooBig.json()).error, 'QUOTA_EXCEEDED');
 
     const first = await prepareUpload(member, '', 'first.txt', '1234');
     const second = await prepareUpload(member, '', 'second.txt', '5678');
-    const partMismatch = await request(`${uploadRoute}/part?part=1&token=${first.token}`, 400,
-      options(member, Buffer.from('too large'), 'PUT'));
+    const partMismatch = await request(
+      `${uploadRoute}/part?part=1&token=${first.token}`,
+      400,
+      options(member, Buffer.from('too large'), 'PUT'),
+    );
     assert.equal((await partMismatch.json()).error, 'BAD_PART_SIZE');
     await finishUpload(member, { token: first.token, parts: [{ ...first.parts[0], partNumber: 2 }] }, 400);
 
@@ -480,7 +610,14 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal(ownerPayload.sub, 'owner');
     const previousCookie = sessionCookie({ ...ownerPayload, typ: 'session-v2', sub: 'admin' });
     await request(privateFileUrl, 200, { cookie: previousCookie, method: 'HEAD' });
-    for (const endpoint of ['/api/private/list', '/api/private/size', '/api/private/readme', privateFileUrl, '/api/shares', '/api/publish']) {
+    for (const endpoint of [
+      '/api/private/list',
+      '/api/private/size',
+      '/api/private/readme',
+      privateFileUrl,
+      '/api/shares',
+      '/api/publish',
+    ]) {
       const denied = await request(endpoint, 401);
       assert.match(denied.headers.get('cache-control'), /no-store/);
     }
@@ -511,10 +648,14 @@ test('drive authorization and background publishing', async (t) => {
       },
     };
     await request('/api/admin/passkey/register/verify', 400, {
-      cookie: `${owner}; ${challengeCookie}`, data: body, method: 'POST',
+      cookie: `${owner}; ${challengeCookie}`,
+      data: body,
+      method: 'POST',
     });
     await request('/api/admin/passkey/register/verify', 401, {
-      cookie: `${owner}; ${challengeCookie}`, data: body, method: 'POST',
+      cookie: `${owner}; ${challengeCookie}`,
+      data: body,
+      method: 'POST',
     });
   });
 
@@ -554,15 +695,25 @@ test('drive authorization and background publishing', async (t) => {
     await request('/__test/fixtures', 204, options(null, { account, id: payload.id, expires: payload.exp * 1000 }));
     const cookie = sessionCookie(payload);
 
-    const loginResponse = await request('/api/admin/login', 200, options(null, {
-      username: account.username, password: memberPassword,
-    }));
+    const loginResponse = await request(
+      '/api/admin/login',
+      200,
+      options(null, {
+        username: account.username,
+        password: memberPassword,
+      }),
+    );
     assert.ok(loginResponse.headers.get('set-cookie').includes('md_session='));
 
     const session = await (await request('/api/admin/session', 200, { cookie })).json();
     assert.equal(session.username, 'reader');
     assert.deepEqual(session.permissions, [
-      'private:read', 'private:upload', 'private:manage', 'shares:manage', 'passkeys:manage', 'shortcuts:manage',
+      'private:read',
+      'private:upload',
+      'private:manage',
+      'shares:manage',
+      'passkeys:manage',
+      'shortcuts:manage',
     ]);
     assert.deepEqual(session.passkeys, []);
 
@@ -576,38 +727,56 @@ test('drive authorization and background publishing', async (t) => {
     assert.ok(memberFile);
     const memberPath = mountPath(`${folder}/member.txt`);
     const memberList = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie })).json();
-    assert.deepEqual(memberList.entries.map(({ name }) => name), ['member.txt']);
+    assert.deepEqual(
+      memberList.entries.map(({ name }) => name),
+      ['member.txt'],
+    );
     const memberVersion = memberList.entries[0].version;
 
     const ownerList = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie: owner })).json();
     assert.ok(!ownerList.entries.some(({ name }) => name === 'member.txt'));
 
     // The administrator can inspect and operate on the member's tree explicitly.
-    const adminView = await (await request(`/api/private/list?path=${mountPath(folder)}&account=${account.id}`, 200, { cookie: owner })).json();
-    assert.deepEqual(adminView.entries.map(({ name }) => name), ['member.txt']);
+    const adminView = await (
+      await request(`/api/private/list?path=${mountPath(folder)}&account=${account.id}`, 200, { cookie: owner })
+    ).json();
+    assert.deepEqual(
+      adminView.entries.map(({ name }) => name),
+      ['member.txt'],
+    );
     const adminRead = await request(`/api/private/file/${memberPath}?account=${account.id}`, 200, { cookie: owner });
     assert.equal(await adminRead.text(), 'member file');
 
     const memberSearch = '/api/private/search?q=MEMBER';
-    const searchPaths = async (path, cookie) =>
-      (await (await request(path, 200, { cookie })).json()).files.map((file) => file.path);
+    const searchPaths = async (path, cookie) => (await (await request(path, 200, { cookie })).json()).files.map((file) => file.path);
     assert.deepEqual(await searchPaths(memberSearch, cookie), [memberPath]);
     assert.deepEqual(await searchPaths(memberSearch, owner), []);
     assert.deepEqual(await searchPaths(`${memberSearch}&account=${account.id}`, owner), [memberPath]);
     await request(memberSearch + '&account=owner', 403, { cookie });
 
-    const share = await (await request('/api/shares', 201, options(cookie, {
-      path: memberPath, version: memberVersion,
-    }))).json();
+    const share = await (
+      await request(
+        '/api/shares',
+        201,
+        options(cookie, {
+          path: memberPath,
+          version: memberVersion,
+        }),
+      )
+    ).json();
     assert.equal(share.owner, 'reader');
     const ownerShares = await (await request('/api/shares', 200, { cookie: owner })).json();
     assert.ok(ownerShares.shares.some(({ id, owner: shareOwner }) => id === share.id && shareOwner === 'reader'));
 
     // Member management APIs stay administrator-only.
     for (const [method, endpoint] of [
-      ['GET', '/api/publish'], ['POST', '/api/publish'], ['POST', '/api/publish/retry'],
-      ['GET', '/api/admin/storage'], ['POST', '/api/admin/storage/backends'],
-      ['POST', '/api/admin/storage/mounts'], ['GET', '/api/admin/accounts'],
+      ['GET', '/api/publish'],
+      ['POST', '/api/publish'],
+      ['POST', '/api/publish/retry'],
+      ['GET', '/api/admin/storage'],
+      ['POST', '/api/admin/storage/backends'],
+      ['POST', '/api/admin/storage/mounts'],
+      ['GET', '/api/admin/accounts'],
       ['POST', `/api/admin/storage/mounts/${publicMount.id}/import`],
       ['POST', '/api/admin/invites'],
     ]) {
@@ -631,14 +800,27 @@ test('drive authorization and background publishing', async (t) => {
     assert.ok(invite.code);
 
     const memberPassword = 'newbie-password-1';
-    const join = await request('/api/join', 201, options(null, {
-      code: invite.code, username: 'newbie', password: memberPassword, displayName: '新成员',
-    }));
+    const join = await request(
+      '/api/join',
+      201,
+      options(null, {
+        code: invite.code,
+        username: 'newbie',
+        password: memberPassword,
+        displayName: '新成员',
+      }),
+    );
     const newbieCookie = join.headers.get('set-cookie').split(';', 1)[0];
     assert.ok(newbieCookie.startsWith('md_session='));
-    await request('/api/join', 400, options(null, {
-      code: invite.code, username: 'newbie2', password: memberPassword,
-    }));
+    await request(
+      '/api/join',
+      400,
+      options(null, {
+        code: invite.code,
+        username: 'newbie2',
+        password: memberPassword,
+      }),
+    );
 
     const newbieSession = await (await request('/api/admin/session', 200, { cookie: newbieCookie })).json();
     assert.equal(newbieSession.username, 'newbie');
@@ -676,9 +858,14 @@ test('drive authorization and background publishing', async (t) => {
     const forced = await (await request('/api/admin/session', 200, { cookie: tempCookie })).json();
     assert.equal(forced.mustChangePassword, true);
     const nextPassword = 'newbie-password-2';
-    await request('/api/admin/password', 200, options(tempCookie, {
-      currentPassword: reset.password, newPassword: nextPassword,
-    }));
+    await request(
+      '/api/admin/password',
+      200,
+      options(tempCookie, {
+        currentPassword: reset.password,
+        newPassword: nextPassword,
+      }),
+    );
     await request('/api/admin/login', 401, options(null, { username: 'newbie', password: memberPassword }));
     const relogin = await request('/api/admin/login', 200, options(null, { username: 'newbie', password: nextPassword }));
     const reloginCookie = relogin.headers.get('set-cookie').split(';', 1)[0];
@@ -698,18 +885,32 @@ test('drive authorization and background publishing', async (t) => {
 
     const revoked = await (await request('/api/admin/invites', 201, options(owner, {}))).json();
     await request(`/api/admin/invites/${revoked.id}`, 200, options(owner, {}, 'DELETE'));
-    await request('/api/join', 400, options(null, {
-      code: revoked.code, username: 'newbie3', password: memberPassword,
-    }));
+    await request(
+      '/api/join',
+      400,
+      options(null, {
+        code: revoked.code,
+        username: 'newbie3',
+        password: memberPassword,
+      }),
+    );
   });
 
   await t.test('the old files prefix and grants remain outside the new catalog', async () => {
     const legacyPath = mountPath(`${folder}/legacy.txt`);
     const legacyKey = `files/${folder}/legacy.txt`;
     const object = await privateBucket.put(legacyKey, 'legacy file', metadata);
-    const legacy = await (await request('/__test/fixtures', 200, options(null, {
-      path: legacyPath, version: object.version, legacy: true,
-    }))).json();
+    const legacy = await (
+      await request(
+        '/__test/fixtures',
+        200,
+        options(null, {
+          path: legacyPath,
+          version: object.version,
+          legacy: true,
+        }),
+      )
+    ).json();
     await request('/api/private/file/' + legacyPath, 404, { cookie: owner });
     await request('/api/share/' + legacy.id, 404);
     await request('/api/share/' + legacy.id + '/file', 404, { method: 'HEAD' });
@@ -722,7 +923,10 @@ test('drive authorization and background publishing', async (t) => {
     const path = mountPath('子目录');
     await request('/api/private/mkdir', 200, options(owner, { path, name: '空目录' }));
     const root = await (await request(`/api/private/list?path=${mountPath('')}`, 200, { cookie: owner })).json();
-    assert.deepEqual(root.entries.find(({ name }) => name === '子目录'), { type: 'folder', name: '子目录' });
+    assert.deepEqual(
+      root.entries.find(({ name }) => name === '子目录'),
+      { type: 'folder', name: '子目录' },
+    );
     const list = await (await request('/api/private/list?path=' + encodeURIComponent(path), 200, { cookie: owner })).json();
     assert.deepEqual(list.entries, [{ type: 'folder', name: '空目录' }]);
     await request('/api/private/file', 409, options(owner, { path, folder: true }, 'DELETE'));
@@ -732,23 +936,47 @@ test('drive authorization and background publishing', async (t) => {
   });
 
   await t.test('the root lists mounts and cross-mount moves are rejected', async () => {
-    await request('/__test/mount', 204, options(null, {
-      id: 'mount-m2', space: 'private', name: 'm2', backendId: privateBackend.id, rootPrefix: 'm2/',
-    }));
+    await request(
+      '/__test/mount',
+      204,
+      options(null, {
+        id: 'mount-m2',
+        space: 'private',
+        name: 'm2',
+        backendId: privateBackend.id,
+        rootPrefix: 'm2/',
+      }),
+    );
     const publicRoot = await (await request('/api/list', 200)).json();
     assert.deepEqual(publicRoot.entries, [{ type: 'folder', name: 'r2' }]);
     const privateRoot = await (await request('/api/private/list', 200, { cookie: owner })).json();
-    assert.deepEqual(privateRoot.entries, [{ type: 'folder', name: 'r2' }, { type: 'folder', name: 'm2' }]);
+    assert.deepEqual(privateRoot.entries, [
+      { type: 'folder', name: 'r2' },
+      { type: 'folder', name: 'm2' },
+    ]);
 
     const bytes = Buffer.from('m2 content');
-    const init = await (await request('/api/private/upload/init', 200, options(owner, {
-      path: 'm2', name: 'm2.txt', size: bytes.length, contentType: 'text/plain',
-    }))).json();
+    const init = await (
+      await request(
+        '/api/private/upload/init',
+        200,
+        options(owner, {
+          path: 'm2',
+          name: 'm2.txt',
+          size: bytes.length,
+          contentType: 'text/plain',
+        }),
+      )
+    ).json();
     assert.equal(decodeToken(init.token).k, 'm2/admin/m2.txt');
     const part = await request('/api/private/upload/part?part=1&token=' + init.token, 200, options(owner, bytes, 'PUT'));
-    const completed = await request('/api/private/upload/complete?token=' + init.token, 200, options(owner, {
-      parts: [await part.json()],
-    }));
+    const completed = await request(
+      '/api/private/upload/complete?token=' + init.token,
+      200,
+      options(owner, {
+        parts: [await part.json()],
+      }),
+    );
     assert.equal((await completed.json()).path, 'm2/m2.txt');
     assert.equal(await (await request('/api/private/file/m2/m2.txt', 200, { cookie: owner })).text(), 'm2 content');
     const m2List = await (await request('/api/private/list?path=m2', 200, { cookie: owner })).json();
@@ -757,9 +985,14 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal(await (await request('/api/share/' + share.id + '/file', 200)).text(), 'm2 content');
 
     const r2File = await uploadPrivate(owner, 'admin', '', 'r2-file.txt', 'r2 content');
-    const moved = await request('/api/private/move', 400, options(owner, {
-      folder: 'm2', files: [{ path: 'r2/r2-file.txt', version: r2File.version }],
-    }));
+    const moved = await request(
+      '/api/private/move',
+      400,
+      options(owner, {
+        folder: 'm2',
+        files: [{ path: 'r2/r2-file.txt', version: r2File.version }],
+      }),
+    );
     assert.equal((await moved.json()).error, 'CROSS_MOUNT_MOVE');
     assert.equal(await (await request('/api/private/file/r2/r2-file.txt', 200, { cookie: owner })).text(), 'r2 content');
   });
@@ -768,9 +1001,15 @@ test('drive authorization and background publishing', async (t) => {
     const m2List = await (await request('/api/private/list?path=m2', 200, { cookie: owner })).json();
     const version = m2List.entries.find(({ name }) => name === 'm2.txt').version;
     const share = await (await request('/api/shares', 201, options(owner, { path: 'm2/m2.txt', version }))).json();
-    await request('/api/folder-shortcuts', 200, options(owner, {
-      space: 'private', path: 'm2', action: 'favorite',
-    }));
+    await request(
+      '/api/folder-shortcuts',
+      200,
+      options(owner, {
+        space: 'private',
+        path: 'm2',
+        action: 'favorite',
+      }),
+    );
 
     await request('/api/admin/storage/mounts/mount-m2', 200, options(owner, { name: 'm2ren' }, 'PUT'));
     await request('/api/private/file/m2/m2.txt', 404, { cookie: owner });
@@ -780,11 +1019,22 @@ test('drive authorization and background publishing', async (t) => {
     const shortcuts = await (await request('/api/folder-shortcuts', 200, { cookie: owner })).json();
     assert.ok(shortcuts.favorites.some(({ path }) => path === 'm2ren'));
     const root = await (await request('/api/private/list', 200, { cookie: owner })).json();
-    assert.deepEqual(root.entries.map(({ name }) => name), ['r2', 'm2ren']);
+    assert.deepEqual(
+      root.entries.map(({ name }) => name),
+      ['r2', 'm2ren'],
+    );
 
-    await request('/api/admin/storage/mounts/mount-m2', 200, options(owner, {
-      rootPrefix: 'elsewhere/',
-    }, 'PUT'));
+    await request(
+      '/api/admin/storage/mounts/mount-m2',
+      200,
+      options(
+        owner,
+        {
+          rootPrefix: 'elsewhere/',
+        },
+        'PUT',
+      ),
+    );
     await request('/api/private/file/m2ren/m2.txt', 404, { cookie: owner });
     await request('/api/share/' + share.id + '/file', 404);
     assert.equal(await (await privateBucket.get('m2/admin/m2.txt')).text(), 'm2 content');
@@ -793,13 +1043,22 @@ test('drive authorization and background publishing', async (t) => {
     await request('/api/admin/storage/mounts/mount-m2', 200, options(owner, {}, 'DELETE'));
     await request('/api/private/file/m2ren/m2.txt', 404, { cookie: owner });
     const hidden = await (await request('/api/private/list', 200, { cookie: owner })).json();
-    assert.deepEqual(hidden.entries.map(({ name }) => name), ['r2']);
+    assert.deepEqual(
+      hidden.entries.map(({ name }) => name),
+      ['r2'],
+    );
 
     await request('/api/admin/storage/mounts/mount-m2/restore', 200, options(owner, {}, 'POST'));
     assert.equal(await (await request('/api/private/file/m2ren/m2.txt', 200, { cookie: owner })).text(), 'm2 content');
-    await request('/api/folder-shortcuts', 200, options(owner, {
-      space: 'private', path: 'm2ren', action: 'unfavorite',
-    }));
+    await request(
+      '/api/folder-shortcuts',
+      200,
+      options(owner, {
+        space: 'private',
+        path: 'm2ren',
+        action: 'unfavorite',
+      }),
+    );
     const cleaned = await (await request('/api/folder-shortcuts', 200, { cookie: owner })).json();
     assert.ok(!cleaned.favorites.some(({ path }) => path === 'm2ren'), JSON.stringify(cleaned));
   });
@@ -810,17 +1069,23 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal(snapshot.mounts.length, 3);
     assert.ok(snapshot.backends.every((backend) => backend.config.accessKeyId === undefined));
 
-    const created = await (await request('/api/admin/storage/backends', 201, options(owner, {
-      kind: 's3',
-      name: '测试 S3',
-      config: {
-        endpoint: 'https://s3.example.invalid',
-        region: 'auto',
-        bucket: 'midori-test',
-        addressingMode: 'path',
-      },
-      credentials: { accessKeyId: 'AKIAEXAMPLE', secretAccessKey: 'super-secret-value' },
-    }))).json();
+    const created = await (
+      await request(
+        '/api/admin/storage/backends',
+        201,
+        options(owner, {
+          kind: 's3',
+          name: '测试 S3',
+          config: {
+            endpoint: 'https://s3.example.invalid',
+            region: 'auto',
+            bucket: 'midori-test',
+            addressingMode: 'path',
+          },
+          credentials: { accessKeyId: 'AKIAEXAMPLE', secretAccessKey: 'super-secret-value' },
+        }),
+      )
+    ).json();
     assert.equal(created.hasSecret, true);
     assert.equal(created.config.bucket, 'midori-test');
     assert.equal(JSON.stringify(created).includes('super-secret-value'), false);
@@ -830,9 +1095,18 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal(raw.ciphertext.includes('super-secret-value'), false);
     assert.equal(raw.ciphertext.includes('AKIAEXAMPLE'), false);
 
-    const mount = await (await request('/api/admin/storage/mounts', 201, options(owner, {
-      space: 'public', name: 's3m', backendId: created.id, rootPrefix: 's3m/',
-    }))).json();
+    const mount = await (
+      await request(
+        '/api/admin/storage/mounts',
+        201,
+        options(owner, {
+          space: 'public',
+          name: 's3m',
+          backendId: created.id,
+          rootPrefix: 's3m/',
+        }),
+      )
+    ).json();
     assert.equal(mount.name, 's3m');
 
     const credentials = await (await request('/__test/credentials?id=' + created.id, 200)).json();
@@ -842,16 +1116,33 @@ test('drive authorization and background publishing', async (t) => {
     assert.deepEqual(capabilities.capabilities.sort(), ['batchDelete', 'multipart', 'serverSideCopy']);
 
     const root = await (await request('/api/list', 200)).json();
-    assert.deepEqual(root.entries.map(({ name }) => name), ['r2', 's3m']);
+    assert.deepEqual(
+      root.entries.map(({ name }) => name),
+      ['r2', 's3m'],
+    );
 
-    const overlap = await request('/api/admin/storage/mounts', 409, options(owner, {
-      space: 'public', name: 's3m2', backendId: created.id, rootPrefix: 's3m/nested/',
-    }));
+    const overlap = await request(
+      '/api/admin/storage/mounts',
+      409,
+      options(owner, {
+        space: 'public',
+        name: 's3m2',
+        backendId: created.id,
+        rootPrefix: 's3m/nested/',
+      }),
+    );
     assert.equal((await overlap.json()).error, 'MOUNT_PREFIX_OVERLAP');
 
-    const mismatch = await request('/api/admin/storage/mounts', 400, options(owner, {
-      space: 'public', name: 'leak', backendId: privateBackend.id, rootPrefix: 'leak/',
-    }));
+    const mismatch = await request(
+      '/api/admin/storage/mounts',
+      400,
+      options(owner, {
+        space: 'public',
+        name: 'leak',
+        backendId: privateBackend.id,
+        rootPrefix: 'leak/',
+      }),
+    );
     assert.equal((await mismatch.json()).error, 'MOUNT_SPACE_MISMATCH');
 
     const inUse = await request('/api/admin/storage/backends/' + created.id, 409, options(owner, {}, 'DELETE'));
@@ -870,19 +1161,38 @@ test('drive authorization and background publishing', async (t) => {
   });
 
   await t.test('mount renames are case-sensitive and rewrite the root row exactly', async () => {
-    await request('/__test/mount', 204, options(null, {
-      id: 'mount-mm', space: 'private', name: 'mm', backendId: privateBackend.id, rootPrefix: 'mm/',
-    }));
-    await request('/__test/mount', 204, options(null, {
-      id: 'mount-MM', space: 'private', name: 'MM', backendId: privateBackend.id, rootPrefix: 'MM/',
-    }));
+    await request(
+      '/__test/mount',
+      204,
+      options(null, {
+        id: 'mount-mm',
+        space: 'private',
+        name: 'mm',
+        backendId: privateBackend.id,
+        rootPrefix: 'mm/',
+      }),
+    );
+    await request(
+      '/__test/mount',
+      204,
+      options(null, {
+        id: 'mount-MM',
+        space: 'private',
+        name: 'MM',
+        backendId: privateBackend.id,
+        rootPrefix: 'MM/',
+      }),
+    );
     assert.equal(await uploadPrivateAt(owner, 'mm', '', 'a.txt', 'mm content'), 'mm/admin/a.txt');
     assert.equal(await uploadPrivateAt(owner, 'MM', '', 'keep.txt', 'upper content'), 'MM/admin/keep.txt');
 
     await request('/api/admin/storage/mounts/mount-mm', 200, options(owner, { name: 'mm-renamed' }, 'PUT'));
 
     const upper = await (await request('/api/private/list?path=MM', 200, { cookie: owner })).json();
-    assert.deepEqual(upper.entries.map(({ name }) => name), ['keep.txt']);
+    assert.deepEqual(
+      upper.entries.map(({ name }) => name),
+      ['keep.txt'],
+    );
     assert.equal(await (await request('/api/private/file/MM/keep.txt', 200, { cookie: owner })).text(), 'upper content');
 
     const stats = await (await request('/api/private/size?path=mm-renamed', 200, { cookie: owner })).json();
@@ -891,18 +1201,36 @@ test('drive authorization and background publishing', async (t) => {
     const rows = await (await request('/__test/private-entries', 200)).json();
     const root = rows.find((row) => row.mountId === 'mount-mm' && row.type === 'folder');
     assert.deepEqual(root, {
-      ownerId: 'owner', path: 'mm-renamed', parent: '', name: 'mm-renamed', type: 'folder', mountId: 'mount-mm',
+      ownerId: 'owner',
+      path: 'mm-renamed',
+      parent: '',
+      name: 'mm-renamed',
+      type: 'folder',
+      mountId: 'mount-mm',
     });
-    assert.equal(rows.some((row) => row.path === 'mm-renamed/'), false);
-    assert.equal(rows.some((row) => row.path === 'mm-renamed/keep.txt'), false);
+    assert.equal(
+      rows.some((row) => row.path === 'mm-renamed/'),
+      false,
+    );
+    assert.equal(
+      rows.some((row) => row.path === 'mm-renamed/keep.txt'),
+      false,
+    );
   });
 
   await t.test('unmount, read-only and share policies are enforced consistently', async () => {
     const listed = await (await request('/api/private/list?path=mm-renamed', 200, { cookie: owner })).json();
     const version = listed.entries.find(({ name }) => name === 'a.txt').version;
-    const share = await (await request('/api/shares', 201, options(owner, {
-      path: 'mm-renamed/a.txt', version,
-    }))).json();
+    const share = await (
+      await request(
+        '/api/shares',
+        201,
+        options(owner, {
+          path: 'mm-renamed/a.txt',
+          version,
+        }),
+      )
+    ).json();
 
     const unmounted = await request('/api/admin/storage/mounts/mount-mm', 200, options(owner, {}, 'DELETE'));
     assert.equal((await unmounted.json()).disabled, true);
@@ -917,51 +1245,109 @@ test('drive authorization and background publishing', async (t) => {
     await request('/api/private/file', 403, options(owner, { path: 'mm-renamed/a.txt' }, 'DELETE'));
     assert.equal(await (await request('/api/private/file/mm-renamed/a.txt', 200, { cookie: owner })).text(), 'mm content');
 
-    const readOnlyPublic = await request('/api/admin/storage/mounts', 201, options(owner, {
-      space: 'public', name: 'ropub', backendId: publicBackend.id, rootPrefix: 'ropub/', writable: false,
-    }));
+    const readOnlyPublic = await request(
+      '/api/admin/storage/mounts',
+      201,
+      options(owner, {
+        space: 'public',
+        name: 'ropub',
+        backendId: publicBackend.id,
+        rootPrefix: 'ropub/',
+        writable: false,
+      }),
+    );
     assert.equal((await readOnlyPublic.json()).name, 'ropub');
     const sourceList = await (await request(`/api/private/list?path=${mountPath(folder)}`, 200, { cookie: owner })).json();
     const sourceVersion = sourceList.entries.find(({ name }) => name === 'private.txt').version;
-    const publish = await request('/api/publish', 403, options(owner, {
-      source: sourcePath, version: sourceVersion, folder: 'ropub', name: 'published.txt',
-    }));
+    const publish = await request(
+      '/api/publish',
+      403,
+      options(owner, {
+        source: sourcePath,
+        version: sourceVersion,
+        folder: 'ropub',
+        name: 'published.txt',
+      }),
+    );
     assert.equal((await publish.json()).error, 'DESTINATION_READ_ONLY');
 
     await request('/api/admin/storage/mounts/mount-mm', 200, options(owner, { writable: true }, 'PUT'));
   });
 
   await t.test('backend connection settings are locked while mounts reference them', async () => {
-    const locked = await request(`/api/admin/storage/backends/${publicBackend.id}`, 409, options(owner, {
-      config: { binding: 'PRIVATE_BUCKET' },
-    }, 'PUT'));
+    const locked = await request(
+      `/api/admin/storage/backends/${publicBackend.id}`,
+      409,
+      options(
+        owner,
+        {
+          config: { binding: 'PRIVATE_BUCKET' },
+        },
+        'PUT',
+      ),
+    );
     assert.equal((await locked.json()).error, 'BACKEND_IN_USE');
     const snapshot = await (await request('/api/admin/storage', 200, { cookie: owner })).json();
     assert.equal(snapshot.backends.find(({ id }) => id === publicBackend.id).config.binding, 'BUCKET');
 
-    const duplicate = await (await request('/api/admin/storage/backends', 201, options(owner, {
-      kind: 'r2', name: 'duplicate public', config: { binding: 'BUCKET' },
-    }))).json();
-    const overlap = await request('/api/admin/storage/mounts', 409, options(owner, {
-      space: 'public', name: 'duplicate-root', backendId: duplicate.id, rootPrefix: 'public/sub/',
-    }));
+    const duplicate = await (
+      await request(
+        '/api/admin/storage/backends',
+        201,
+        options(owner, {
+          kind: 'r2',
+          name: 'duplicate public',
+          config: { binding: 'BUCKET' },
+        }),
+      )
+    ).json();
+    const overlap = await request(
+      '/api/admin/storage/mounts',
+      409,
+      options(owner, {
+        space: 'public',
+        name: 'duplicate-root',
+        backendId: duplicate.id,
+        rootPrefix: 'public/sub/',
+      }),
+    );
     assert.equal((await overlap.json()).error, 'MOUNT_PREFIX_OVERLAP');
     await request(`/api/admin/storage/backends/${duplicate.id}`, 200, options(owner, {}, 'DELETE'));
   });
 
   await t.test('deleting a backend removes disabled private index rows without deleting objects', async () => {
-    const backend = await (await request('/api/admin/storage/backends', 201, options(owner, {
-      kind: 'r2', name: 'orphan backend', config: { binding: 'PRIVATE_BUCKET' },
-    }))).json();
-    const mount = await (await request('/api/admin/storage/mounts', 201, options(owner, {
-      space: 'private', name: 'orph', backendId: backend.id, rootPrefix: 'orph/',
-    }))).json();
+    const backend = await (
+      await request(
+        '/api/admin/storage/backends',
+        201,
+        options(owner, {
+          kind: 'r2',
+          name: 'orphan backend',
+          config: { binding: 'PRIVATE_BUCKET' },
+        }),
+      )
+    ).json();
+    const mount = await (
+      await request(
+        '/api/admin/storage/mounts',
+        201,
+        options(owner, {
+          space: 'private',
+          name: 'orph',
+          backendId: backend.id,
+          rootPrefix: 'orph/',
+        }),
+      )
+    ).json();
     assert.equal(await uploadPrivateAt(owner, 'orph', '', 'data.txt', 'orphan data'), 'orph/admin/data.txt');
 
     await request(`/api/admin/storage/mounts/${mount.id}`, 200, options(owner, {}, 'DELETE'));
     await request(`/api/admin/storage/backends/${backend.id}`, 200, options(owner, {}, 'DELETE'));
     const rows = await (await request('/__test/private-entries', 200)).json();
-    assert.equal(rows.some((row) => row.mountId === mount.id), false);
+    assert.equal(
+      rows.some((row) => row.mountId === mount.id),
+      false,
+    );
     assert.ok(await privateBucket.head('orph/admin/data.txt'));
     await request('/api/private/file/orph/data.txt', 404, { cookie: owner });
 
@@ -971,35 +1357,73 @@ test('drive authorization and background publishing', async (t) => {
 
   await t.test('files and folders cannot share a logical path', async () => {
     await request('/api/private/mkdir', 200, options(owner, { path: mountPath(''), name: 'collision-folder' }));
-    await request('/api/private/upload/init', 409, options(owner, {
-      path: mountPath(''), name: 'collision-folder', size: 1, contentType: 'text/plain',
-    }));
+    await request(
+      '/api/private/upload/init',
+      409,
+      options(owner, {
+        path: mountPath(''),
+        name: 'collision-folder',
+        size: 1,
+        contentType: 'text/plain',
+      }),
+    );
     await uploadPrivate(owner, 'admin', '', 'collision-file.txt', 'file');
     await request('/api/private/mkdir', 409, options(owner, { path: mountPath(''), name: 'collision-file.txt' }));
-    await request('/api/private/upload/init', 409, options(owner, {
-      path: mountPath('collision-file.txt'), name: 'child.txt', size: 1, contentType: 'text/plain',
-    }));
+    await request(
+      '/api/private/upload/init',
+      409,
+      options(owner, {
+        path: mountPath('collision-file.txt'),
+        name: 'child.txt',
+        size: 1,
+        contentType: 'text/plain',
+      }),
+    );
     await request('/api/private/mkdir', 409, options(owner, { path: mountPath('collision-file.txt'), name: 'child' }));
   });
 
   await t.test('private R2 import is paginated, account-scoped and safe to replay', async () => {
     const backend = await createR2Backend(201, 'Import test R2', 'PRIVATE_BUCKET', {
-      space: 'private', name: 'restore', rootPrefix: 'restore/',
+      space: 'private',
+      name: 'restore',
+      rootPrefix: 'restore/',
     });
     const mount = (await storageSnapshot()).mounts.find(({ backendId }) => backendId === backend.id);
     const route = `/api/admin/storage/mounts/${mount.id}/import`;
-    const importPage = async (status, accountId, cursor) => (await request(route, status, options(owner, {
-      accountId, cursor,
-    }))).json();
+    const importPage = async (status, accountId, cursor) =>
+      (
+        await request(
+          route,
+          status,
+          options(owner, {
+            accountId,
+            cursor,
+          }),
+        )
+      ).json();
     const batchSize = 155;
     const accountPrefix = 'restore/admin/';
-    await Promise.all(Array.from({ length: batchSize }, (_, index) =>
-      privateBucket.put(`${accountPrefix}archive/${index}.txt`, index === batchSize - 1 ? 'larger archived file' : 'archived', metadata)));
+    await Promise.all(
+      Array.from({ length: batchSize }, (_, index) =>
+        privateBucket.put(`${accountPrefix}archive/${index}.txt`, index === batchSize - 1 ? 'larger archived file' : 'archived', metadata),
+      ),
+    );
     const existingKey = await uploadPrivateAt(owner, 'restore', '', 'source.txt', 'indexed content');
     const existingObject = await privateBucket.head(existingKey);
-    await request('/api/private/move', 200, options(owner, { folder: 'restore', files: [{
-      path: 'restore/source.txt', name: 'renamed.txt', version: existingObject.version,
-    }] }));
+    await request(
+      '/api/private/move',
+      200,
+      options(owner, {
+        folder: 'restore',
+        files: [
+          {
+            path: 'restore/source.txt',
+            name: 'renamed.txt',
+            version: existingObject.version,
+          },
+        ],
+      }),
+    );
     await Promise.all([
       privateBucket.put(accountPrefix + 'renamed.txt', 'path collision', metadata),
       privateBucket.put(accountPrefix + 'renamed.txt/child.txt', 'file ancestor collision', metadata),
@@ -1011,11 +1435,18 @@ test('drive authorization and background publishing', async (t) => {
       privateBucket.put('restore/admin-other/outside.txt', 'similar account prefix', metadata),
     ]);
 
-    const { token } = await (await request(uploadRoute + '/init', 200, options(owner, {
-      path: 'restore', name: 'new-folder', size: 1,
-    }))).json();
-    const part = await (await request(uploadRoute + '/part?part=1&token=' + token, 200,
-      options(owner, Buffer.from('x'), 'PUT'))).json();
+    const { token } = await (
+      await request(
+        uploadRoute + '/init',
+        200,
+        options(owner, {
+          path: 'restore',
+          name: 'new-folder',
+          size: 1,
+        }),
+      )
+    ).json();
+    const part = await (await request(uploadRoute + '/part?part=1&token=' + token, 200, options(owner, Buffer.from('x'), 'PUT'))).json();
 
     assert.equal((await importPage(400, 'owner', 'invalid')).error, 'BAD_CURSOR');
     await request(`/api/admin/storage/mounts/${publicMount.id}/import`, 400, options(owner, { accountId: 'owner' }));
@@ -1039,16 +1470,25 @@ test('drive authorization and background publishing', async (t) => {
     const browseRoute = '/api/private/list?path=restore/archive&browse=1&filter=doc';
     const browse = async (path) => (await request(path, 200, { cookie: owner })).json();
     const page = await browse(browseRoute);
-    assert.deepEqual(page.entries.map(({ name }) => name), Array.from({ length: 120 }, (_, index) => `${index}.txt`));
+    assert.deepEqual(
+      page.entries.map(({ name }) => name),
+      Array.from({ length: 120 }, (_, index) => `${index}.txt`),
+    );
     const pageCursor = '&cursor=' + encodeURIComponent(page.cursor);
     const more = await browse(browseRoute + pageCursor);
-    assert.deepEqual(more.entries.map(({ name }) => name), Array.from({ length: 35 }, (_, index) => `${120 + index}.txt`));
+    assert.deepEqual(
+      more.entries.map(({ name }) => name),
+      Array.from({ length: 35 }, (_, index) => `${120 + index}.txt`),
+    );
     assert.equal(more.cursor, null);
     await request(browseRoute + '&order=desc' + pageCursor, 400, { cookie: owner });
     const largestFirst = await browse(browseRoute + '&sort=size&order=desc');
     assert.equal(largestFirst.entries[0].name, `${batchSize - 1}.txt`);
     const folders = await browse('/api/private/list?path=restore&browse=1&filter=folder&sort=size&order=desc');
-    assert.deepEqual(folders.entries.map(({ name }) => name), ['archive', 'new-folder']);
+    assert.deepEqual(
+      folders.entries.map(({ name }) => name),
+      ['archive', 'new-folder'],
+    );
 
     const searchRoute = '/api/private/search?path=restore/archive&q=txt';
     const firstSearch = await browse(searchRoute);
@@ -1064,9 +1504,14 @@ test('drive authorization and background publishing', async (t) => {
 
     const other = await importPage(200, 'readonly-account');
     assert.deepEqual(other, { imported: 1, existing: 0, skipped: 0, cursor: null });
-    assert.equal(await (await request('/api/private/file/restore/another.txt?account=readonly-account', 200, {
-      cookie: owner,
-    })).text(), 'another account');
+    assert.equal(
+      await (
+        await request('/api/private/file/restore/another.txt?account=readonly-account', 200, {
+          cookie: owner,
+        })
+      ).text(),
+      'another account',
+    );
     await request('/api/private/file/restore/another.txt', 404, { cookie: owner });
     await request('/file/restore/another.txt', 404);
     await request(`/api/admin/storage/mounts/${mount.id}`, 200, options(owner, undefined, 'DELETE'));
@@ -1083,9 +1528,17 @@ test('drive authorization and background publishing', async (t) => {
     const otherCookie = sessionCookie(payload);
 
     const uploadPath = '/api/private/upload';
-    const { token } = await (await request(uploadPath + '/init', 200, options(owner, {
-      path: mountPath(''), name: 'upload.txt', size: 1,
-    }))).json();
+    const { token } = await (
+      await request(
+        uploadPath + '/init',
+        200,
+        options(owner, {
+          path: mountPath(''),
+          name: 'upload.txt',
+          size: 1,
+        }),
+      )
+    ).json();
     const decoded = decodeToken(token);
     assert.equal(decoded.accountId, 'owner');
     assert.equal(decoded.ownerId, 'owner');
@@ -1109,9 +1562,16 @@ test('drive authorization and background publishing', async (t) => {
     assert.ok(ownerHead);
     assert.ok(otherHead);
 
-    const share = await (await request('/api/shares', 201, options(owner, {
-      path, version: ownerHead.version,
-    }))).json();
+    const share = await (
+      await request(
+        '/api/shares',
+        201,
+        options(owner, {
+          path,
+          version: ownerHead.version,
+        }),
+      )
+    ).json();
     const otherOverwrite = await prepareUpload(otherCookie, folder, name, 'second account v2', true);
     await finishUpload(otherCookie, otherOverwrite);
 
@@ -1122,7 +1582,10 @@ test('drive authorization and background publishing', async (t) => {
     assert.notEqual(otherList.entries.find((entry) => entry.name === name).version, ownerHead.version);
     assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: owner })).text(), 'first account');
     assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: otherCookie })).text(), 'second account v2');
-    assert.equal(await (await request('/api/private/file/' + path + `?account=${account.id}`, 200, { cookie: owner })).text(), 'second account v2');
+    assert.equal(
+      await (await request('/api/private/file/' + path + `?account=${account.id}`, 200, { cookie: owner })).text(),
+      'second account v2',
+    );
     assert.equal(await (await request('/api/share/' + share.id + '/file', 200)).text(), 'first account');
 
     await request('/api/private/file', 200, options(owner, { path }, 'DELETE'));
@@ -1134,7 +1597,8 @@ test('drive authorization and background publishing', async (t) => {
   });
 
   await t.test('shares expire, revoke independently, and reject replacement of identical bytes', async () => {
-    const makeShare = (days) => request('/api/shares', 201, options(owner, { path: sourcePath, version: privateFile.version, days })).then((r) => r.json());
+    const makeShare = (days) =>
+      request('/api/shares', 201, options(owner, { path: sourcePath, version: privateFile.version, days })).then((r) => r.json());
     const [first, second] = await Promise.all([makeShare(), makeShare(30)]);
     assert.equal(first.expiresAt - first.createdAt, 7 * 86_400_000);
     assert.notEqual(first.id, second.id);
@@ -1151,7 +1615,9 @@ test('drive authorization and background publishing', async (t) => {
     await request('/api/shares', 200, options(owner, { id: first.id }, 'DELETE'));
     await request(firstUrl + '/file', 404, { method: 'HEAD', headers: { 'if-none-match': privateFile.httpEtag } });
     await request(secondUrl, 200);
-    const expired = await (await request('/__test/fixtures', 200, options(null, { path: sourcePath, version: privateFile.version }))).json();
+    const expired = await (
+      await request('/__test/fixtures', 200, options(null, { path: sourcePath, version: privateFile.version }))
+    ).json();
     await request(`/api/share/${expired.id}`, 404);
     await uploadPrivate(owner, 'admin', folder, 'private.txt', 'private file', true);
     await request(secondUrl + '/file', 404, { headers });
@@ -1175,11 +1641,15 @@ test('drive authorization and background publishing', async (t) => {
     const query = new URLSearchParams({ path: mountPath('search/one'), q: 'finder NOTES' });
     const { files, complete } = await (await request('/api/search?' + query, 200)).json();
     assert.equal(complete, true);
-    assert.deepEqual(files.map((file) => file.path), [mountPath('search/one/Finder notes.txt')]);
+    assert.deepEqual(
+      files.map((file) => file.path),
+      [mountPath('search/one/Finder notes.txt')],
+    );
     const fromRoot = await (await request('/api/search?q=finder%20notes', 200)).json();
-    assert.deepEqual(fromRoot.files.map(({ path }) => path), [
-      mountPath('search/one/Finder notes.txt'), mountPath('search/other/Finder notes.txt'),
-    ]);
+    assert.deepEqual(
+      fromRoot.files.map(({ path }) => path),
+      [mountPath('search/one/Finder notes.txt'), mountPath('search/other/Finder notes.txt')],
+    );
     await request('/api/private/search?' + query, 401);
   });
 
@@ -1187,8 +1657,11 @@ test('drive authorization and background publishing', async (t) => {
     const prefix = 'public/large-directory/';
     async function seed(from, to) {
       for (let start = from; start < to; start += 100) {
-        await Promise.all(Array.from({ length: Math.min(100, to - start) }, (_, index) =>
-          publicBucket.put(prefix + String(start + index).padStart(4, '0') + '.txt', 'x', metadata)));
+        await Promise.all(
+          Array.from({ length: Math.min(100, to - start) }, (_, index) =>
+            publicBucket.put(prefix + String(start + index).padStart(4, '0') + '.txt', 'x', metadata),
+          ),
+        );
       }
     }
     await seed(0, 500);
@@ -1204,7 +1677,10 @@ test('drive authorization and background publishing', async (t) => {
     const cursor = '&cursor=' + encodeURIComponent(firstScan.cursor);
     await request('/api/list?path=' + mountPath('elsewhere') + '&browse=1' + cursor, 400);
     const rest = await (await request(route + '&browse=1' + cursor, 200)).json();
-    assert.deepEqual(rest.entries.map(({ name }) => name), ['photo.png']);
+    assert.deepEqual(
+      rest.entries.map(({ name }) => name),
+      ['photo.png'],
+    );
     assert.equal(rest.cursor, null);
   });
 
@@ -1222,16 +1698,24 @@ test('drive authorization and background publishing', async (t) => {
     await uploadPrivate(owner, 'admin', 'move-target', 'conflict.txt', 'existing');
     await request('/api/private/move', 409, options(owner, { folder: mountPath('move-target'), files: moves }));
     await request('/api/private/file/' + mountPath('move-target/renamed.txt'), 404, { cookie: owner });
-    await request('/api/private/move', 200, options(owner, {
-      folder: mountPath('move-target'), files: [moves[0], { path: moves[1].path, version: another.version }],
-    }));
+    await request(
+      '/api/private/move',
+      200,
+      options(owner, {
+        folder: mountPath('move-target'),
+        files: [moves[0], { path: moves[1].path, version: another.version }],
+      }),
+    );
     await request('/api/private/file/' + path, 404, { cookie: owner });
     await finishUpload(owner, inflight, 409);
     const reusedPath = await prepareUpload(owner, 'move-origin', 'item.txt', 'new file at the old path');
     assert.notEqual(decodeToken(reusedPath.token).k, before.key);
     await finishUpload(owner, reusedPath);
     assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: owner })).text(), 'new file at the old path');
-    assert.equal(await (await request('/api/private/file/' + mountPath('move-target/second.txt'), 200, { cookie: owner })).text(), 'second item');
+    assert.equal(
+      await (await request('/api/private/file/' + mountPath('move-target/second.txt'), 200, { cookie: owner })).text(),
+      'second item',
+    );
     const { file } = await (await request('/api/share/' + id, 200)).json();
     assert.equal(file.name, 'renamed.txt');
     assert.equal(await (await request('/api/share/' + id + '/file', 200)).text(), 'keep this file');
@@ -1239,7 +1723,9 @@ test('drive authorization and background publishing', async (t) => {
 
   await t.test('password protected shares scope the unlock cookie and count successful opens', async () => {
     const path = mountPath('move-origin/item.txt');
-    const directory = await (await request('/api/private/list?path=' + encodeURIComponent(mountPath('move-origin')), 200, { cookie: owner })).json();
+    const directory = await (
+      await request('/api/private/list?path=' + encodeURIComponent(mountPath('move-origin')), 200, { cookie: owner })
+    ).json();
     const version = directory.entries.find(({ name }) => name === 'item.txt').version;
     const link = await (await request('/api/shares', 201, options(owner, { path, version, password: 'separate password' }))).json();
     const other = await (await request('/api/shares', 201, options(owner, { path, version, password: 'separate password' }))).json();
@@ -1281,9 +1767,16 @@ test('drive authorization and background publishing', async (t) => {
 
   await t.test('public multipart completion is idempotent after an ambiguous retry', async () => {
     const data = Buffer.from('idempotent public upload');
-    const init = await request('/api/upload/init', 200, options(owner, {
-      path: mountPath(''), name: 'idempotent.txt', size: data.length, contentType: 'text/plain',
-    }));
+    const init = await request(
+      '/api/upload/init',
+      200,
+      options(owner, {
+        path: mountPath(''),
+        name: 'idempotent.txt',
+        size: data.length,
+        contentType: 'text/plain',
+      }),
+    );
     const { token, partSize } = await init.json();
     assert.ok(data.length <= partSize);
     const uploaded = await request('/api/upload/part?part=1&token=' + token, 200, options(owner, data, 'PUT'));
@@ -1327,10 +1820,14 @@ test('drive authorization and background publishing', async (t) => {
 
   await t.test('root mounts expose their files directly while preserving named mount paths', async () => {
     const rootPublic = await createR2Backend(201, 'Root public R2', 'BUCKET', {
-      space: 'public', name: '/', rootPrefix: 'root-public/',
+      space: 'public',
+      name: '/',
+      rootPrefix: 'root-public/',
     });
     const rootPrivate = await createR2Backend(201, 'Root private R2', 'PRIVATE_BUCKET', {
-      space: 'private', name: 'recovered', rootPrefix: 'root-private/',
+      space: 'private',
+      name: 'recovered',
+      rootPrefix: 'root-private/',
     });
     const snapshot = await storageSnapshot();
     const publicRootMount = snapshot.mounts.find(({ backendId }) => backendId === rootPublic.id);
@@ -1339,7 +1836,9 @@ test('drive authorization and background publishing', async (t) => {
     const publicRootRoute = `/api/admin/storage/mounts/${publicRootMount.id}`;
     const namedPublicRoute = `/api/admin/storage/mounts/${publicMount.id}`;
     const duplicate = await createR2Backend(409, 'Duplicate root', 'BUCKET', {
-      space: 'public', name: '/', rootPrefix: 'other-root/',
+      space: 'public',
+      name: '/',
+      rootPrefix: 'other-root/',
     });
     assert.equal(duplicate.error, 'MOUNT_NAME_TAKEN');
 
@@ -1352,11 +1851,17 @@ test('drive authorization and background publishing', async (t) => {
     ]);
     let listing = await (await request('/api/list', 200)).json();
     assert.deepEqual(listing.rootMount, { writable: true, namedMounts: ['r2', 'ropub'] });
-    assert.deepEqual(listing.entries.filter(({ name }) => name === 'r2'), [{ type: 'folder', name: 'r2' }]);
+    assert.deepEqual(
+      listing.entries.filter(({ name }) => name === 'r2'),
+      [{ type: 'folder', name: 'r2' }],
+    );
     assert.equal(await (await request('/file/archive/direct.txt', 200)).text(), 'root public data');
     assert.equal((await (await request('/api/readme', 200)).json()).content, 'root readme');
     const search = await (await request('/api/search?q=direct', 200)).json();
-    assert.deepEqual(search.files.map(({ path }) => path), ['archive/direct.txt']);
+    assert.deepEqual(
+      search.files.map(({ path }) => path),
+      ['archive/direct.txt'],
+    );
     await request('/file/r2/direct.txt', 404);
     await request('/api/mkdir', 409, options(owner, { path: '/', name: 'r2' }));
     await request('/api/mkdir', 200, options(owner, { path: '/', name: 'root-folder' }));
@@ -1367,21 +1872,43 @@ test('drive authorization and background publishing', async (t) => {
     await request('/file/r2/idempotent.txt', 200);
 
     const bytes = Buffer.from('public root upload');
-    const upload = await (await request('/api/upload/init', 200, options(owner, {
-      path: '/', name: 'root-upload.txt', size: bytes.length, contentType: 'text/plain',
-    }))).json();
+    const upload = await (
+      await request(
+        '/api/upload/init',
+        200,
+        options(owner, {
+          path: '/',
+          name: 'root-upload.txt',
+          size: bytes.length,
+          contentType: 'text/plain',
+        }),
+      )
+    ).json();
     const part = await (await request('/api/upload/part?part=1&token=' + upload.token, 200, options(owner, bytes, 'PUT'))).json();
     const uploaded = await (await request('/api/upload/complete?token=' + upload.token, 200, options(owner, { parts: [part] }))).json();
     assert.equal(uploaded.path, 'root-upload.txt');
 
     const savedKey = await uploadPrivateAt(owner, 'recovered', 'archive', 'saved.txt', 'root private data');
     const savedObject = await privateBucket.head(savedKey);
-    const share = await (await request('/api/shares', 201, options(owner, {
-      path: 'recovered/archive/saved.txt', version: savedObject.version,
-    }))).json();
-    await request('/api/folder-shortcuts', 200, options(owner, {
-      space: 'private', path: 'recovered/archive', action: 'favorite',
-    }));
+    const share = await (
+      await request(
+        '/api/shares',
+        201,
+        options(owner, {
+          path: 'recovered/archive/saved.txt',
+          version: savedObject.version,
+        }),
+      )
+    ).json();
+    await request(
+      '/api/folder-shortcuts',
+      200,
+      options(owner, {
+        space: 'private',
+        path: 'recovered/archive',
+        action: 'favorite',
+      }),
+    );
     await request(privateMountRoute, 200, options(owner, { name: '/' }, 'PUT'));
     listing = await (await request('/api/private/list', 200, { cookie: owner })).json();
     assert.ok(listing.rootMount.writable);
@@ -1400,13 +1927,30 @@ test('drive authorization and background publishing', async (t) => {
     const imported = await (await request(privateMountRoute + '/import', 200, options(owner, { accountId: 'owner' }))).json();
     assert.deepEqual(imported, { imported: 1, existing: 2, skipped: 1, cursor: null });
     assert.equal(await (await request('/api/private/file/old.txt', 200, { cookie: owner })).text(), 'imported into root');
-    await request('/api/private/move', 200, options(owner, {
-      folder: '/', files: [{ path: 'archive/saved.txt', name: 'moved.txt', version: savedObject.version }],
-    }));
-    assert.equal((await (await request('/api/shares', 200, { cookie: owner })).json()).shares.find(({ id }) => id === share.id).path, 'moved.txt');
-    const queued = await (await request('/api/publish', 202, options(owner, {
-      source: 'moved.txt', folder: '/', name: 'published-from-root.txt', version: savedObject.version,
-    }))).json();
+    await request(
+      '/api/private/move',
+      200,
+      options(owner, {
+        folder: '/',
+        files: [{ path: 'archive/saved.txt', name: 'moved.txt', version: savedObject.version }],
+      }),
+    );
+    assert.equal(
+      (await (await request('/api/shares', 200, { cookie: owner })).json()).shares.find(({ id }) => id === share.id).path,
+      'moved.txt',
+    );
+    const queued = await (
+      await request(
+        '/api/publish',
+        202,
+        options(owner, {
+          source: 'moved.txt',
+          folder: '/',
+          name: 'published-from-root.txt',
+          version: savedObject.version,
+        }),
+      )
+    ).json();
     assert.equal((await waitForJob(queued.id)).status, 'completed');
     assert.equal(await (await request('/file/published-from-root.txt', 200)).text(), 'root private data');
 
@@ -1423,7 +1967,9 @@ test('drive authorization and background publishing', async (t) => {
 
   await t.test('switching a populated private prefix preserves its index and rejects stale uploads', async () => {
     const backend = await createR2Backend(201, 'Private prefix test', 'PRIVATE_BUCKET', {
-      space: 'private', name: '旧挂载', rootPrefix: 'prefix-private/old/',
+      space: 'private',
+      name: '旧挂载',
+      rootPrefix: 'prefix-private/old/',
     });
     const mount = (await storageSnapshot()).mounts.find(({ backendId }) => backendId === backend.id);
     const route = `/api/admin/storage/mounts/${mount.id}`;
@@ -1431,18 +1977,37 @@ test('drive authorization and background publishing', async (t) => {
     const oldObject = await privateBucket.head(oldKey);
     const ownerUsage = async () => (await (await request('/api/admin/accounts/owner', 200, { cookie: owner })).json()).usage;
     const oldUsage = await ownerUsage();
-    await request('/api/private/move', 200, options(owner, {
-      folder: '旧挂载/docs', files: [{ path: '旧挂载/docs/original.txt', name: 'moved.txt', version: oldObject.version }],
-    }));
-    const share = await (await request('/api/shares', 201, options(owner, {
-      path: '旧挂载/docs/moved.txt', version: oldObject.version,
-    }))).json();
+    await request(
+      '/api/private/move',
+      200,
+      options(owner, {
+        folder: '旧挂载/docs',
+        files: [{ path: '旧挂载/docs/original.txt', name: 'moved.txt', version: oldObject.version }],
+      }),
+    );
+    const share = await (
+      await request(
+        '/api/shares',
+        201,
+        options(owner, {
+          path: '旧挂载/docs/moved.txt',
+          version: oldObject.version,
+        }),
+      )
+    ).json();
     const shareFile = `/api/share/${share.id}/file`;
-    const { token } = await (await request(uploadRoute + '/init', 200, options(owner, {
-      path: '旧挂载', name: 'pending.txt', size: 1,
-    }))).json();
-    const part = await (await request(uploadRoute + '/part?part=1&token=' + token, 200,
-      options(owner, Buffer.from('x'), 'PUT'))).json();
+    const { token } = await (
+      await request(
+        uploadRoute + '/init',
+        200,
+        options(owner, {
+          path: '旧挂载',
+          name: 'pending.txt',
+          size: 1,
+        }),
+      )
+    ).json();
+    const part = await (await request(uploadRoute + '/part?part=1&token=' + token, 200, options(owner, Buffer.from('x'), 'PUT'))).json();
 
     const updated = await (await request(route, 200, options(owner, { name: '新挂载', rootPrefix: 'prefix-private/' }, 'PUT'))).json();
     assert.equal(updated.rootPrefix, 'prefix-private/');
@@ -1450,9 +2015,15 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal((await (await request('/api/private/list?path=新挂载', 200, { cookie: owner })).json()).entries.length, 0);
     assert.deepEqual(await ownerUsage(), oldUsage);
     await request('/api/admin/accounts/owner/quota', 200, options(owner, { quotaBytes: oldUsage.bytes }));
-    const full = await request(uploadRoute + '/init', 409, options(owner, {
-      path: '新挂载', name: 'pending.txt', size: 1,
-    }));
+    const full = await request(
+      uploadRoute + '/init',
+      409,
+      options(owner, {
+        path: '新挂载',
+        name: 'pending.txt',
+        size: 1,
+      }),
+    );
     assert.equal((await full.json()).error, 'QUOTA_EXCEEDED');
     await request('/api/admin/accounts/owner/quota', 200, options(owner, { quotaBytes: null }));
     await request(shareFile, 404);
@@ -1477,7 +2048,9 @@ test('drive authorization and background publishing', async (t) => {
 
   await t.test('switching a populated public prefix does not retarget uploads or queued publishes', async () => {
     const backend = await createR2Backend(201, 'Public prefix test', 'BUCKET', {
-      space: 'public', name: 'switch-public', rootPrefix: 'prefix-public/old/',
+      space: 'public',
+      name: 'switch-public',
+      rootPrefix: 'prefix-public/old/',
     });
     const mount = (await storageSnapshot()).mounts.find(({ backendId }) => backendId === backend.id);
     const route = `/api/admin/storage/mounts/${mount.id}`;
@@ -1485,15 +2058,31 @@ test('drive authorization and background publishing', async (t) => {
     await publicBucket.put(oldKey, 'original public file', metadata);
     await publicBucket.put('prefix-public/same.txt', 'current public file', metadata);
     assert.equal(await (await request('/file/switch-public/same.txt', 200)).text(), 'original public file');
-    const { token } = await (await request('/api/upload/init', 200, options(owner, {
-      path: 'switch-public', name: 'pending.txt', size: 1,
-    }))).json();
-    const part = await (await request('/api/upload/part?part=1&token=' + token, 200,
-      options(owner, Buffer.from('x'), 'PUT'))).json();
+    const { token } = await (
+      await request(
+        '/api/upload/init',
+        200,
+        options(owner, {
+          path: 'switch-public',
+          name: 'pending.txt',
+          size: 1,
+        }),
+      )
+    ).json();
+    const part = await (await request('/api/upload/part?part=1&token=' + token, 200, options(owner, Buffer.from('x'), 'PUT'))).json();
     const sourceObject = await privateBucket.head(`uploads/admin/${source}`);
-    const queued = await (await request('/api/publish', 202, options(owner, {
-      source: sourcePath, version: sourceObject.version, folder: 'switch-public', name: 'queued.txt',
-    }))).json();
+    const queued = await (
+      await request(
+        '/api/publish',
+        202,
+        options(owner, {
+          source: sourcePath,
+          version: sourceObject.version,
+          folder: 'switch-public',
+          name: 'queued.txt',
+        }),
+      )
+    ).json();
     await request(route, 200, options(owner, { rootPrefix: 'prefix-public/' }, 'PUT'));
     assert.equal(await (await request('/file/switch-public/same.txt', 200)).text(), 'current public file');
     assert.equal(await (await publicBucket.get(oldKey)).text(), 'original public file');

@@ -17,12 +17,5 @@
       "@/*": ["web/src/*"]
     }
   },
-  "include": [
-    "tests/unit/web/**/*.ts",
-    "tests/web/**/*.ts",
-    "tests/web/**/*.tsx",
-    "web/src/**/*.ts",
-    "web/src/**/*.tsx",
-    "shared/**/*.ts"
-  ]
+  "include": ["tests/unit/web/**/*.ts", "tests/web/**/*.ts", "tests/web/**/*.tsx", "web/src/**/*.ts", "web/src/**/*.tsx", "shared/**/*.ts"]
 }

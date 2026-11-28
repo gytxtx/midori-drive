@@ -72,11 +72,7 @@ export function getCookie(req: Request, name: string): string | null {
   return null;
 }
 
-export function serializeCookie(
-  name: string,
-  value: string,
-  opts: { maxAge?: number; path?: string; sameSite?: string } = {},
-): string {
+export function serializeCookie(name: string, value: string, opts: { maxAge?: number; path?: string; sameSite?: string } = {}): string {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     `Path=${opts.path ?? '/'}`,
@@ -90,10 +86,7 @@ export function serializeCookie(
 
 export function errorResponse(err: unknown): Response {
   if (err instanceof HttpError) {
-    return json(
-      { error: err.code, message: err.message },
-      { status: err.status, headers: err.extraHeaders },
-    );
+    return json({ error: err.code, message: err.message }, { status: err.status, headers: err.extraHeaders });
   }
   console.error(err);
   return json({ error: 'INTERNAL_ERROR' }, { status: 500 });

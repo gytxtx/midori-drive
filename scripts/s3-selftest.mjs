@@ -64,13 +64,16 @@ function xml(body, status = 200) {
 }
 
 function backend(overrides = {}, creds = credentials) {
-  return createS3Backend({
-    endpoint: 'https://s3.us-east-1.amazonaws.com',
-    region: 'us-east-1',
-    bucket: 'my-bucket',
-    addressingMode: 'path',
-    ...overrides,
-  }, creds);
+  return createS3Backend(
+    {
+      endpoint: 'https://s3.us-east-1.amazonaws.com',
+      region: 'us-east-1',
+      bucket: 'my-bucket',
+      addressingMode: 'path',
+      ...overrides,
+    },
+    creds,
+  );
 }
 
 function signedHeaders(authorization) {
@@ -84,18 +87,23 @@ function requestsOf(method) {
 }
 
 test('S3 backend against a fake S3 endpoint', async (t) => {
-  t.after(() => { globalThis.fetch = originalFetch; });
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
 
   await t.test('path-style HEAD signs host, content hash and date', async () => {
-    reset(() => new Response(null, {
-      status: 200,
-      headers: {
-        'content-length': '4',
-        'content-type': 'text/plain',
-        etag: '"e1"',
-        'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT',
-      },
-    }));
+    reset(
+      () =>
+        new Response(null, {
+          status: 200,
+          headers: {
+            'content-length': '4',
+            'content-type': 'text/plain',
+            etag: '"e1"',
+            'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT',
+          },
+        }),
+    );
 
     const meta = await backend().head('a/b c.txt');
     assert.ok(meta);
@@ -105,7 +113,10 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
     assert.equal(request.url, 'https://s3.us-east-1.amazonaws.com/my-bucket/a/b%20c.txt');
 
     const authorization = request.headers.get('authorization');
-    assert.match(authorization, /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/us-east-1\/s3\/aws4_request,SignedHeaders=[^,]+,Signature=[0-9a-f]{64}$/);
+    assert.match(
+      authorization,
+      /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/us-east-1\/s3\/aws4_request,SignedHeaders=[^,]+,Signature=[0-9a-f]{64}$/,
+    );
     const signed = signedHeaders(authorization);
     assert.ok(signed.includes('host'));
     assert.ok(signed.includes('x-amz-content-sha256'));
@@ -133,24 +144,25 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   });
 
   await t.test('PUT lower-cases metadata and HEAD supplies the returned revision', async () => {
-    reset((request) => request.method === 'PUT'
-      ? new Response(null, { status: 200, headers: { etag: '"put-etag"' } })
-      : new Response(null, {
-        status: 200,
-        headers: {
-          'content-length': '5',
-          'content-type': 'text/plain',
-          etag: '"put-etag"',
-          'x-amz-meta-midoriuploadid': 'write-9',
-          'x-amz-meta-foo': 'Bar',
-        },
-      }));
-
-    const meta = await backend().put(
-      'dir/file.txt',
-      new TextEncoder().encode('hello'),
-      { contentType: 'text/plain', customMetadata: { Foo: 'Bar', midoriUploadId: 'write-9' } },
+    reset((request) =>
+      request.method === 'PUT'
+        ? new Response(null, { status: 200, headers: { etag: '"put-etag"' } })
+        : new Response(null, {
+            status: 200,
+            headers: {
+              'content-length': '5',
+              'content-type': 'text/plain',
+              etag: '"put-etag"',
+              'x-amz-meta-midoriuploadid': 'write-9',
+              'x-amz-meta-foo': 'Bar',
+            },
+          }),
     );
+
+    const meta = await backend().put('dir/file.txt', new TextEncoder().encode('hello'), {
+      contentType: 'text/plain',
+      customMetadata: { Foo: 'Bar', midoriUploadId: 'write-9' },
+    });
 
     const [put] = requestsOf('PUT');
     assert.ok(put);
@@ -173,15 +185,18 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   });
 
   await t.test('HEAD metadata keys are lower-cased and the write id wins over the ETag', async () => {
-    reset(() => new Response(null, {
-      status: 200,
-      headers: {
-        'content-length': '7',
-        ETag: '"fallback"',
-        'X-Amz-Meta-MidoriUploadId': 'write-abc',
-        'X-Amz-Meta-Mixed-Case': 'Value',
-      },
-    }));
+    reset(
+      () =>
+        new Response(null, {
+          status: 200,
+          headers: {
+            'content-length': '7',
+            ETag: '"fallback"',
+            'X-Amz-Meta-MidoriUploadId': 'write-abc',
+            'X-Amz-Meta-Mixed-Case': 'Value',
+          },
+        }),
+    );
 
     const meta = await backend().head('object.bin');
     assert.ok(meta);
@@ -191,16 +206,15 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   });
 
   await t.test('signPayload buffers the body and signs its SHA-256', async () => {
-    reset((request) => request.method === 'PUT'
-      ? new Response(null, { status: 200 })
-      : new Response(null, { status: 200, headers: { 'content-length': '5' } }));
+    reset((request) =>
+      request.method === 'PUT'
+        ? new Response(null, { status: 200 })
+        : new Response(null, { status: 200, headers: { 'content-length': '5' } }),
+    );
 
     await backend({ signPayload: true }).put('signed.bin', new TextEncoder().encode('hello'));
     const [put] = requestsOf('PUT');
-    assert.equal(
-      put.headers.get('x-amz-content-sha256'),
-      createHash('sha256').update('hello').digest('hex'),
-    );
+    assert.equal(put.headers.get('x-amz-content-sha256'), createHash('sha256').update('hello').digest('hex'));
     assert.equal(put.body, 'hello');
   });
 
@@ -229,7 +243,8 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   });
 
   await t.test('list parses URL-encoded keys, prefixes and the continuation token', async () => {
-    reset(() => xml(`<?xml version="1.0" encoding="UTF-8"?>
+    reset(() =>
+      xml(`<?xml version="1.0" encoding="UTF-8"?>
       <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
         <Name>my-bucket</Name>
         <Prefix>folder%2F</Prefix>
@@ -253,7 +268,8 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
         <CommonPrefixes><Prefix>folder%2Fother%2F</Prefix></CommonPrefixes>
         <NextContinuationToken>next-token</NextContinuationToken>
         <EncodingType>url</EncodingType>
-      </ListBucketResult>`));
+      </ListBucketResult>`),
+    );
 
     const page = await backend().list({ prefix: 'folder/', delimiter: '/', limit: 25 });
     const [request] = state.requests;
@@ -279,10 +295,12 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   });
 
   await t.test('list without a continuation token ends cleanly', async () => {
-    reset(() => xml(`<ListBucketResult>
+    reset(() =>
+      xml(`<ListBucketResult>
       <IsTruncated>false</IsTruncated>
       <KeyCount>0</KeyCount>
-    </ListBucketResult>`));
+    </ListBucketResult>`),
+    );
 
     const page = await backend().list({ prefix: '', limit: 10 });
     assert.deepEqual(page.objects, []);
@@ -293,13 +311,17 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   await t.test('multipart create, part, complete and abort have the expected shapes', async () => {
     reset((request) => {
       if (request.method === 'POST' && request.url.endsWith('?uploads')) {
-        return xml('<InitiateMultipartUploadResult><Bucket>my-bucket</Bucket><Key>big.bin</Key><UploadId>upload/id</UploadId></InitiateMultipartUploadResult>');
+        return xml(
+          '<InitiateMultipartUploadResult><Bucket>my-bucket</Bucket><Key>big.bin</Key><UploadId>upload/id</UploadId></InitiateMultipartUploadResult>',
+        );
       }
       if (request.method === 'PUT' && request.url.includes('partNumber=')) {
         return new Response(null, { status: 200, headers: { etag: '"part-1"' } });
       }
       if (request.method === 'POST' && request.url.includes('uploadId=')) {
-        return xml('<CompleteMultipartUploadResult><Bucket>my-bucket</Bucket><Key>big.bin</Key><ETag>&quot;done&quot;</ETag></CompleteMultipartUploadResult>');
+        return xml(
+          '<CompleteMultipartUploadResult><Bucket>my-bucket</Bucket><Key>big.bin</Key><ETag>&quot;done&quot;</ETag></CompleteMultipartUploadResult>',
+        );
       }
       if (request.method === 'HEAD') {
         return new Response(null, {
@@ -358,10 +380,7 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
     assert.equal(request.method, 'POST');
     assert.ok(request.url.endsWith('?delete'));
     assert.equal(request.headers.get('content-type'), 'application/xml');
-    assert.equal(
-      request.headers.get('x-amz-checksum-sha256'),
-      createHash('sha256').update(request.body).digest('base64'),
-    );
+    assert.equal(request.headers.get('x-amz-checksum-sha256'), createHash('sha256').update(request.body).digest('base64'));
     assert.ok(request.body.startsWith('<Delete>'));
     assert.ok(request.body.includes('<Object><Key>a.txt</Key></Object>'));
     assert.ok(request.body.includes('<Object><Key>b c.txt</Key></Object>'));
@@ -370,7 +389,9 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   await t.test('copy sends copy-source, metadata directive and replacement metadata', async () => {
     reset((request) => {
       if (request.method === 'PUT') {
-        return xml('<CopyObjectResult><ETag>&quot;copy-etag&quot;</ETag><LastModified>2025-01-04T00:00:00.000Z</LastModified></CopyObjectResult>');
+        return xml(
+          '<CopyObjectResult><ETag>&quot;copy-etag&quot;</ETag><LastModified>2025-01-04T00:00:00.000Z</LastModified></CopyObjectResult>',
+        );
       }
       return new Response(null, {
         status: 200,
@@ -383,11 +404,10 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
       });
     });
 
-    const meta = await backend().copy(
-      'source folder/key.txt',
-      'dest file.txt',
-      { contentType: 'text/plain', customMetadata: { Foo: 'bar' } },
-    );
+    const meta = await backend().copy('source folder/key.txt', 'dest file.txt', {
+      contentType: 'text/plain',
+      customMetadata: { Foo: 'bar' },
+    });
 
     const [put] = requestsOf('PUT');
     assert.equal(put.url, 'https://s3.us-east-1.amazonaws.com/my-bucket/dest%20file.txt');
@@ -425,10 +445,12 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
   });
 
   await t.test('non-2xx responses throw with the parsed S3 code and message', async () => {
-    reset(() => xml(
-      '<Error><Code>AccessDenied</Code><Message>Access Denied</Message><Resource>/my-bucket/x</Resource><RequestId>req-1</RequestId></Error>',
-      403,
-    ));
+    reset(() =>
+      xml(
+        '<Error><Code>AccessDenied</Code><Message>Access Denied</Message><Resource>/my-bucket/x</Resource><RequestId>req-1</RequestId></Error>',
+        403,
+      ),
+    );
 
     await assert.rejects(backend().head('x'), (error) => {
       assert.equal(error.name, 'S3Error');

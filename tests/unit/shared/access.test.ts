@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { permissionsForRole, type Permission } from '../../../shared/access';
+import { type Permission, permissionsForRole } from '../../../shared/access';
 
 const ALL_PERMISSIONS: Permission[] = [
   'private:read',

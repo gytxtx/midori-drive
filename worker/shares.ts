@@ -1,12 +1,12 @@
-import { driveState, type ShareRecord } from './drive-state';
-import { backendForMount } from './storage-runtime';
+import type { Account } from './accounts';
 import type { StorageBackend } from './backends/types';
 import { bytesToHex, hexToBytes, hmac, signJson, timingSafeEqual, verifyJson } from './crypto';
+import { driveState, type ShareRecord } from './drive-state';
 import { getCookie, HttpError, serializeCookie } from './http';
 import { catalogMountPath, logicalCatalogPath } from './mounts';
-import { serveObject, toFileEntry, type FileEntry } from './r2';
+import { type FileEntry, serveObject, toFileEntry } from './r2';
+import { backendForMount } from './storage-runtime';
 import type { Env } from './types';
-import type { Account } from './accounts';
 
 async function backendByMountId(env: Env, mountId: string): Promise<StorageBackend> {
   const mount = await driveState(env).mountById(mountId);
@@ -41,9 +41,7 @@ export async function createShare(
   if (file?.revision !== version) throw new HttpError(409, 'SOURCE_CHANGED');
   const id = crypto.randomUUID();
   const proof = password ? bytesToHex(await passwordProof(env, id, password)) : null;
-  const share = await state.createShare(
-    ownerId, catalogPath, version, days, createdBy, reference.objectKey, reference.mountId, id, proof,
-  );
+  const share = await state.createShare(ownerId, catalogPath, version, days, createdBy, reference.objectKey, reference.mountId, id, proof);
   if (!share) throw new HttpError(409, 'SOURCE_CHANGED');
   return shareView({ ...share, ownerUsername }, 'active');
 }
@@ -65,29 +63,30 @@ function shareView(share: ShareRecord, status: 'active' | 'revoked' | 'expired' 
 
 export async function listShares(env: Env, before: number | null, viewer: Account) {
   const state = driveState(env);
-  const { shares, cursor } = await state.listShares(
-    before,
-    viewer.role === 'administrator' ? undefined : viewer.id,
-  );
+  const { shares, cursor } = await state.listShares(before, viewer.role === 'administrator' ? undefined : viewer.id);
   const views = [];
   const backends = new Map<string, StorageBackend>();
   // Leave room for other Worker connections while checking the current versions.
   for (let offset = 0; offset < shares.length; offset += 4) {
-    views.push(...await Promise.all(shares.slice(offset, offset + 4).map(async (share) => {
-      const inactive = inactiveStatus(share);
-      if (inactive) return shareView(share, inactive);
-      if (share.ownerStatus === 'disabled') return shareView(share, 'invalid');
-      const reference = share.objectKey ? await state.privateFile(share.ownerId, share.path) : null;
-      if (!reference || reference.objectKey !== share.objectKey || reference.version !== share.version) {
-        return shareView(share, 'invalid');
-      }
-      const mount = await state.mountById(share.mountId);
-      if (!mount?.enabled) return shareView(share, 'invalid');
-      const backend = backends.get(share.mountId) ?? await backendByMountId(env, share.mountId);
-      backends.set(share.mountId, backend);
-      const file = await backend.head(reference.objectKey);
-      return shareView(share, file?.revision === share.version ? 'active' : 'invalid');
-    })));
+    views.push(
+      ...(await Promise.all(
+        shares.slice(offset, offset + 4).map(async (share) => {
+          const inactive = inactiveStatus(share);
+          if (inactive) return shareView(share, inactive);
+          if (share.ownerStatus === 'disabled') return shareView(share, 'invalid');
+          const reference = share.objectKey ? await state.privateFile(share.ownerId, share.path) : null;
+          if (!reference || reference.objectKey !== share.objectKey || reference.version !== share.version) {
+            return shareView(share, 'invalid');
+          }
+          const mount = await state.mountById(share.mountId);
+          if (!mount?.enabled) return shareView(share, 'invalid');
+          const backend = backends.get(share.mountId) ?? (await backendByMountId(env, share.mountId));
+          backends.set(share.mountId, backend);
+          const file = await backend.head(reference.objectKey);
+          return shareView(share, file?.revision === share.version ? 'active' : 'invalid');
+        }),
+      )),
+    );
   }
   return { shares: views, cursor };
 }

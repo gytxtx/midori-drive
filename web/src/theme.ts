@@ -1,6 +1,6 @@
-import { createContext, useContext } from 'react';
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
-import { m3, type M3Scheme } from './m3';
+import { createContext, useContext } from 'react';
+import { type M3Scheme, m3 } from './m3';
 
 export type ColorMode = 'light' | 'dark';
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -36,8 +36,7 @@ export function resolveColorMode(preference: ThemePreference, systemDark: boolea
   return systemDark ? 'dark' : 'light';
 }
 
-const FONT =
-  'system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+const FONT = 'system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
 
 function kebab(value: string): string {
   return value.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);

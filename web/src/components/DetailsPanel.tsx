@@ -1,5 +1,3 @@
-import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
@@ -7,10 +5,12 @@ import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
-import EntryIcon from './EntryIcon';
+import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
+import type { ReactNode } from 'react';
 import { useAccountScope } from '../account-scope';
-import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import type { Entry, FileEntry, FileKind, Space, Stats } from '../types';
+import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
+import EntryIcon from './EntryIcon';
 
 interface Props {
   folderName: string;

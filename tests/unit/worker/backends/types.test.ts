@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PUBLISH_ID_METADATA,
-  WRITE_ID_METADATA,
   metadataValue,
   normalizeMetadata,
   type ObjectMeta,
+  PUBLISH_ID_METADATA,
+  WRITE_ID_METADATA,
 } from '../../../../worker/backends/types';
 
 function meta(overrides: Partial<ObjectMeta> = {}): ObjectMeta {

@@ -1,20 +1,13 @@
+import { Box, CircularProgress, CssBaseline, ThemeProvider } from '@mui/material';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { Box, CircularProgress, CssBaseline, ThemeProvider } from '@mui/material';
-import {
-  applyScheme,
-  buildTheme,
-  readThemePreference,
-  resolveColorMode,
-  ThemeModeContext,
-  type ThemePreference,
-} from './theme';
-import { ConfigProvider } from './config';
 import type { Permission } from '../../shared/access';
-import { hasPermission, SessionProvider, useSession } from './session';
-import { UploadProvider } from './upload-queue';
 import Layout from './components/Layout';
 import UploadDock from './components/UploadDock';
+import { ConfigProvider } from './config';
+import { hasPermission, SessionProvider, useSession } from './session';
+import { applyScheme, buildTheme, readThemePreference, resolveColorMode, ThemeModeContext, type ThemePreference } from './theme';
+import { UploadProvider } from './upload-queue';
 
 const BrowsePage = lazy(() => import('./pages/BrowsePage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -39,7 +32,12 @@ function PageFallback() {
 function PermissionRoute({ permission, unauthorizedTo = '/' }: { permission: Permission; unauthorizedTo?: string }) {
   const { ready, session } = useSession();
   const location = useLocation();
-  if (!ready) return <Box sx={{ p: 4 }}><CircularProgress size={28} aria-label="正在验证登录状态" /></Box>;
+  if (!ready)
+    return (
+      <Box sx={{ p: 4 }}>
+        <CircularProgress size={28} aria-label="正在验证登录状态" />
+      </Box>
+    );
   if (!session.authenticated) {
     const next = encodeURIComponent(`${location.pathname}${location.search}`);
     return <Navigate to={`/login?next=${next}`} replace />;

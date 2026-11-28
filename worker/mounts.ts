@@ -1,8 +1,8 @@
-import { HttpError } from './http';
-import { accountSegment } from './paths';
 import { r2Backend } from './backends';
 import { createS3Backend, type S3Credentials } from './backends/s3';
 import type { StorageBackend } from './backends/types';
+import { HttpError } from './http';
+import { accountSegment } from './paths';
 import type { Space } from './r2';
 import type { Env } from './types';
 

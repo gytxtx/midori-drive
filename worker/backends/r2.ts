@@ -1,8 +1,8 @@
 import {
-  normalizeMetadata,
   type BackendCapability,
   type ListOptions,
   type ListPage,
+  normalizeMetadata,
   type ObjectBody,
   type ObjectMeta,
   type PutOptions,
@@ -12,11 +12,7 @@ import {
 
 /** Adapts a native R2 binding. Zero signing, zero egress, no server-side copy. */
 export class R2Backend implements StorageBackend {
-  readonly capabilities: ReadonlySet<BackendCapability> = new Set<BackendCapability>([
-    'multipart',
-    'listWithMetadata',
-    'batchDelete',
-  ]);
+  readonly capabilities: ReadonlySet<BackendCapability> = new Set<BackendCapability>(['multipart', 'listWithMetadata', 'batchDelete']);
 
   constructor(private readonly bucket: R2Bucket) {}
 
@@ -26,9 +22,7 @@ export class R2Backend implements StorageBackend {
   }
 
   async get(key: string, range?: { offset: number; length: number }): Promise<ObjectBody | null> {
-    const object = range
-      ? await this.bucket.get(key, { range })
-      : await this.bucket.get(key);
+    const object = range ? await this.bucket.get(key, { range }) : await this.bucket.get(key);
     return object ? { meta: objectMeta(object), body: object.body } : null;
   }
 

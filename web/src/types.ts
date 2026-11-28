@@ -1,5 +1,6 @@
 import type { Permission } from '../../shared/access';
 import type { Entry } from '../../shared/browse';
+
 export type { Entry, FileEntry, FileKind, FolderEntry } from '../../shared/browse';
 
 export type Space = 'public' | 'private';

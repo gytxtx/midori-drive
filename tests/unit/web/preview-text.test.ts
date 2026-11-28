@@ -41,9 +41,9 @@ const concat = (...parts: Uint8Array[]): Uint8Array => {
 describe('readPreviewText', () => {
   it('decodes UTF-8, including a byte order mark', async () => {
     await expect(readPreviewText(responseFrom(new TextEncoder().encode('hello 世界')))).resolves.toBe('hello 世界');
-    await expect(
-      readPreviewText(responseFrom(concat(new Uint8Array([0xef, 0xbb, 0xbf]), new TextEncoder().encode('ok')))),
-    ).resolves.toBe('ok');
+    await expect(readPreviewText(responseFrom(concat(new Uint8Array([0xef, 0xbb, 0xbf]), new TextEncoder().encode('ok'))))).resolves.toBe(
+      'ok',
+    );
   });
 
   it('returns an empty string when the body is absent or empty', async () => {
@@ -52,12 +52,8 @@ describe('readPreviewText', () => {
   });
 
   it('decodes UTF-16LE and UTF-16BE byte order marks', async () => {
-    await expect(
-      readPreviewText(responseFrom(concat(new Uint8Array([0xff, 0xfe]), utf16le('hello 世界')))),
-    ).resolves.toBe('hello 世界');
-    await expect(
-      readPreviewText(responseFrom(concat(new Uint8Array([0xfe, 0xff]), utf16be('hello 世界')))),
-    ).resolves.toBe('hello 世界');
+    await expect(readPreviewText(responseFrom(concat(new Uint8Array([0xff, 0xfe]), utf16le('hello 世界'))))).resolves.toBe('hello 世界');
+    await expect(readPreviewText(responseFrom(concat(new Uint8Array([0xfe, 0xff]), utf16be('hello 世界'))))).resolves.toBe('hello 世界');
   });
 
   it('falls back to GB18030 when UTF-8 is invalid', async () => {

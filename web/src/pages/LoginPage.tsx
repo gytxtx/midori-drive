@@ -1,4 +1,10 @@
-import { useEffect, useState } from 'react';
+import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
+import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
+import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Alert,
   Box,
@@ -12,13 +18,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
-import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
-import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
-import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { postJson } from '../api';
 import { useConfig } from '../config';

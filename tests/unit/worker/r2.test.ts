@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { HttpError } from '../../../worker/http';
-import {
-  dirStats,
-  guessContentType,
-  parseRange,
-  serveObject,
-  toFileEntry,
-  type StorageRef,
-} from '../../../worker/r2';
 import type { ListOptions, ListPage, ObjectBody, ObjectMeta, StorageBackend } from '../../../worker/backends/types';
+import { HttpError } from '../../../worker/http';
+import { dirStats, guessContentType, parseRange, type StorageRef, serveObject, toFileEntry } from '../../../worker/r2';
 
 type StoredObject = {
   bytes: Uint8Array;
@@ -38,9 +31,7 @@ function backendWith(objects: Record<string, StoredObject>): StorageBackend {
     async get(key, range) {
       const object = objects[key];
       if (!object) return null;
-      const bytes = range
-        ? object.bytes.slice(range.offset, range.offset + range.length)
-        : object.bytes;
+      const bytes = range ? object.bytes.slice(range.offset, range.offset + range.length) : object.bytes;
       return { meta: storedMeta(key, object), body: new Response(bytes).body! } satisfies ObjectBody;
     },
     async put(key, _body, options) {
@@ -110,15 +101,13 @@ describe('toFileEntry', () => {
 
   it('replaces a missing or generic metadata type with a guess and preserves explicit types', () => {
     const bytes = encoder.encode('x');
-    expect(toFileEntry('a.png', storedMeta('root/a.png', { bytes, contentType: null })).contentType).toBe(
+    expect(toFileEntry('a.png', storedMeta('root/a.png', { bytes, contentType: null })).contentType).toBe('image/png');
+    expect(toFileEntry('a.png', storedMeta('root/a.png', { bytes, contentType: 'application/octet-stream' })).contentType).toBe(
       'image/png',
     );
-    expect(
-      toFileEntry('a.png', storedMeta('root/a.png', { bytes, contentType: 'application/octet-stream' })).contentType,
-    ).toBe('image/png');
-    expect(
-      toFileEntry('a.bin', storedMeta('root/a.bin', { bytes, contentType: 'text/plain; charset=utf-8' })).contentType,
-    ).toBe('text/plain; charset=utf-8');
+    expect(toFileEntry('a.bin', storedMeta('root/a.bin', { bytes, contentType: 'text/plain; charset=utf-8' })).contentType).toBe(
+      'text/plain; charset=utf-8',
+    );
   });
 });
 
@@ -157,13 +146,7 @@ describe('serveObject', () => {
 
   it('serves a full public object with metadata headers', async () => {
     const ref = storage({ 'root/a.txt': { bytes, contentType: 'text/plain' } });
-    const response = await serveObject(
-      new Request('https://example.com/file/a.txt'),
-      ref.backend,
-      'root/a.txt',
-      'a.txt',
-      'public',
-    );
+    const response = await serveObject(new Request('https://example.com/file/a.txt'), ref.backend, 'root/a.txt', 'a.txt', 'public');
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('0123456789');
     expect(response.headers.get('content-length')).toBe('10');
@@ -175,13 +158,7 @@ describe('serveObject', () => {
 
   it('marks private responses as non-cacheable and unindexable', async () => {
     const ref = storage({ 'root/a.txt': { bytes, contentType: 'text/plain' } });
-    const response = await serveObject(
-      new Request('https://example.com/file/a.txt'),
-      ref.backend,
-      'root/a.txt',
-      'a.txt',
-      'private',
-    );
+    const response = await serveObject(new Request('https://example.com/file/a.txt'), ref.backend, 'root/a.txt', 'a.txt', 'private');
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
     expect(response.headers.get('cross-origin-resource-policy')).toBe('same-origin');
@@ -241,20 +218,20 @@ describe('serveObject', () => {
     expect(rangeError.extraHeaders['content-range']).toBe('bytes */10');
 
     expect(
-      (await failure(
-        serveObject(
-          new Request('https://example.com/file/missing.txt'),
-          storage({}).backend,
-          'root/missing.txt',
-          'missing.txt',
-          'public',
-        ),
-      )).code,
+      (
+        await failure(
+          serveObject(
+            new Request('https://example.com/file/missing.txt'),
+            storage({}).backend,
+            'root/missing.txt',
+            'missing.txt',
+            'public',
+          ),
+        )
+      ).code,
     ).toBe('FILE_NOT_FOUND');
     expect(
-      (await failure(
-        serveObject(new Request('https://example.com/file/a.txt'), ref.backend, 'root/a.txt', 'a.txt', 'public', 'old'),
-      )).code,
+      (await failure(serveObject(new Request('https://example.com/file/a.txt'), ref.backend, 'root/a.txt', 'a.txt', 'public', 'old'))).code,
     ).toBe('FILE_NOT_FOUND');
   });
 
@@ -272,22 +249,10 @@ describe('serveObject', () => {
     );
     expect(inlineText.headers.get('content-disposition')).toContain('inline');
 
-    const html = await serveObject(
-      new Request('https://example.com/file/a.html?inline=1'),
-      ref.backend,
-      'root/a.html',
-      'a.html',
-      'public',
-    );
+    const html = await serveObject(new Request('https://example.com/file/a.html?inline=1'), ref.backend, 'root/a.html', 'a.html', 'public');
     expect(html.headers.get('content-disposition')).toContain('attachment');
 
-    const noQuery = await serveObject(
-      new Request('https://example.com/file/a.txt'),
-      ref.backend,
-      'root/a.txt',
-      'a.txt',
-      'public',
-    );
+    const noQuery = await serveObject(new Request('https://example.com/file/a.txt'), ref.backend, 'root/a.txt', 'a.txt', 'public');
     expect(noQuery.headers.get('content-disposition')).toContain('attachment');
   });
 
@@ -296,22 +261,10 @@ describe('serveObject', () => {
       'root/a.svg': { bytes, contentType: 'image/svg+xml' },
       'root/a"b.txt': { bytes, contentType: 'text/plain' },
     });
-    const svg = await serveObject(
-      new Request('https://example.com/file/a.svg?inline=1'),
-      ref.backend,
-      'root/a.svg',
-      'a.svg',
-      'public',
-    );
+    const svg = await serveObject(new Request('https://example.com/file/a.svg?inline=1'), ref.backend, 'root/a.svg', 'a.svg', 'public');
     expect(svg.headers.get('content-security-policy')).toContain('sandbox');
 
-    const quoted = await serveObject(
-      new Request('https://example.com/file/a"b.txt'),
-      ref.backend,
-      'root/a"b.txt',
-      'a"b.txt',
-      'public',
-    );
+    const quoted = await serveObject(new Request('https://example.com/file/a"b.txt'), ref.backend, 'root/a"b.txt', 'a"b.txt', 'public');
     const disposition = quoted.headers.get('content-disposition')!;
     expect(disposition).toContain('filename="a_b.txt"');
     expect(disposition).toContain("filename*=UTF-8''a%22b.txt");

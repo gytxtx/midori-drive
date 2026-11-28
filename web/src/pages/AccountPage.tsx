@@ -1,4 +1,9 @@
-import { useEffect, useState } from 'react';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
+import DevicesRoundedIcon from '@mui/icons-material/DevicesRounded';
+import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
+import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import {
   Alert,
   Box,
@@ -13,12 +18,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import DevicesRoundedIcon from '@mui/icons-material/DevicesRounded';
-import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
-import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
-import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
-import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { deleteJson, postJson, putJson } from '../api';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
@@ -160,7 +160,15 @@ export default function AccountPage() {
   const passkeys = session.passkeys ?? [];
 
   return (
-    <Box sx={{ maxWidth: 880, mx: 'auto', px: { xs: 2, md: 3 }, pt: { xs: 1.5, md: 2.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 } }}>
+    <Box
+      sx={{
+        maxWidth: 880,
+        mx: 'auto',
+        px: { xs: 2, md: 3 },
+        pt: { xs: 1.5, md: 2.5 },
+        pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 },
+      }}
+    >
       <Stack spacing={2.5}>
         <PageHeader
           title="个人账号与安全"
@@ -179,15 +187,25 @@ export default function AccountPage() {
         />
 
         {forced && <Alert severity="warning">管理员已重置你的密码，请先设置新密码再继续使用。</Alert>}
-        {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-        {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
+        {error && (
+          <Alert severity="error" onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+        {notice && (
+          <Alert severity="success" onClose={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        )}
 
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
           <Card component="section">
             <CardContent sx={{ p: 3 }}>
               <Stack direction="row" spacing={1} alignItems="center">
                 <PersonOutlineRoundedIcon color="primary" />
-                <Typography component="h2" variant="h6">基本资料</Typography>
+                <Typography component="h2" variant="h6">
+                  基本资料
+                </Typography>
               </Stack>
               <Stack spacing={2} sx={{ mt: 2 }}>
                 <TextField
@@ -215,7 +233,9 @@ export default function AccountPage() {
             <CardContent sx={{ p: 3 }}>
               <Stack direction="row" spacing={1} alignItems="center">
                 <KeyRoundedIcon color="primary" />
-                <Typography component="h2" variant="h6">修改密码</Typography>
+                <Typography component="h2" variant="h6">
+                  修改密码
+                </Typography>
               </Stack>
               <Stack spacing={2} sx={{ mt: 2 }}>
                 <TextField
@@ -258,21 +278,27 @@ export default function AccountPage() {
           <CardContent sx={{ p: 3 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <FingerprintRoundedIcon color="primary" />
-              <Typography component="h2" variant="h6" sx={{ flex: 1 }}>通行密钥</Typography>
+              <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
+                通行密钥
+              </Typography>
               <StatusChip label={`${passkeys.length} 把`} tone={passkeys.length > 0 ? 'primary' : 'neutral'} />
             </Box>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               使用系统指纹、面容、PIN 或硬件安全密钥登录。密码始终保留，作为恢复手段。
             </Typography>
             {passkeys.length === 0 ? (
-              <Alert severity="info" sx={{ mt: 2 }}>还没有注册通行密钥。建议在手机或电脑上添加一把。</Alert>
+              <Alert severity="info" sx={{ mt: 2 }}>
+                还没有注册通行密钥。建议在手机或电脑上添加一把。
+              </Alert>
             ) : (
               <Stack divider={<Divider flexItem />} sx={{ mt: 2 }}>
                 {passkeys.map((item) => (
                   <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
                     <FingerprintRoundedIcon color="primary" fontSize="small" />
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography variant="body2" fontWeight={500} noWrap>{item.label}</Typography>
+                      <Typography variant="body2" fontWeight={500} noWrap>
+                        {item.label}
+                      </Typography>
                       <Typography variant="caption" color="text.secondary" className="md-tabular">
                         添加于 {formatDate(item.createdAt)}
                       </Typography>
@@ -315,7 +341,9 @@ export default function AccountPage() {
           <CardContent sx={{ p: 3 }}>
             <Stack direction="row" spacing={1} alignItems="center">
               <DevicesRoundedIcon color="primary" />
-              <Typography component="h2" variant="h6">设备会话</Typography>
+              <Typography component="h2" variant="h6">
+                设备会话
+              </Typography>
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               如果怀疑密码泄露，可以退出除当前设备以外的所有会话。修改密码也会自动执行。

@@ -1,7 +1,7 @@
-import { Box, Paper, Stack, Typography } from '@mui/material';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
-import { marked } from 'marked';
+import { Box, Paper, Stack, Typography } from '@mui/material';
 import DOMPurify from 'dompurify';
+import { marked } from 'marked';
 import { useMemo } from 'react';
 
 /** Directory README.md card rendered below file listings. */

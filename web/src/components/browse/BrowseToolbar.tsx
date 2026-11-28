@@ -1,14 +1,3 @@
-import { useState } from 'react';
-import {
-  Box,
-  Button,
-  Divider,
-  IconButton,
-  Menu,
-  MenuItem,
-  Tooltip,
-  Typography,
-} from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded';
@@ -21,6 +10,8 @@ import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded';
+import { Box, Button, Divider, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
+import { useState } from 'react';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
 import type { ViewMode } from '../FileCard';
 
@@ -160,13 +151,7 @@ export default function BrowseToolbar({
               新建
             </Button>
           )}
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<TuneRoundedIcon />}
-            aria-haspopup="dialog"
-            onClick={onOpenMobileOptions}
-          >
+          <Button size="small" variant="outlined" startIcon={<TuneRoundedIcon />} aria-haspopup="dialog" onClick={onOpenMobileOptions}>
             {BROWSE_FILTERS.find(({ key }) => key === filter)?.label} / {SORT_LABELS[sort]}
           </Button>
         </Box>
@@ -288,7 +273,8 @@ export default function BrowseToolbar({
             }}
           >
             <Box sx={{ flex: 1 }}>{SORT_LABELS[key]}</Box>
-            {sort === key && (order === 'asc' ? <ArrowUpwardRoundedIcon fontSize="small" /> : <ArrowDownwardRoundedIcon fontSize="small" />)}
+            {sort === key &&
+              (order === 'asc' ? <ArrowUpwardRoundedIcon fontSize="small" /> : <ArrowDownwardRoundedIcon fontSize="small" />)}
             {sort !== key && <CheckRoundedIcon fontSize="small" sx={{ opacity: 0 }} />}
           </MenuItem>
         ))}

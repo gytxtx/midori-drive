@@ -11,15 +11,11 @@ describe('errorMessage', () => {
   });
 
   it('prefers the localized message even when the server sends one', () => {
-    expect(errorMessage(new ApiError(404, 'FILE_NOT_FOUND', 'custom server text'), 'fallback')).toBe(
-      '文件不存在或已被删除。',
-    );
+    expect(errorMessage(new ApiError(404, 'FILE_NOT_FOUND', 'custom server text'), 'fallback')).toBe('文件不存在或已被删除。');
   });
 
   it('uses an unmapped code message unless it merely repeats the code', () => {
-    expect(errorMessage(new ApiError(400, 'SOME_NEW_CODE', '服务器补充说明'), 'fallback')).toBe(
-      '服务器补充说明',
-    );
+    expect(errorMessage(new ApiError(400, 'SOME_NEW_CODE', '服务器补充说明'), 'fallback')).toBe('服务器补充说明');
     expect(errorMessage(new ApiError(400, 'SOME_NEW_CODE'), 'fallback')).toBe('fallback');
     expect(errorMessage(new ApiError(400, 'SOME_NEW_CODE', 'SOME_NEW_CODE'), 'fallback')).toBe('fallback');
   });

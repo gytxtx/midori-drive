@@ -1,4 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import {
   Alert,
   Box,
@@ -12,11 +16,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
-import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
-import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, deleteJson, postJson } from '../api';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
@@ -118,7 +118,15 @@ function ActivityLayout({
   children: ReactNode;
 }) {
   return (
-    <Box sx={{ maxWidth: 980, mx: 'auto', px: { xs: 2, md: 3 }, pt: { xs: 1.5, md: 2.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 } }}>
+    <Box
+      sx={{
+        maxWidth: 980,
+        mx: 'auto',
+        px: { xs: 2, md: 3 },
+        pt: { xs: 1.5, md: 2.5 },
+        pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 },
+      }}
+    >
       <Stack spacing={2.5}>
         <PageHeader
           title={title}
@@ -132,7 +140,11 @@ function ActivityLayout({
 
         <Card component="section" aria-label={title}>
           <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
-            {error && <Alert severity="error" sx={{ mb: 2 }}>读取失败，请刷新后重试。</Alert>}
+            {error && (
+              <Alert severity="error" sx={{ mb: 2 }}>
+                读取失败，请刷新后重试。
+              </Alert>
+            )}
             {loading ? (
               <Box sx={{ py: 4, display: 'grid', placeItems: 'center' }}>
                 <CircularProgress size={26} aria-label="正在加载" />
@@ -142,8 +154,16 @@ function ActivityLayout({
             )}
             {(older || newer) && (
               <Stack direction="row" spacing={1} sx={{ mt: 2.5 }}>
-                {newer && <Button variant="outlined" onClick={newer}>上一页</Button>}
-                {older && <Button variant="outlined" onClick={older}>下一页</Button>}
+                {newer && (
+                  <Button variant="outlined" onClick={newer}>
+                    上一页
+                  </Button>
+                )}
+                {older && (
+                  <Button variant="outlined" onClick={older}>
+                    下一页
+                  </Button>
+                )}
               </Stack>
             )}
           </CardContent>
@@ -200,7 +220,11 @@ export function SharesPage() {
       newer={records.hasNewer ? records.newer : undefined}
       refresh={records.refresh}
     >
-      {notice && <Alert severity={notice.error ? 'error' : 'success'} onClose={() => setNotice(null)} sx={{ mb: 2 }}>{notice.message}</Alert>}
+      {notice && (
+        <Alert severity={notice.error ? 'error' : 'success'} onClose={() => setNotice(null)} sx={{ mb: 2 }}>
+          {notice.message}
+        </Alert>
+      )}
       {manualUrl && (
         <TextField
           fullWidth
@@ -236,7 +260,12 @@ export function SharesPage() {
                 </Typography>
                 {status === 'active' && (
                   <Stack direction="row" spacing={1}>
-                    <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon fontSize="small" />} onClick={() => void copy(share.id)}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<ContentCopyRoundedIcon fontSize="small" />}
+                      onClick={() => void copy(share.id)}
+                    >
                       复制链接
                     </Button>
                     <Button size="small" color="error" onClick={() => setPending(share)}>
@@ -305,7 +334,11 @@ export function PublishJobsPage() {
       newer={records.hasNewer ? records.newer : undefined}
       refresh={records.refresh}
     >
-      {notice && <Alert severity={notice.error ? 'error' : 'success'} onClose={() => setNotice(null)} sx={{ mb: 2 }}>{notice.message}</Alert>}
+      {notice && (
+        <Alert severity={notice.error ? 'error' : 'success'} onClose={() => setNotice(null)} sx={{ mb: 2 }}>
+          {notice.message}
+        </Alert>
+      )}
       {manualUrl && (
         <TextField
           fullWidth
@@ -347,13 +380,29 @@ export function PublishJobsPage() {
                     </Typography>
                   </>
                 )}
-                {job.error && <Typography variant="body2" color="error">{jobError[job.error]}</Typography>}
+                {job.error && (
+                  <Typography variant="body2" color="error">
+                    {jobError[job.error]}
+                  </Typography>
+                )}
                 {job.status === 'completed' && (
                   <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                    <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon fontSize="small" />} onClick={() => void copy(job.destination)}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<ContentCopyRoundedIcon fontSize="small" />}
+                      onClick={() => void copy(job.destination)}
+                    >
                       复制公开直链
                     </Button>
-                    <Button size="small" variant="outlined" startIcon={<DownloadRoundedIcon fontSize="small" />} component="a" href={fileUrl(job.destination)} download>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<DownloadRoundedIcon fontSize="small" />}
+                      component="a"
+                      href={fileUrl(job.destination)}
+                      download
+                    >
                       下载公开文件
                     </Button>
                   </Stack>

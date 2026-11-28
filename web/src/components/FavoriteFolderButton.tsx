@@ -1,23 +1,21 @@
-import { useEffect, useState } from 'react';
-import { IconButton, Tooltip } from '@mui/material';
 import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded';
 import StarRoundedIcon from '@mui/icons-material/StarRounded';
-import { api, ApiError, postJson } from '../api';
+import { IconButton, Tooltip } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { ApiError, api, postJson } from '../api';
 import type { FolderShortcuts, Space } from '../types';
 
-export default function FavoriteFolderButton({ space, path, onError }: {
-  space: Space;
-  path: string;
-  onError: (message: string) => void;
-}) {
+export default function FavoriteFolderButton({ space, path, onError }: { space: Space; path: string; onError: (message: string) => void }) {
   const [folders, setFolders] = useState<FolderShortcuts['favorites']>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    api<FolderShortcuts>('/api/folder-shortcuts', { signal: controller.signal })
-      .then(({ favorites }) => setFolders(favorites), () => {
+    api<FolderShortcuts>('/api/folder-shortcuts', { signal: controller.signal }).then(
+      ({ favorites }) => setFolders(favorites),
+      () => {
         if (!controller.signal.aborted) setFolders([]);
-      });
+      },
+    );
     return () => controller.abort();
   }, []);
 
@@ -26,9 +24,9 @@ export default function FavoriteFolderButton({ space, path, onError }: {
     setBusy(true);
     try {
       await postJson('/api/folder-shortcuts', { space, path, action: favorite ? 'unfavorite' : 'favorite' });
-      setFolders((current) => favorite
-        ? current?.filter((item) => item.path !== path || item.space !== space)
-        : [...(current ?? []), { space, path }]);
+      setFolders((current) =>
+        favorite ? current?.filter((item) => item.path !== path || item.space !== space) : [...(current ?? []), { space, path }],
+      );
     } catch (cause) {
       onError(cause instanceof ApiError && cause.code === 'FAVORITE_LIMIT' ? cause.message : '暂时无法更新收藏，请重试。');
     } finally {

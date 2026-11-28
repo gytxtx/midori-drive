@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, ApiError, postJson } from './api';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, api, postJson } from './api';
 import { useConfig } from './config';
 import { errorMessage } from './errors';
 import { selectedFiles, type UploadFile } from './folder-upload';
@@ -234,10 +234,9 @@ async function runUpload(
   signal.throwIfAborted();
 
   try {
-    await postJson(
-      withAccount(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, accountId),
-      { parts: state.parts },
-    );
+    await postJson(withAccount(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, accountId), {
+      parts: state.parts,
+    });
   } catch (error) {
     if (error instanceof ApiError && error.code === 'DESTINATION_CHANGED') uploadStorage(space).removeItem(key);
     if (error instanceof ApiError && error.code === 'BAD_UPLOAD_TOKEN') throw new UploadExpired('上传会话已过期');
@@ -325,8 +324,9 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         const { space, accountId } = item.target;
         const saved = readSaved(space, storageKey(space, accountId, item.directory, item.file), item.file);
         if (!saved) continue;
-        void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId))
-          .catch(() => undefined);
+        void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId)).catch(
+          () => undefined,
+        );
       }
     };
   }, []);
@@ -335,49 +335,52 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }, []);
 
-  const start = useCallback(async (item: UploadItem) => {
-    const { space, accountId } = item.target;
-    const controller = new AbortController();
-    controllers.current.set(item.id, controller);
-    update(item.id, { status: 'uploading', progress: 0, error: undefined });
-    const key = storageKey(space, accountId, item.directory, item.file);
-    try {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          await runUpload(
-            space,
-            accountId,
-            item.file,
-            item.directory,
-            key,
-            controller.signal,
-            (value) => update(item.id, { progress: value, error: undefined }),
-            () => update(item.id, { error: '已达到上传频率限制，稍后自动继续' }),
-          );
-          break;
-        } catch (error) {
-          if (attempt === 0 && error instanceof UploadExpired) {
-            uploadStorage(space).removeItem(key);
-            continue;
+  const start = useCallback(
+    async (item: UploadItem) => {
+      const { space, accountId } = item.target;
+      const controller = new AbortController();
+      controllers.current.set(item.id, controller);
+      update(item.id, { status: 'uploading', progress: 0, error: undefined });
+      const key = storageKey(space, accountId, item.directory, item.file);
+      try {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            await runUpload(
+              space,
+              accountId,
+              item.file,
+              item.directory,
+              key,
+              controller.signal,
+              (value) => update(item.id, { progress: value, error: undefined }),
+              () => update(item.id, { error: '已达到上传频率限制，稍后自动继续' }),
+            );
+            break;
+          } catch (error) {
+            if (attempt === 0 && error instanceof UploadExpired) {
+              uploadStorage(space).removeItem(key);
+              continue;
+            }
+            throw error;
           }
-          throw error;
         }
+        completedTargets.current.push(item.target);
+        update(item.id, { status: 'done', progress: 1 });
+      } catch (error) {
+        if (controller.signal.aborted) {
+          update(item.id, { status: 'canceled', error: '已取消' });
+        } else {
+          update(item.id, {
+            status: 'error',
+            error: errorMessage(error, '上传失败'),
+          });
+        }
+      } finally {
+        controllers.current.delete(item.id);
       }
-      completedTargets.current.push(item.target);
-      update(item.id, { status: 'done', progress: 1 });
-    } catch (error) {
-      if (controller.signal.aborted) {
-        update(item.id, { status: 'canceled', error: '已取消' });
-      } else {
-        update(item.id, {
-          status: 'error',
-          error: errorMessage(error, '上传失败'),
-        });
-      }
-    } finally {
-      controllers.current.delete(item.id);
-    }
-  }, [update]);
+    },
+    [update],
+  );
 
   useEffect(() => {
     if (!busy && completedTargets.current.length > 0) {
@@ -394,32 +397,35 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     }
   }, [items, start]);
 
-  const enqueueFiles = useCallback((files: UploadFile[], target: UploadTarget) => {
-    if (files.length === 0) {
-      setNotice('没有找到可上传的文件。');
-      return;
-    }
-    const accepted = files.filter(({ file }) => file.size > 0 && file.size <= maxUploadBytes);
-    if (accepted.length === 0) {
-      setNotice(`文件必须大于 0 字节，且不能超过 ${formatBytes(maxUploadBytes)}。`);
-      return;
-    }
-    setNotice(
-      accepted.length < files.length
-        ? `已跳过 ${files.length - accepted.length} 个空文件或超过 ${formatBytes(maxUploadBytes)} 的文件。`
-        : null,
-    );
-    const next: UploadItem[] = accepted.map(({ file, relativePath }) => ({
-      id: crypto.randomUUID(),
-      file,
-      relativePath,
-      directory: parentPath(relativePath) ? joinPath(target.path, parentPath(relativePath)) : target.path,
-      target,
-      status: 'queued',
-      progress: 0,
-    }));
-    setItems((current) => [...current, ...next]);
-  }, [maxUploadBytes]);
+  const enqueueFiles = useCallback(
+    (files: UploadFile[], target: UploadTarget) => {
+      if (files.length === 0) {
+        setNotice('没有找到可上传的文件。');
+        return;
+      }
+      const accepted = files.filter(({ file }) => file.size > 0 && file.size <= maxUploadBytes);
+      if (accepted.length === 0) {
+        setNotice(`文件必须大于 0 字节，且不能超过 ${formatBytes(maxUploadBytes)}。`);
+        return;
+      }
+      setNotice(
+        accepted.length < files.length
+          ? `已跳过 ${files.length - accepted.length} 个空文件或超过 ${formatBytes(maxUploadBytes)} 的文件。`
+          : null,
+      );
+      const next: UploadItem[] = accepted.map(({ file, relativePath }) => ({
+        id: crypto.randomUUID(),
+        file,
+        relativePath,
+        directory: parentPath(relativePath) ? joinPath(target.path, parentPath(relativePath)) : target.path,
+        target,
+        status: 'queued',
+        progress: 0,
+      }));
+      setItems((current) => [...current, ...next]);
+    },
+    [maxUploadBytes],
+  );
 
   const openFilePicker = useCallback((target: UploadTarget) => {
     pickerTargetRef.current = target;
@@ -432,25 +438,32 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     folderInputRef.current?.click();
   }, []);
 
-  const cancelItem = useCallback((item: UploadItem) => {
-    if (item.status === 'queued') {
-      update(item.id, { status: 'canceled', error: '已取消' });
-      return;
-    }
-    controllers.current.get(item.id)?.abort();
-    const { space, accountId } = item.target;
-    const key = storageKey(space, accountId, item.directory, item.file);
-    const saved = readSaved(space, key, item.file);
-    if (saved) {
-      void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId))
-        .catch(() => undefined);
-      uploadStorage(space).removeItem(key);
-    }
-  }, [update]);
+  const cancelItem = useCallback(
+    (item: UploadItem) => {
+      if (item.status === 'queued') {
+        update(item.id, { status: 'canceled', error: '已取消' });
+        return;
+      }
+      controllers.current.get(item.id)?.abort();
+      const { space, accountId } = item.target;
+      const key = storageKey(space, accountId, item.directory, item.file);
+      const saved = readSaved(space, key, item.file);
+      if (saved) {
+        void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId)).catch(
+          () => undefined,
+        );
+        uploadStorage(space).removeItem(key);
+      }
+    },
+    [update],
+  );
 
-  const retryItem = useCallback((item: UploadItem) => {
-    update(item.id, { status: 'queued', progress: 0, error: undefined });
-  }, [update]);
+  const retryItem = useCallback(
+    (item: UploadItem) => {
+      update(item.id, { status: 'queued', progress: 0, error: undefined });
+    },
+    [update],
+  );
 
   const removeItem = useCallback((id: string) => {
     setItems((current) => current.filter((item) => item.id !== id));

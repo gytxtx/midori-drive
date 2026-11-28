@@ -1,26 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Box,
-  Button,
-  IconButton,
-  LinearProgress,
-  Stack,
-  Tooltip,
-  Typography,
-} from '@mui/material';
-import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
-import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
-import { api, ApiError, postJson } from '../api';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
+import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
+import { Alert, Box, Button, IconButton, LinearProgress, Stack, Tooltip, Typography } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAccountScope } from '../account-scope';
+import { ApiError, api, postJson } from '../api';
 import { useConfig } from '../config';
 import { errorMessage } from '../errors';
-import { driveApi, formatBytes, joinPath, parentPath, withAccount } from '../util';
 import { droppedFiles, selectedFiles, type UploadFile } from '../folder-upload';
 import { privateUploadPrefix } from '../session';
-import { useAccountScope } from '../account-scope';
 import type { Space } from '../types';
+import { driveApi, formatBytes, joinPath, parentPath, withAccount } from '../util';
 
 interface Part {
   partNumber: number;
@@ -106,7 +97,14 @@ function writeSaved(space: Space, key: string, saved: SavedUpload): void {
   }
 }
 
-async function initUpload(space: Space, accountId: string | undefined, file: File, path: string, signal: AbortSignal, onRateLimit: () => void): Promise<InitResponse> {
+async function initUpload(
+  space: Space,
+  accountId: string | undefined,
+  file: File,
+  path: string,
+  signal: AbortSignal,
+  onRateLimit: () => void,
+): Promise<InitResponse> {
   const payload = {
     path,
     name: file.name,
@@ -137,7 +135,14 @@ async function initUpload(space: Space, accountId: string | undefined, file: Fil
   }
 }
 
-async function putPart(space: Space, accountId: string | undefined, token: string, partNumber: number, blob: Blob, signal: AbortSignal): Promise<Part> {
+async function putPart(
+  space: Space,
+  accountId: string | undefined,
+  token: string,
+  partNumber: number,
+  blob: Blob,
+  signal: AbortSignal,
+): Promise<Part> {
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await fetch(
@@ -222,7 +227,9 @@ async function runUpload(
   signal.throwIfAborted();
 
   try {
-    await postJson(withAccount(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, accountId), { parts: state.parts });
+    await postJson(withAccount(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, accountId), {
+      parts: state.parts,
+    });
   } catch (error) {
     if (error instanceof ApiError && error.code === 'DESTINATION_CHANGED') uploadStorage(space).removeItem(key);
     if (error instanceof ApiError && error.code === 'BAD_UPLOAD_TOKEN') throw new UploadExpired('上传会话已过期');
@@ -263,8 +270,9 @@ export default function Uploader({
         if (!item) continue;
         const saved = readSaved(space, storageKey(space, accountId, item.directory, item.file), item.file);
         if (!saved) continue;
-        void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId))
-          .catch(() => undefined);
+        void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId)).catch(
+          () => undefined,
+        );
       }
     };
   }, [space, accountId]);
@@ -278,41 +286,51 @@ export default function Uploader({
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }, []);
 
-  const start = useCallback(async (item: Item) => {
-    const controller = new AbortController();
-    controllers.current.set(item.id, controller);
-    update(item.id, { status: 'uploading', progress: 0, error: undefined });
-    const key = storageKey(space, accountId, item.directory, item.file);
-    try {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          await runUpload(space, accountId, item.file, item.directory, key, controller.signal,
-            (value) => update(item.id, { progress: value, error: undefined }),
-            () => update(item.id, { error: '已达到上传频率限制，稍后自动继续' }));
-          break;
-        } catch (error) {
-          if (attempt === 0 && error instanceof UploadExpired) {
-            uploadStorage(space).removeItem(key);
-            continue;
+  const start = useCallback(
+    async (item: Item) => {
+      const controller = new AbortController();
+      controllers.current.set(item.id, controller);
+      update(item.id, { status: 'uploading', progress: 0, error: undefined });
+      const key = storageKey(space, accountId, item.directory, item.file);
+      try {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            await runUpload(
+              space,
+              accountId,
+              item.file,
+              item.directory,
+              key,
+              controller.signal,
+              (value) => update(item.id, { progress: value, error: undefined }),
+              () => update(item.id, { error: '已达到上传频率限制，稍后自动继续' }),
+            );
+            break;
+          } catch (error) {
+            if (attempt === 0 && error instanceof UploadExpired) {
+              uploadStorage(space).removeItem(key);
+              continue;
+            }
+            throw error;
           }
-          throw error;
         }
+        needsRefresh.current = true;
+        update(item.id, { status: 'done', progress: 1 });
+      } catch (error) {
+        if (controller.signal.aborted) {
+          update(item.id, { status: 'canceled', error: '已取消' });
+        } else {
+          update(item.id, {
+            status: 'error',
+            error: errorMessage(error, '上传失败'),
+          });
+        }
+      } finally {
+        controllers.current.delete(item.id);
       }
-      needsRefresh.current = true;
-      update(item.id, { status: 'done', progress: 1 });
-    } catch (error) {
-      if (controller.signal.aborted) {
-        update(item.id, { status: 'canceled', error: '已取消' });
-      } else {
-        update(item.id, {
-          status: 'error',
-          error: errorMessage(error, '上传失败'),
-        });
-      }
-    } finally {
-      controllers.current.delete(item.id);
-    }
-  }, [space, accountId, update]);
+    },
+    [space, accountId, update],
+  );
 
   useEffect(() => {
     if (!busy && needsRefresh.current) {
@@ -338,9 +356,11 @@ export default function Uploader({
       setNotice(`文件必须大于 0 字节，且不能超过 ${formatBytes(maxUploadBytes)}。`);
       return;
     }
-    setNotice(accepted.length < files.length
-      ? `已跳过 ${files.length - accepted.length} 个空文件或超过 ${formatBytes(maxUploadBytes)} 的文件。`
-      : null);
+    setNotice(
+      accepted.length < files.length
+        ? `已跳过 ${files.length - accepted.length} 个空文件或超过 ${formatBytes(maxUploadBytes)} 的文件。`
+        : null,
+    );
     const next: Item[] = accepted.map(({ file, relativePath }) => ({
       id: crypto.randomUUID(),
       file,
@@ -361,7 +381,9 @@ export default function Uploader({
     const key = storageKey(space, accountId, item.directory, item.file);
     const saved = readSaved(space, key, item.file);
     if (saved) {
-      void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId)).catch(() => undefined);
+      void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(saved.token)}`, accountId)).catch(
+        () => undefined,
+      );
       uploadStorage(space).removeItem(key);
     }
   };
@@ -424,10 +446,15 @@ export default function Uploader({
         <Button variant="outlined" sx={{ mt: 1.5 }} onClick={() => inputRef.current?.click()}>
           选择文件
         </Button>
-        <Button sx={{ mt: 1.5, ml: 1 }} onClick={() => {
-          folderRef.current?.setAttribute('webkitdirectory', '');
-          folderRef.current?.click();
-        }}>选择文件夹</Button>
+        <Button
+          sx={{ mt: 1.5, ml: 1 }}
+          onClick={() => {
+            folderRef.current?.setAttribute('webkitdirectory', '');
+            folderRef.current?.click();
+          }}
+        >
+          选择文件夹
+        </Button>
         <input
           ref={inputRef}
           type="file"
@@ -438,10 +465,16 @@ export default function Uploader({
             event.target.value = '';
           }}
         />
-        <input ref={folderRef} type="file" multiple hidden onChange={(event) => {
-          if (event.target.files) addFiles(selectedFiles(event.target.files));
-          event.target.value = '';
-        }} />
+        <input
+          ref={folderRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            if (event.target.files) addFiles(selectedFiles(event.target.files));
+            event.target.value = '';
+          }}
+        />
       </Box>
 
       {items.length > 0 && (

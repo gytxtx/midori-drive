@@ -1,4 +1,3 @@
-import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
@@ -6,6 +5,7 @@ import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import SelectAllRoundedIcon from '@mui/icons-material/SelectAllRounded';
+import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
 import type { Entry } from '../../types';
 
 interface SelectionBarProps {

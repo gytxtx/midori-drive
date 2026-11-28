@@ -1,4 +1,3 @@
-import { Divider, ListItemIcon, Menu, MenuItem } from '@mui/material';
 import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
@@ -8,6 +7,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
+import { Divider, ListItemIcon, Menu, MenuItem } from '@mui/material';
 import type { Entry, FileEntry, Space } from '../../types';
 
 export interface ContextMenuState {

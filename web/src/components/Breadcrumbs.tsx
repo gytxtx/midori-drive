@@ -1,8 +1,8 @@
-import { Box, Link } from '@mui/material';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
+import { Box, Link } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import { browseUrl } from '../util';
 import type { Space } from '../types';
+import { browseUrl } from '../util';
 
 const crumbSx = {
   display: 'block',
@@ -61,21 +61,11 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
               sx={{ fontSize: { xs: 20, md: 22 }, color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}
             />
             {last ? (
-              <Box
-                component="span"
-                aria-current="page"
-                sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }}
-                title={part}
-              >
+              <Box component="span" aria-current="page" sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }} title={part}>
                 {part}
               </Box>
             ) : (
-              <Link
-                component={RouterLink}
-                to={browseUrl(target, space, accountId)}
-                sx={crumbSx}
-                title={part}
-              >
+              <Link component={RouterLink} to={browseUrl(target, space, accountId)} sx={crumbSx} title={part}>
                 {part}
               </Link>
             )}

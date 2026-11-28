@@ -1,7 +1,12 @@
 export type FolderEntry = { type: 'folder'; name: string };
 export type Entry = FolderEntry | FileEntry;
 export type FileEntry = {
-  type: 'file'; name: string; size: number; modified: string; contentType: string; version?: string;
+  type: 'file';
+  name: string;
+  size: number;
+  modified: string;
+  contentType: string;
+  version?: string;
 };
 export type FileKind = 'folder' | 'image' | 'video' | 'audio' | 'markdown' | 'text' | 'pdf' | 'archive' | 'apk' | 'other';
 export type SortKey = 'name' | 'modified' | 'size';
@@ -21,9 +26,8 @@ export function compareEntries(a: EntryPosition, b: EntryPosition, { sort, order
   const direction = order === 'asc' ? 1 : -1;
   if (sort === 'name') return compareNames(a.name, b.name) * direction;
   if (a.type === 'file') {
-    const difference = sort === 'size'
-      ? (a.size ?? 0) - (b.size ?? 0)
-      : (Date.parse(a.modified ?? '') || 0) - (Date.parse(b.modified ?? '') || 0);
+    const difference =
+      sort === 'size' ? (a.size ?? 0) - (b.size ?? 0) : (Date.parse(a.modified ?? '') || 0) - (Date.parse(b.modified ?? '') || 0);
     if (difference) return difference * direction;
   }
   return compareNames(a.name, b.name);

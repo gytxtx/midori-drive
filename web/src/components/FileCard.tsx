@@ -1,10 +1,10 @@
-import { useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Box, Checkbox, IconButton, Typography } from '@mui/material';
 import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded';
-import EntryIcon from './EntryIcon';
+import { Box, Checkbox, IconButton, Typography } from '@mui/material';
+import { type KeyboardEvent, type MouseEvent, useState } from 'react';
 import { useAccountScope } from '../account-scope';
-import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
 import type { Entry, Space } from '../types';
+import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
+import EntryIcon from './EntryIcon';
 
 export type ViewMode = 'grid' | 'list';
 
@@ -213,13 +213,7 @@ export default function FileCard({
       >
         {checkbox}
         <EntryIcon kind="folder" size={24} />
-        <Typography
-          component="span"
-          variant="body2"
-          noWrap
-          title={entry.name}
-          sx={{ flex: 1, minWidth: 0, fontWeight: 500 }}
-        >
+        <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ flex: 1, minWidth: 0, fontWeight: 500 }}>
           {entry.name}
         </Typography>
         <IconButton

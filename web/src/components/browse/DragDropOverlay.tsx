@@ -1,5 +1,5 @@
-import { Box, Typography } from '@mui/material';
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
+import { Box, Typography } from '@mui/material';
 
 /** Full-canvas drag-and-drop overlay displayed when files are dragged over a writable directory. */
 export default function DragDropOverlay({ active, targetLabel }: { active: boolean; targetLabel: string }) {

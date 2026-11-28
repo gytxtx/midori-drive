@@ -1,4 +1,13 @@
-import { useState } from 'react';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import ContrastRoundedIcon from '@mui/icons-material/ContrastRounded';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import LoginRoundedIcon from '@mui/icons-material/LoginRounded';
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
+import MenuRoundedIcon from '@mui/icons-material/MenuRounded';
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
+import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import {
   Avatar,
   Box,
@@ -14,21 +23,12 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
-import ContrastRoundedIcon from '@mui/icons-material/ContrastRounded';
-import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
-import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
-import LoginRoundedIcon from '@mui/icons-material/LoginRounded';
-import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
-import MenuRoundedIcon from '@mui/icons-material/MenuRounded';
-import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
-import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
-import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { postJson } from '../api';
 import { useConfig } from '../config';
 import { announceLogout, hasPermission, useSession } from '../session';
-import { useThemeMode, type ThemePreference } from '../theme';
+import { type ThemePreference, useThemeMode } from '../theme';
 
 interface Props {
   onOpenNav: () => void;
@@ -63,7 +63,11 @@ export default function TopBar({ onOpenNav }: Props) {
 
   let folder = '';
   try {
-    folder = decodeURIComponent(pathname.replace(/^\/(?:browse|private)\/?/, '')).split('/').filter(Boolean).pop() ?? '';
+    folder =
+      decodeURIComponent(pathname.replace(/^\/(?:browse|private)\/?/, ''))
+        .split('/')
+        .filter(Boolean)
+        .pop() ?? '';
   } catch {
     folder = '';
   }
@@ -117,11 +121,7 @@ export default function TopBar({ onOpenNav }: Props) {
         跳到主要内容
       </Box>
 
-      <IconButton
-        onClick={onOpenNav}
-        aria-label="打开导航"
-        sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: -1, flexShrink: 0 }}
-      >
+      <IconButton onClick={onOpenNav} aria-label="打开导航" sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: -1, flexShrink: 0 }}>
         <MenuRoundedIcon />
       </IconButton>
 
@@ -195,12 +195,8 @@ export default function TopBar({ onOpenNav }: Props) {
                 height: 36,
                 fontSize: '0.9375rem',
                 fontWeight: 600,
-                bgcolor: session.authenticated
-                  ? 'var(--md-sys-color-primary-container)'
-                  : 'var(--md-sys-color-surface-container-highest)',
-                color: session.authenticated
-                  ? 'var(--md-sys-color-on-primary-container)'
-                  : 'var(--md-sys-color-on-surface-variant)',
+                bgcolor: session.authenticated ? 'var(--md-sys-color-primary-container)' : 'var(--md-sys-color-surface-container-highest)',
+                color: session.authenticated ? 'var(--md-sys-color-on-primary-container)' : 'var(--md-sys-color-on-surface-variant)',
               }}
             >
               {session.authenticated ? avatarText : <PersonOutlineRoundedIcon sx={{ fontSize: 20 }} />}
@@ -232,7 +228,9 @@ export default function TopBar({ onOpenNav }: Props) {
                   {avatarText}
                 </Avatar>
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography variant="subtitle2" noWrap>{displayTitle}</Typography>
+                  <Typography variant="subtitle2" noWrap>
+                    {displayTitle}
+                  </Typography>
                   <Typography variant="caption" color="text.secondary" noWrap display="block">
                     @{session.username}
                   </Typography>

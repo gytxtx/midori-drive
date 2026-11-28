@@ -1,7 +1,7 @@
 import type { Entry, FileEntry, FolderEntry } from '../shared/browse';
+import type { ObjectBody, ObjectMeta, StorageBackend } from './backends/types';
 import { HttpError } from './http';
 import { baseName, keyFor, normalizeRel, parentRel } from './paths';
-import type { ObjectBody, ObjectMeta, StorageBackend } from './backends/types';
 
 export type Space = 'public' | 'private';
 
@@ -67,17 +67,11 @@ export function toFileEntry(rel: string, object: ObjectMeta): FileEntry {
     name: baseName(rel),
     size: object.size,
     modified: object.uploaded.toISOString(),
-    contentType:
-      !metadataType || metadataType === 'application/octet-stream' ? guessContentType(rel) : metadataType,
+    contentType: !metadataType || metadataType === 'application/octet-stream' ? guessContentType(rel) : metadataType,
   };
 }
 
-export async function searchFilePage(
-  storage: StorageRef,
-  folder: string,
-  matches: (name: string) => boolean,
-  cursor: string | undefined,
-) {
+export async function searchFilePage(storage: StorageRef, folder: string, matches: (name: string) => boolean, cursor: string | undefined) {
   const prefix = keyFor(storage.prefix, folder, true);
   const result = await storage.backend.list({ prefix, cursor, limit: 1_000 });
   const files: Array<FileEntry & { path: string }> = [];
@@ -96,11 +90,7 @@ export async function searchFilePage(
   return { files, cursor: result.cursor };
 }
 
-export async function listDir(
-  env: StorageRef,
-  rel: string,
-  cursor: string | null,
-): Promise<{ entries: Entry[]; cursor: string | null }> {
+export async function listDir(env: StorageRef, rel: string, cursor: string | null): Promise<{ entries: Entry[]; cursor: string | null }> {
   const prefix = keyFor(env.prefix, rel, true);
   const result = await env.backend.list({
     prefix,
@@ -149,9 +139,22 @@ function contentDisposition(name: string, inline: boolean): string {
 }
 
 const SAFE_INLINE_TYPES = new Set([
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml',
-  'image/bmp', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/apng',
-  'application/pdf', 'application/json', 'text/plain', 'text/markdown', 'text/csv', 'text/vtt',
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/svg+xml',
+  'image/bmp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'image/apng',
+  'application/pdf',
+  'application/json',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'text/vtt',
 ]);
 
 function ensureFileVersion(object: ObjectBody | null, revision: string): ObjectBody {
@@ -165,15 +168,19 @@ export function serveFile(req: Request, env: StorageRef, rel: string): Promise<R
 }
 
 export async function serveObject(
-  req: Request, backend: StorageBackend, key: string, rel: string, space: Space, revision?: string,
+  req: Request,
+  backend: StorageBackend,
+  key: string,
+  rel: string,
+  space: Space,
+  revision?: string,
 ): Promise<Response> {
   const head = await backend.head(key);
   if (!head || (revision !== undefined && head.revision !== revision)) throw new HttpError(404, 'FILE_NOT_FOUND');
 
   const name = baseName(rel);
   const metadataType = head.contentType;
-  const contentType =
-    !metadataType || metadataType === 'application/octet-stream' ? guessContentType(rel) : metadataType;
+  const contentType = !metadataType || metadataType === 'application/octet-stream' ? guessContentType(rel) : metadataType;
   const mime = contentType.split(';')[0].trim().toLowerCase();
   const safeInline = /^(?:audio|video)\/[a-z0-9.+-]+$/.test(mime) || SAFE_INLINE_TYPES.has(mime);
   const inline = safeInline && new URL(req.url).searchParams.get('inline') === '1';
@@ -187,10 +194,12 @@ export async function serveObject(
     'last-modified': head.uploaded.toUTCString(),
     'content-disposition': contentDisposition(name, inline),
     'cache-control': space === 'public' ? 'public, max-age=300' : 'private, no-store',
-    ...(space === 'private' ? {
-      'x-robots-tag': 'noindex, nofollow',
-      'cross-origin-resource-policy': 'same-origin',
-    } : {}),
+    ...(space === 'private'
+      ? {
+          'x-robots-tag': 'noindex, nofollow',
+          'cross-origin-resource-policy': 'same-origin',
+        }
+      : {}),
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'SAMEORIGIN',
     'content-security-policy': csp,
@@ -215,10 +224,7 @@ export async function serveObject(
     const object = await backend.get(key, { offset: range.offset, length: range.length });
     const versioned = ensureFileVersion(object, head.revision);
     baseHeaders.set('content-length', String(range.length));
-    baseHeaders.set(
-      'content-range',
-      `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}`,
-    );
+    baseHeaders.set('content-range', `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}`);
     return new Response(versioned.body, { status: 206, headers: baseHeaders });
   }
 
@@ -265,9 +271,7 @@ export function readText(env: StorageRef, rel: string, maxBytes: number): Promis
   return readObjectText(env.backend, keyFor(env.prefix, rel), maxBytes);
 }
 
-export async function readObjectText(
-  backend: StorageBackend, key: string, maxBytes: number, revision?: string,
-): Promise<string | null> {
+export async function readObjectText(backend: StorageBackend, key: string, maxBytes: number, revision?: string): Promise<string | null> {
   const head = await backend.head(key);
   if (!head || (revision !== undefined && head.revision !== revision)) return null;
   if (head.size > maxBytes) throw new HttpError(413, 'FILE_TOO_LARGE');
@@ -279,11 +283,8 @@ export async function readObjectText(
 
 export async function makeFolder(env: StorageRef, rel: string): Promise<string> {
   const key = keyFor(env.prefix, rel, true);
-  const [existingFolder, existingFile] = await Promise.all([
-    env.backend.head(key),
-    env.backend.head(keyFor(env.prefix, rel)),
-  ]);
-  if (existingFolder || existingFile || await hasFileAncestor(env, rel)) {
+  const [existingFolder, existingFile] = await Promise.all([env.backend.head(key), env.backend.head(keyFor(env.prefix, rel))]);
+  if (existingFolder || existingFile || (await hasFileAncestor(env, rel))) {
     throw new HttpError(409, 'ALREADY_EXISTS', '同名文件或文件夹已存在。');
   }
   await env.backend.put(key, new Uint8Array(0), {
@@ -308,7 +309,11 @@ export async function deleteEntry(env: StorageRef, rel: string, folder: boolean)
 }
 
 export async function startMultipart(
-  backend: StorageBackend, key: string, rel: string, contentType: string, customMetadata?: Record<string, string>,
+  backend: StorageBackend,
+  key: string,
+  rel: string,
+  contentType: string,
+  customMetadata?: Record<string, string>,
 ): Promise<string> {
   return backend.createMultipart(key, {
     contentType: contentType || guessContentType(rel),

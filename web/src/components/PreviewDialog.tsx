@@ -1,4 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import {
   Alert,
   Box,
@@ -12,19 +17,14 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
-import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
-import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
-import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import EntryIcon from './EntryIcon';
+import { marked } from 'marked';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useAccountScope } from '../account-scope';
-import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import { csvPreview, readPreviewText } from '../preview-text';
 import type { FileEntry, Space } from '../types';
+import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
+import EntryIcon from './EntryIcon';
 
 interface Props {
   file: (Pick<FileEntry, 'name' | 'size' | 'contentType'> & { modified?: string }) | null;
@@ -205,7 +205,11 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
       if (table) {
         return (
           <Box sx={{ width: '100%' }}>
-            {!table.complete && <Alert severity="info" sx={{ mb: 1.5 }}>表格预览最多显示 200 行、30 列。</Alert>}
+            {!table.complete && (
+              <Alert severity="info" sx={{ mb: 1.5 }}>
+                表格预览最多显示 200 行、30 列。
+              </Alert>
+            )}
             <Box sx={{ maxHeight: fullScreen ? 'calc(100dvh - 150px)' : 'calc(90dvh - 160px)', overflow: 'auto' }}>
               <Box
                 component="table"
@@ -331,7 +335,12 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
           {isCsv && text !== null && (
-            <Button size="small" variant="outlined" startIcon={<TableChartOutlinedIcon />} onClick={() => setTableView((current) => !current)}>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<TableChartOutlinedIcon />}
+              onClick={() => setTableView((current) => !current)}
+            >
               {tableView ? '原文' : '表格'}
             </Button>
           )}

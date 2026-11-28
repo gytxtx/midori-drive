@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { hasPermission, privateUploadPrefix } from '../../../web/src/session';
 import type { Permission } from '../../../shared/access';
+import { hasPermission, privateUploadPrefix } from '../../../web/src/session';
 import type { SessionInfo } from '../../../web/src/types';
 
 function session(overrides: Partial<SessionInfo> = {}): SessionInfo {

@@ -1,7 +1,7 @@
-import { Box, Stack, Tab, Tabs } from '@mui/material';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
+import { Box, Stack, Tab, Tabs } from '@mui/material';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { hasPermission, useSession } from '../session';
@@ -28,7 +28,15 @@ export default function AdminShell({ title, subtitle, actions, children }: Admin
       : '/admin';
 
   return (
-    <Box sx={{ maxWidth: 1120, mx: 'auto', px: { xs: 2, md: 3 }, pt: { xs: 1.5, md: 2.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 } }}>
+    <Box
+      sx={{
+        maxWidth: 1120,
+        mx: 'auto',
+        px: { xs: 2, md: 3 },
+        pt: { xs: 1.5, md: 2.5 },
+        pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 },
+      }}
+    >
       <Stack spacing={2.5}>
         <PageHeader title={title} subtitle={subtitle} actions={actions} />
 

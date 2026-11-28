@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  S3XmlError,
   escapeXml,
   parseCompleteMultipartUploadResponseXml,
   parseCopyObjectResponseXml,
@@ -9,13 +8,12 @@ import {
   parseListObjectsV2Xml,
   parseS3ErrorXml,
   parseXml,
+  S3XmlError,
 } from '../../../../../worker/backends/s3/xml';
 
 describe('parseXml', () => {
   it('parses nested elements, attributes and namespace-prefixed names', () => {
-    const root = parseXml(
-      '<?xml version="1.0"?><Root a="1" b=\'>\'><Child>value</Child><Empty/></Root>',
-    );
+    const root = parseXml('<?xml version="1.0"?><Root a="1" b=\'>\'><Child>value</Child><Empty/></Root>');
     expect(root.name).toBe('Root');
     expect(root.children.map((child) => child.name)).toEqual(['Child', 'Empty']);
     expect(root.children[0]!.text).toBe('value');
@@ -131,15 +129,11 @@ describe('parseListObjectsV2Xml', () => {
   });
 
   it('rejects unsupported encoding types, invalid sizes, invalid flags and wrong roots', () => {
-    expect(() =>
-      parseListObjectsV2Xml('<ListBucketResult><EncodingType>base64</EncodingType></ListBucketResult>'),
-    ).toThrow(S3XmlError);
-    expect(() =>
-      parseListObjectsV2Xml('<ListBucketResult><Contents><Key>k</Key><Size>-1</Size></Contents></ListBucketResult>'),
-    ).toThrow(S3XmlError);
-    expect(() => parseListObjectsV2Xml('<ListBucketResult><IsTruncated>yes</IsTruncated></ListBucketResult>')).toThrow(
+    expect(() => parseListObjectsV2Xml('<ListBucketResult><EncodingType>base64</EncodingType></ListBucketResult>')).toThrow(S3XmlError);
+    expect(() => parseListObjectsV2Xml('<ListBucketResult><Contents><Key>k</Key><Size>-1</Size></Contents></ListBucketResult>')).toThrow(
       S3XmlError,
     );
+    expect(() => parseListObjectsV2Xml('<ListBucketResult><IsTruncated>yes</IsTruncated></ListBucketResult>')).toThrow(S3XmlError);
     expect(() => parseListObjectsV2Xml('<Other/>')).toThrow(S3XmlError);
   });
 });
@@ -160,9 +154,7 @@ describe('parseS3ErrorXml', () => {
       requestId: 'req-1',
     });
     expect(() => parseS3ErrorXml('<Error><Code>X</Code></Error>')).toThrow(S3XmlError);
-    expect(() => parseS3ErrorXml('<NotAnError><Code>X</Code><Message>m</Message></NotAnError>')).toThrow(
-      S3XmlError,
-    );
+    expect(() => parseS3ErrorXml('<NotAnError><Code>X</Code><Message>m</Message></NotAnError>')).toThrow(S3XmlError);
   });
 });
 
@@ -186,14 +178,10 @@ describe('copy, multipart and delete responses', () => {
 
   it('parses multipart upload ids and completion results, rejecting missing identifiers', () => {
     expect(
-      parseCreateMultipartUploadResponseXml(
-        '<InitiateMultipartUploadResult><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>',
-      ),
+      parseCreateMultipartUploadResponseXml('<InitiateMultipartUploadResult><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>'),
     ).toEqual({ uploadId: 'upload-1' });
     expect(
-      parseCompleteMultipartUploadResponseXml(
-        '<CompleteMultipartUploadResult><ETag>"multi-3"</ETag></CompleteMultipartUploadResult>',
-      ),
+      parseCompleteMultipartUploadResponseXml('<CompleteMultipartUploadResult><ETag>"multi-3"</ETag></CompleteMultipartUploadResult>'),
     ).toEqual({ kind: 'result', etag: '"multi-3"' });
     expect(() => parseCreateMultipartUploadResponseXml('<InitiateMultipartUploadResult/>')).toThrow(S3XmlError);
     expect(() => parseCompleteMultipartUploadResponseXml('<CompleteMultipartUploadResult/>')).toThrow(S3XmlError);

@@ -1,13 +1,13 @@
-import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
-import ImageRoundedIcon from '@mui/icons-material/ImageRounded';
-import MovieRoundedIcon from '@mui/icons-material/MovieRounded';
-import AudiotrackRoundedIcon from '@mui/icons-material/AudiotrackRounded';
-import ArticleRoundedIcon from '@mui/icons-material/ArticleRounded';
-import DescriptionRoundedIcon from '@mui/icons-material/DescriptionRounded';
-import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
-import FolderZipRoundedIcon from '@mui/icons-material/FolderZipRounded';
 import AndroidRoundedIcon from '@mui/icons-material/AndroidRounded';
+import ArticleRoundedIcon from '@mui/icons-material/ArticleRounded';
+import AudiotrackRoundedIcon from '@mui/icons-material/AudiotrackRounded';
+import DescriptionRoundedIcon from '@mui/icons-material/DescriptionRounded';
+import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
+import FolderZipRoundedIcon from '@mui/icons-material/FolderZipRounded';
+import ImageRoundedIcon from '@mui/icons-material/ImageRounded';
 import InsertDriveFileRoundedIcon from '@mui/icons-material/InsertDriveFileRounded';
+import MovieRoundedIcon from '@mui/icons-material/MovieRounded';
+import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
 import type { FileKind } from '../types';
 
 const styles: Record<FileKind, [typeof FolderRoundedIcon, string]> = {

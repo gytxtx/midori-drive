@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -13,7 +12,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { api, ApiError } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, api } from '../api';
 import { errorMessage } from '../errors';
 import { useSession } from '../session';
 import type { AccountSummary } from '../types';
@@ -21,7 +21,10 @@ import type { AccountSummary } from '../types';
 type Counts = { imported: number; existing: number; skipped: number };
 type ImportPage = Counts & { cursor: string | null };
 
-export default function ImportFilesDialog({ mount, onClose }: {
+export default function ImportFilesDialog({
+  mount,
+  onClose,
+}: {
   mount: { id: string; name: string; rootPrefix: string };
   onClose: () => void;
 }) {
@@ -105,19 +108,29 @@ export default function ImportFilesDialog({ mount, onClose }: {
               select
               label="目标账号"
               value={account?.id ?? ''}
-              onChange={(event) => { setAccountId(event.target.value); setError(''); }}
+              onChange={(event) => {
+                setAccountId(event.target.value);
+                setError('');
+              }}
               disabled={busy || Boolean(cursor) || done}
             >
               {accounts.map(({ id, username, displayName, status }) => (
                 <MenuItem key={id} value={id}>
-                  {displayName ? `${displayName}（${username}）` : username}{status === 'disabled' ? '（已禁用）' : ''}
+                  {displayName ? `${displayName}（${username}）` : username}
+                  {status === 'disabled' ? '（已禁用）' : ''}
                 </MenuItem>
               ))}
             </TextField>
-          ) : !error && <LinearProgress aria-label="正在加载账号" />}
+          ) : (
+            !error && <LinearProgress aria-label="正在加载账号" />
+          )}
           {account && (
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-              扫描前缀 <code>{mount.rootPrefix}{encodeURIComponent(account.username)}/</code>
+              扫描前缀{' '}
+              <code>
+                {mount.rootPrefix}
+                {encodeURIComponent(account.username)}/
+              </code>
             </Typography>
           )}
           {busy && <LinearProgress aria-label="正在扫描并导入" />}

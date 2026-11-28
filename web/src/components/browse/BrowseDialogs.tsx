@@ -1,14 +1,5 @@
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material';
 import { useState } from 'react';
-import {
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  TextField,
-} from '@mui/material';
 import type { BrowseOptions, FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
 import type { Entry } from '../../types';
@@ -133,18 +124,11 @@ export function DeleteConfirmDialog({
   onConfirm: () => void;
 }) {
   const count = entries?.length ?? 0;
-  const title =
-    count > 1
-      ? `删除 ${count} 项`
-      : entries?.[0]?.type === 'folder'
-        ? '删除文件夹'
-        : '删除文件';
+  const title = count > 1 ? `删除 ${count} 项` : entries?.[0]?.type === 'folder' ? '删除文件夹' : '删除文件';
   const hasFolder = entries?.some((entry) => entry.type === 'folder') ?? false;
   const description = (
     <>
-      {count > 1
-        ? `确定要删除所选的 ${count} 项吗？此操作不可恢复。`
-        : `确定要删除「${entries?.[0]?.name ?? ''}」吗？此操作不可恢复。`}
+      {count > 1 ? `确定要删除所选的 ${count} 项吗？此操作不可恢复。` : `确定要删除「${entries?.[0]?.name ?? ''}」吗？此操作不可恢复。`}
       {hasFolder && ' 文件夹必须为空才能删除。'}
     </>
   );

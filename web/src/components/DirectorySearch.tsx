@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, List, ListItem, Stack, Typography } from '@mui/material';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import SearchOffRoundedIcon from '@mui/icons-material/SearchOffRounded';
+import { Alert, Box, Button, CircularProgress, List, ListItem, Stack, Typography } from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { errorMessage } from '../errors';
@@ -93,14 +93,18 @@ export default function DirectorySearch({
             搜索「{query}」
           </Typography>
           <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>
-            {path ? `在「${path}」及其子目录中搜索文件名` : `在${space === 'public' ? '公开区' : '当前私有空间'}的所有可访问挂载中搜索文件名`}
+            {path
+              ? `在「${path}」及其子目录中搜索文件名`
+              : `在${space === 'public' ? '公开区' : '当前私有空间'}的所有可访问挂载中搜索文件名`}
           </Typography>
         </Box>
 
         {!result && !error && (
           <Box sx={{ py: 4, display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <CircularProgress size={22} aria-label="正在搜索文件" />
-            <Typography variant="body2" color="text.secondary">正在搜索…</Typography>
+            <Typography variant="body2" color="text.secondary">
+              正在搜索…
+            </Typography>
           </Box>
         )}
 
@@ -148,22 +152,30 @@ export default function DirectorySearch({
             </Typography>
             <List disablePadding aria-label="搜索结果">
               {result.files.map((file) => (
-                <ListItem
-                  key={file.path}
-                  divider
-                  disableGutters
-                  sx={{ columnGap: 1.5, rowGap: 1, flexWrap: 'wrap', py: 1.25 }}
-                >
+                <ListItem key={file.path} divider disableGutters sx={{ columnGap: 1.5, rowGap: 1, flexWrap: 'wrap', py: 1.25 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: { xs: '1 0 100%', sm: '1 1 240px' }, minWidth: 0 }}>
                     <EntryIcon kind={fileKind(file.name, file.contentType)} size={26} />
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                       <Button
                         onClick={() => setPreview(file)}
-                        sx={{ justifyContent: 'start', textAlign: 'left', px: 0, minHeight: 28, maxWidth: '100%', overflowWrap: 'anywhere' }}
+                        sx={{
+                          justifyContent: 'start',
+                          textAlign: 'left',
+                          px: 0,
+                          minHeight: 28,
+                          maxWidth: '100%',
+                          overflowWrap: 'anywhere',
+                        }}
                       >
                         {file.name}
                       </Button>
-                      <Typography variant="caption" color="text.secondary" className="md-tabular" display="block" sx={{ overflowWrap: 'anywhere' }}>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        className="md-tabular"
+                        display="block"
+                        sx={{ overflowWrap: 'anywhere' }}
+                      >
                         /{file.path}（{formatBytes(file.size)}）
                       </Typography>
                     </Box>
@@ -203,12 +215,7 @@ export default function DirectorySearch({
         )}
       </Stack>
 
-      <PreviewDialog
-        file={preview}
-        path={preview ? parentPath(preview.path) : ''}
-        space={space}
-        onClose={() => setPreview(null)}
-      />
+      <PreviewDialog file={preview} path={preview ? parentPath(preview.path) : ''} space={space} onClose={() => setPreview(null)} />
     </Box>
   );
 }

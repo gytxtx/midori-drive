@@ -36,10 +36,7 @@ function fileEntry(file: File, fullPath: string): FakeFileEntry {
   };
 }
 
-function directoryEntry(
-  fullPath: string,
-  batches: unknown[][],
-): FakeDirectoryEntry {
+function directoryEntry(fullPath: string, batches: unknown[][]): FakeDirectoryEntry {
   let index = 0;
   return {
     isFile: false,
@@ -73,10 +70,7 @@ describe('selectedFiles', () => {
   });
 
   it('falls back to the file name for ordinary selections', () => {
-    expect(paths(selectedFiles(fileList([makeFile('a.txt'), makeFile('b.txt')])))).toEqual([
-      'a.txt',
-      'b.txt',
-    ]);
+    expect(paths(selectedFiles(fileList([makeFile('a.txt'), makeFile('b.txt')])))).toEqual(['a.txt', 'b.txt']);
   });
 
   it('returns an empty array for an empty selection', () => {
@@ -88,18 +82,14 @@ describe('droppedFiles', () => {
   it('falls back to the transfer file list when nothing is a directory', async () => {
     const files = [makeFile('a.txt'), makeFile('b.txt')];
     const result = await droppedFiles(
-      dataTransfer(files, [
-        { kind: 'file', webkitGetAsEntry: () => undefined, getAsFile: () => files[0] },
-      ]),
+      dataTransfer(files, [{ kind: 'file', webkitGetAsEntry: () => undefined, getAsFile: () => files[0] }]),
     );
     expect(paths(result)).toEqual(['a.txt', 'b.txt']);
   });
 
   it('ignores non-file items in the fallback path', async () => {
     const result = await droppedFiles(
-      dataTransfer([makeFile('a.txt')], [
-        { kind: 'string', webkitGetAsEntry: () => undefined, getAsFile: () => null },
-      ]),
+      dataTransfer([makeFile('a.txt')], [{ kind: 'string', webkitGetAsEntry: () => undefined, getAsFile: () => null }]),
     );
     expect(paths(result)).toEqual(['a.txt']);
   });
@@ -111,9 +101,7 @@ describe('droppedFiles', () => {
       [fileEntry(a, '/dropped/a.txt'), directoryEntry('/dropped/sub', [[fileEntry(b, '/dropped/sub/b.txt')], []])],
       [],
     ]);
-    const result = await droppedFiles(
-      dataTransfer([], [{ kind: 'file', webkitGetAsEntry: () => root, getAsFile: () => a }]),
-    );
+    const result = await droppedFiles(dataTransfer([], [{ kind: 'file', webkitGetAsEntry: () => root, getAsFile: () => a }]));
     expect(paths(result)).toEqual(['dropped/a.txt', 'dropped/sub/b.txt']);
     expect(result[1]!.file).toBe(b);
   });
@@ -123,19 +111,20 @@ describe('droppedFiles', () => {
     const direct = makeFile('direct.txt');
     const root = directoryEntry('/root', [[fileEntry(nested, '/root/nested.txt')], []]);
     const result = await droppedFiles(
-      dataTransfer([direct], [
-        { kind: 'file', webkitGetAsEntry: () => root, getAsFile: () => nested },
-        { kind: 'file', webkitGetAsEntry: () => undefined, getAsFile: () => direct },
-      ]),
+      dataTransfer(
+        [direct],
+        [
+          { kind: 'file', webkitGetAsEntry: () => root, getAsFile: () => nested },
+          { kind: 'file', webkitGetAsEntry: () => undefined, getAsFile: () => direct },
+        ],
+      ),
     );
     expect(paths(result)).toEqual(['root/nested.txt', 'direct.txt']);
   });
 
   it('omits directory items that yield no files', async () => {
     const empty = directoryEntry('/empty', [[]]);
-    const result = await droppedFiles(
-      dataTransfer([], [{ kind: 'file', webkitGetAsEntry: () => empty, getAsFile: () => null }]),
-    );
+    const result = await droppedFiles(dataTransfer([], [{ kind: 'file', webkitGetAsEntry: () => empty, getAsFile: () => null }]));
     expect(result).toEqual([]);
   });
 });

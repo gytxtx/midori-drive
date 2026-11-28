@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api } from './api';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Permission } from '../../shared/access';
+import { api } from './api';
 import type { SessionInfo } from './types';
 
 export function hasPermission(session: SessionInfo, permission: Permission): boolean {

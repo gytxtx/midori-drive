@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import GroupAddRoundedIcon from '@mui/icons-material/GroupAddRounded';
+import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import {
   Alert,
   Box,
@@ -22,8 +23,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import GroupAddRoundedIcon from '@mui/icons-material/GroupAddRounded';
-import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, deleteJson, postJson } from '../api';
 import AdminShell from '../components/AdminShell';
@@ -34,9 +34,7 @@ import { useSession } from '../session';
 import type { AccountSummary, Invite } from '../types';
 import { formatBytes, formatDate } from '../util';
 
-type Pending =
-  | { kind: 'disable' | 'enable' | 'clear-passkeys' | 'role'; account: AccountSummary }
-  | null;
+type Pending = { kind: 'disable' | 'enable' | 'clear-passkeys' | 'role'; account: AccountSummary } | null;
 
 const BYTES_PER_MIB = 1024 ** 2;
 
@@ -72,7 +70,9 @@ export default function AdminUsersPage() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const createInvite = async () => {
     setBusy('invite');
@@ -165,10 +165,10 @@ export default function AdminUsersPage() {
     setError(null);
     setNotice(null);
     try {
-      const saved = await postJson<{ quotaBytes: number | null }>(
-        `/api/admin/accounts/${encodeURIComponent(account.id)}/quota`, { quotaBytes },
-      );
-      setAccounts((current) => current.map((row) => row.id === account.id ? { ...row, quotaBytes: saved.quotaBytes } : row));
+      const saved = await postJson<{ quotaBytes: number | null }>(`/api/admin/accounts/${encodeURIComponent(account.id)}/quota`, {
+        quotaBytes,
+      });
+      setAccounts((current) => current.map((row) => (row.id === account.id ? { ...row, quotaBytes: saved.quotaBytes } : row)));
       setQuotaEdit(null);
       setNotice(`已更新「${account.username}」的容量限额。`);
     } catch (cause) {
@@ -231,12 +231,22 @@ export default function AdminUsersPage() {
         </Button>
       }
     >
-      {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-      {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
+      {error && (
+        <Alert severity="error" onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+      {notice && (
+        <Alert severity="success" onClose={() => setNotice(null)}>
+          {notice}
+        </Alert>
+      )}
 
       <Card component="section">
         <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
-          <Typography component="h2" variant="h6">成员账号</Typography>
+          <Typography component="h2" variant="h6">
+            成员账号
+          </Typography>
           <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mt: 0.5 }}>
             共 {accounts.length} 个账号。
           </Typography>
@@ -260,9 +270,12 @@ export default function AdminUsersPage() {
                     {accounts.map((account) => (
                       <TableRow key={account.id} hover>
                         <TableCell>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>{account.username}</Typography>
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                            {account.username}
+                          </Typography>
                           <Typography variant="caption" color="text.secondary">
-                            {account.displayName || '—'}{account.id === session.id ? '（当前账号）' : ''}
+                            {account.displayName || '—'}
+                            {account.id === session.id ? '（当前账号）' : ''}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -278,8 +291,12 @@ export default function AdminUsersPage() {
                           />
                         </TableCell>
                         <TableCell>
-                          <Typography variant="body2" className="md-tabular">{formatUsage(account)}</Typography>
-                          <Typography variant="caption" color="text.secondary" className="md-tabular">{account.usage.files} 个文件</Typography>
+                          <Typography variant="body2" className="md-tabular">
+                            {formatUsage(account)}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" className="md-tabular">
+                            {account.usage.files} 个文件
+                          </Typography>
                         </TableCell>
                         <TableCell>
                           <Typography variant="caption" className="md-tabular">
@@ -322,12 +339,16 @@ export default function AdminUsersPage() {
 
       <Card component="section">
         <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
-          <Typography component="h2" variant="h6">邀请链接</Typography>
+          <Typography component="h2" variant="h6">
+            邀请链接
+          </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             一次性使用，7 天有效。创建后可随时撤销。
           </Typography>
           {invites.length === 0 ? (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>还没有创建邀请链接。</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              还没有创建邀请链接。
+            </Typography>
           ) : (
             <Stack divider={<Divider flexItem />} sx={{ mt: 1 }}>
               {invites.map((invite) => {
@@ -388,12 +409,20 @@ export default function AdminUsersPage() {
 
       <Dialog
         open={quotaEdit !== null}
-        onClose={() => { if (busy === null) setQuotaEdit(null); }}
+        onClose={() => {
+          if (busy === null) setQuotaEdit(null);
+        }}
         aria-labelledby="account-quota-title"
         fullWidth
         maxWidth="xs"
       >
-        <Box component="form" onSubmit={(event) => { event.preventDefault(); void saveQuota(); }}>
+        <Box
+          component="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveQuota();
+          }}
+        >
           <DialogTitle id="account-quota-title">设置容量限额</DialogTitle>
           <DialogContent>
             <DialogContentText sx={{ mb: 2 }}>
@@ -405,7 +434,9 @@ export default function AdminUsersPage() {
               fullWidth
               label="容量限额（MiB）"
               value={quotaEdit?.value ?? ''}
-              onChange={(event) => { if (quotaEdit) setQuotaEdit({ account: quotaEdit.account, value: event.target.value }); }}
+              onChange={(event) => {
+                if (quotaEdit) setQuotaEdit({ account: quotaEdit.account, value: event.target.value });
+              }}
               slotProps={{ htmlInput: { inputMode: 'decimal' } }}
               disabled={busy !== null}
               error={Boolean(quotaEdit?.error)}
@@ -413,8 +444,12 @@ export default function AdminUsersPage() {
             />
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setQuotaEdit(null)} disabled={busy !== null}>取消</Button>
-            <Button type="submit" variant="contained" disabled={busy !== null}>保存</Button>
+            <Button onClick={() => setQuotaEdit(null)} disabled={busy !== null}>
+              取消
+            </Button>
+            <Button type="submit" variant="contained" disabled={busy !== null}>
+              保存
+            </Button>
           </DialogActions>
         </Box>
       </Dialog>
@@ -422,9 +457,7 @@ export default function AdminUsersPage() {
       <Dialog open={Boolean(inviteLink)} onClose={() => setInviteLink(null)} fullWidth maxWidth="sm">
         <DialogTitle>邀请链接已创建</DialogTitle>
         <DialogContent>
-          <DialogContentText sx={{ mb: 1.5 }}>
-            把下面的链接发给对方。链接只能使用一次，7 天后过期。
-          </DialogContentText>
+          <DialogContentText sx={{ mb: 1.5 }}>把下面的链接发给对方。链接只能使用一次，7 天后过期。</DialogContentText>
           <TextField
             fullWidth
             value={inviteLink ?? ''}
@@ -434,7 +467,12 @@ export default function AdminUsersPage() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setInviteLink(null)}>关闭</Button>
-          <Button variant="contained" onClick={() => { if (inviteLink) void navigator.clipboard.writeText(inviteLink); }}>
+          <Button
+            variant="contained"
+            onClick={() => {
+              if (inviteLink) void navigator.clipboard.writeText(inviteLink);
+            }}
+          >
             复制链接
           </Button>
         </DialogActions>
@@ -455,7 +493,12 @@ export default function AdminUsersPage() {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setTempPassword(null)}>关闭</Button>
-          <Button variant="contained" onClick={() => { if (tempPassword) void navigator.clipboard.writeText(tempPassword.password); }}>
+          <Button
+            variant="contained"
+            onClick={() => {
+              if (tempPassword) void navigator.clipboard.writeText(tempPassword.password);
+            }}
+          >
             复制密码
           </Button>
         </DialogActions>

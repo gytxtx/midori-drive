@@ -40,7 +40,7 @@ export function assertObjectName(name: string): string {
   if (!trimmed) throw new HttpError(400, 'BAD_NAME');
   if (trimmed === '.' || trimmed === '..') throw new HttpError(400, 'BAD_NAME');
   if (trimmed.length > MAX_SEGMENT) throw new HttpError(400, 'BAD_NAME');
-  if (/[\/\\\u0000-\u001f]/.test(trimmed)) throw new HttpError(400, 'BAD_NAME');
+  if (/[/\\\u0000-\u001f]/.test(trimmed)) throw new HttpError(400, 'BAD_NAME');
   return trimmed;
 }
 

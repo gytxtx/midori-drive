@@ -9,7 +9,14 @@ import { mkdirSync } from 'node:fs';
 mkdirSync(new URL('../.tmp/', import.meta.url), { recursive: true });
 execFileSync(
   process.execPath,
-  ['node_modules/esbuild/bin/esbuild', 'worker/webauthn.ts', '--bundle', '--format=esm', '--platform=neutral', '--outfile=.tmp/webauthn.mjs'],
+  [
+    'node_modules/esbuild/bin/esbuild',
+    'worker/webauthn.ts',
+    '--bundle',
+    '--format=esm',
+    '--platform=neutral',
+    '--outfile=.tmp/webauthn.mjs',
+  ],
   { stdio: 'inherit' },
 );
 
@@ -36,8 +43,12 @@ const kv = {
 };
 const env = { AUTH: kv, SESSION_SECRET: SECRET, SITE_NAME: '小绿网盘' };
 const account = {
-  id: 'owner', username: 'admin', displayName: '管理员', role: 'administrator',
-  status: 'active', mustChangePassword: false,
+  id: 'owner',
+  username: 'admin',
+  displayName: '管理员',
+  role: 'administrator',
+  status: 'active',
+  mustChangePassword: false,
 };
 
 function b64u(bytes) {
@@ -111,7 +122,11 @@ async function challengeCookie(type, challenge) {
   const payload = b64u(
     encoder.encode(
       JSON.stringify({
-        typ: type, ch: challenge, exp: Math.floor(Date.now() / 1000) + 300, origin: ORIGIN, accountId: account.id,
+        typ: type,
+        ch: challenge,
+        exp: Math.floor(Date.now() / 1000) + 300,
+        origin: ORIGIN,
+        accountId: account.id,
       }),
     ),
   );
@@ -200,14 +215,20 @@ const assertion = await authenticate(1);
 assert.equal(assertion.id, credential.id);
 console.log('DER assertion accepted');
 
-await assert.rejects(authenticate(2, (signature) => {
-  signature[signature.length - 1] ^= 0xff;
-}), { code: 'BAD_SIGNATURE' });
+await assert.rejects(
+  authenticate(2, (signature) => {
+    signature[signature.length - 1] ^= 0xff;
+  }),
+  { code: 'BAD_SIGNATURE' },
+);
 console.log('tampered signature rejected');
 
-await assert.rejects(authenticate(2, (signature) => {
-  signature[1] -= 1;
-}), { code: 'BAD_SIGNATURE' });
+await assert.rejects(
+  authenticate(2, (signature) => {
+    signature[1] -= 1;
+  }),
+  { code: 'BAD_SIGNATURE' },
+);
 console.log('malformed DER rejected');
 
 await authenticate(2);

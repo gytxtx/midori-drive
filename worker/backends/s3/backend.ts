@@ -1,14 +1,14 @@
 import {
-  normalizeMetadata,
-  WRITE_ID_METADATA,
   type BackendCapability,
   type ListOptions,
   type ListPage,
+  normalizeMetadata,
   type ObjectBody,
   type ObjectMeta,
   type PutOptions,
   type StorageBackend,
   type UploadedPart,
+  WRITE_ID_METADATA,
 } from '../types';
 import type { S3Client } from './client';
 
@@ -32,7 +32,11 @@ function stripEtagQuotes(etag: string): string {
 }
 
 function emptyStream(): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } });
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.close();
+    },
+  });
 }
 
 function objectMetaFromHeaders(key: string, headers: Headers): ObjectMeta {
@@ -58,11 +62,7 @@ function objectMetaFromHeaders(key: string, headers: Headers): ObjectMeta {
 
 /** Adapts an S3-compatible endpoint to the provider-neutral storage contract. */
 export class S3Backend implements StorageBackend {
-  readonly capabilities: ReadonlySet<BackendCapability> = new Set<BackendCapability>([
-    'multipart',
-    'serverSideCopy',
-    'batchDelete',
-  ]);
+  readonly capabilities: ReadonlySet<BackendCapability> = new Set<BackendCapability>(['multipart', 'serverSideCopy', 'batchDelete']);
 
   constructor(private readonly client: S3Client) {}
 

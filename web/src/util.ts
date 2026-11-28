@@ -1,4 +1,5 @@
 import type { FileKind, Space } from './types';
+
 export { fileKind } from '../../shared/browse';
 
 export function encodePath(path: string): string {

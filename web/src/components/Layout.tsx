@@ -1,17 +1,17 @@
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
-import { Box, CircularProgress, Drawer, Typography } from '@mui/material';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockRoundedIcon from '@mui/icons-material/LockRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
-import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import TopBar from './TopBar';
-import Sidebar from './Sidebar';
+import { Box, CircularProgress, Drawer, Typography } from '@mui/material';
+import { type ReactNode, Suspense, useEffect, useState } from 'react';
+import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { hasPermission, useSession } from '../session';
 import type { Stats } from '../types';
+import Sidebar from './Sidebar';
+import TopBar from './TopBar';
 
 const TOTAL_CACHE_KEY = 'md-total-stats';
 const TOTAL_TTL = 10 * 60 * 1000;
@@ -111,7 +111,9 @@ export default function Layout() {
         return;
       }
       api<Stats>('/api/private/size?path=')
-        .then((stats) => { if (!cancelled) setPrivateTotal(stats); })
+        .then((stats) => {
+          if (!cancelled) setPrivateTotal(stats);
+        })
         .catch(() => undefined);
     };
 
