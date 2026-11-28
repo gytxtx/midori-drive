@@ -1,8 +1,23 @@
 # 重构规范方案：架构 / 界面 / 测试
 
-> 状态：**待确认**（确认后按里程碑逐项落地）
+> 状态：**已完成**（M0–M6）
 > 范围：`worker/`、`web/`、`shared/`、`scripts/`、`docs/`、CI
 > 原则：**行为不变**。API 契约、路由顺序、错误码、存储键、DO RPC、SQL 表结构全部保持。
+
+## 执行进度
+
+| 里程碑 | 状态 | 提交 |
+|---|---|---|
+| M0 基线复原 | ✅ | `chore: 固定 Node 版本并复原依赖基线` |
+| M1 测试底座 | ✅ | `test: 引入 Vitest 并补充 220 个纯函数单元测试` |
+| M2 工程规范 | ✅ | `style: 接入 Biome 并全量格式化` |
+| M3 Worker 拆分 | ✅ | `refactor(worker): 拆分路由与 helper，index.ts 降至 96 行` |
+| M4a 界面机械规范化 | ✅ | `refactor(web): 抽取通用界面组件与 hooks，拆分 Storage/AdminUsers/Activity` |
+| M4b BrowsePage 拆分 | ✅ | `refactor(web): 拆分 BrowsePage 为 hooks 与展示组件` |
+| M4c 设计 token | ✅ | `style(web): 导出 mdRadius 并替换高频圆角魔法数字` |
+| M5 测试补强 | ✅ | `test: 迁移 R2/S3/WebAuthn 契约测试并按域拆分 drive 集成测试` |
+| M6 文档收口 | ✅ | 本文、`docs/ui-guidelines.md`、`docs/testing.md`、README/ARCHITECTURE/ISSUES |
+
 
 ---
 

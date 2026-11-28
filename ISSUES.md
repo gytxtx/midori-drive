@@ -1,7 +1,7 @@
 # 小绿网盘（midori-drive）问题清单
 
-> 基于当前工作区（含未提交改动）审查，日期：2026-11-28。
-> 基线验证（2026-11-28 多用户改造后）：`npm run check`、`npm test`（webauthn 1 + backend 1 + s3 15 + drive 27）、`npm run build` 均通过。
+> 基于当前工作区审查，日期：2026-11-29。
+> 基线验证（2026-11-29）：`npm run check`、`npm run lint`、`npm run format:check`、`npm test`（unit 230 + integration 37 + backend 1 + s3 15 + drive 34 + webauthn 1）、`npm run build` 均通过。
 > 架构与流程说明见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 严重度：
@@ -39,7 +39,7 @@
 - P2-4：卸载页面前端会尽力 abort；浏览器直接关闭仍依赖 R2 生命周期规则（README 已补说明）。
 - P2-6：新增邀请制账号、成员登录、每账号独立私有空间与管理员参数化访问；成员仍不能发布或管理存储。
 - P2-11：`/api/admin/session` 已加 60/min/IP 限流；未登录响应不再读取 KV 或暴露通行密钥数量。
-- P2-12：新增 4 个集成测试、`npm test` 和 GitHub Actions CI；仍未引入 lint/format 与 UI 测试。
+- P2-12：Vitest（unit 230 + integration 37）、Biome lint/format、CI 门禁已落地；R2/S3/WebAuthn 契约已迁移，drive 已拆分 auth/accounts/catalog；UI 测试与剩余 drive 域待补。
 - P3-5：移除未使用的 `listPasskeys`，修正 M3 注释与 README；`gen-theme.mjs` 仍需手动同步 `m3.ts`。
 - P3-7：README 已补充统计缓存说明；缓存策略本身未改。
 
@@ -60,7 +60,15 @@
 - 分享/发布记录增加 `ownerId`；成员只能管理自己的分享，管理员可查看/撤销全部。
 - 通行密钥按账号分区，challenge 绑定账号；旧全局索引首次访问时迁移给 `owner`。
 - 新增 `/login`、`/join`、`/account`、`/admin/users`；侧栏账号切换器与跨空间横幅。
-- `npm test` 扩展为 drive 27 个用例，覆盖成员隔离、邀请、改密、禁用、最后管理员保护、旧通行密钥迁移。
+- `npm test` 扩展为 drive 34 个用例，覆盖成员隔离、邀请、改密、禁用、最后管理员保护、旧通行密钥迁移。
+
+**架构 / 界面 / 测试规范化（2026-11-29）**
+
+- `worker/index.ts` 从 1322 行降到 96 行：路由拆到 `worker/routes/*`，helper 拆到 `request`/`cursors`/`targets`/`upload-token`/`public-query`/`storage-validation`，上传编排抽到 `upload.ts`。
+- 前端删除死代码 `Uploader.tsx`；新增 `PageContainer`/`LoadingState`/`ErrorAlert`/`SectionCard`/`CopyField` 与 `useCopyToClipboard`；Storage/AdminUsers/Activity/Browse 页面全部改为容器 + 子组件/hooks。
+- 引入 Vitest + Biome；新增 220 个纯函数单测、47 个契约/集成用例；CI 增加 lint/format/test:unit/test:integration。
+- 新增 `docs/ui-guidelines.md`、`docs/testing.md`；README/ARCHITECTURE 同步新目录与命令。
+- 仍待：UI 组件测试、剩余 drive 域迁移、Playwright E2E。
 
 **仍待处理**
 
@@ -159,7 +167,7 @@
 
 - 公开上传完成：`worker/index.ts:500-508` → `worker/publish.ts:135-143`。
 - `completeUpload()` 在 `expectedVersion` 与当前 head 版本不一致时直接返回 `false`。
-- 前端重试逻辑：`web/src/components/Uploader.tsx:220-227`；遇到 `DESTINATION_CHANGED` 会删除已保存的 token 并报错。
+- 前端重试逻辑：`web/src/upload-queue.tsx`（原 `Uploader.tsx`，已删除）；遇到 `DESTINATION_CHANGED` 会删除已保存的 token 并报错。
 
 **影响**
 
@@ -248,8 +256,8 @@
 
 **证据**
 
-- `web/src/components/Uploader.tsx:249-254`：组件卸载时只 abort 本地 `AbortController`，没有调用 `/api/upload/abort`。
-- `Uploader.tsx:332-344`：只有用户主动点“取消”才会调用服务端 abort。
+- `web/src/upload-queue.tsx`：组件卸载时只 abort 本地 `AbortController`，没有调用 `/api/upload/abort`。
+- `upload-queue.tsx`：只有用户主动点“取消”才会调用服务端 abort。
 - 刷新/关闭标签页/浏览器崩溃时，服务端 multipart 上传会保留到 R2 生命周期规则生效。
 - `wrangler.jsonc` 没有相关配置；README 也没有提示为私有桶/公开桶配置未完成 multipart 生命周期规则。
 
@@ -259,7 +267,7 @@
 
 **建议**
 
-- 在 `Uploader` 卸载/对话框关闭时，对仍在进行的上传调用 abort（注意不要 abort 已成功的）。
+- 在 `UploadQueue` 卸载/对话框关闭时，对仍在进行的上传调用 abort（注意不要 abort 已成功的）。
 - 至少为公开桶和私有桶配置“Abort incomplete multipart uploads after N days”生命周期规则，并写入 README。
 - 可增加 Cron 清理无法自动 abort 的残留记录（如果有服务端上传记录）。
 
@@ -340,7 +348,7 @@
 - `worker/index.ts:229-232` 提供 `/api/config`（`siteName`、上传上限、分片大小），但 `web/src` 中没有任何调用。
 - `web/src/components/Sidebar.tsx:98`、`TopBar.tsx:127`、`SharePage.tsx:69` 等硬编码“小绿网盘”。
 - `web/src/pages/AdminPage.tsx:51` 登录用户名默认硬编码 `admin`，不读 `ADMIN_USERNAME` 或配置。
-- `Uploader` 未使用 `maxUploadBytes` 做前置校验，只在服务端返回错误。
+- `UploadQueue` 未使用 `maxUploadBytes` 做前置校验，只在服务端返回错误。
 
 **影响**
 
@@ -415,25 +423,27 @@
 
 ---
 
-## P2-12 缺少 UI 测试、CI、lint/format
+## P2-12 缺少 UI 测试、CI、lint/format（部分修复）
 
-**证据**
+**现状（2026-11-29）**
 
-- `package.json:6-15` 只有 `tsc`、两个脚本测试、`build`。
-- 没有 `.github/workflows`。
-- 没有 ESLint/Biome/Prettier 配置。
-- `scripts/drive-selftest.mjs` 当前还是未跟踪文件（`git status` 显示 `??`）。
+- CI 已存在：`npm ci` → `biome lint` → `biome format` → `tsc`（worker/web/两套测试）→ `npm test` → `vite build`。
+- Biome 已接入（`biome.json`、`.editorconfig` 2 空格；一次性格式化提交已列入 `.git-blame-ignore-revs`）。
+- Vitest 已接入：`tests/unit` 230 例、`tests/integration` 37 例；`scripts/*-selftest.mjs` 保留为兼容入口。
+- 已迁移 R2/S3/WebAuthn 契约测试，并按域拆分 auth/accounts/catalog；storage/shares/uploads/publish/browse 仍在旧脚本中。
+- `scripts/drive-selftest.mjs` 已纳入版本控制。
+- `worker/index.ts` 已拆分为路由/helper（约 96 行）；`BrowsePage` 已拆为容器 + hooks/展示组件。
 
-**影响**
+**仍缺**
 
-Worker 逻辑有较好的集成测试，但 React 页面/对话框/上传队列/权限路由没有自动化回归；重构（如当前这次大改）容易引入 UI 级问题。
+- `tests/web` 目前只有 setup，React 页面/对话框/上传队列/权限路由尚无组件测试。
+- Playwright 冒烟（公开浏览、登录、私有上传、分享、发布）尚未排期。
+- 剩余 drive 域尚未从 `scripts/drive-selftest.mjs` 迁出。
 
 **建议**
 
-- 引入 Vitest + Testing Library 覆盖：删除对话框跨目录、上传状态机、分享解锁、权限路由、预览切换。
-- 增加 Playwright 冒烟：公开浏览、登录、私有上传、分享、发布。
-- 加 Biome/ESLint + CI（`check`、`test`、`build`）。
-- 先把当前未跟踪的新文件纳入版本控制。
+- 按 `docs/testing.md` 补 Testing Library 用例。
+- 迁移剩余 drive 域后再删除旧脚本；E2E 单独排期。
 
 ---
 
@@ -576,7 +586,7 @@ HEIC 文件会显示破图，而不是“无法预览，请下载”。
 
 **证据**
 
-- `web/src/components/Uploader.tsx:75-82`：公开上传使用 `localStorage`，私有使用 `sessionStorage`。
+- `web/src/upload-queue.tsx`（原 `Uploader.tsx`，已删除）：公开上传使用 `localStorage`，私有使用 `sessionStorage`。
 - `web/src/session.tsx:14-22`：登出只清理 `sessionStorage` 中 `md-private-upload:` 前缀。
 - token 5 小时内可继续上传分片；但每个分片/完成请求仍会先校验账号权限，因此单独拿到 token 不能直接使用。
 

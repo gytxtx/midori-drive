@@ -1,7 +1,7 @@
 # 小绿网盘（midori-drive）架构梳理
 
-> 基于当前工作区（含未提交改动）整理，日期：2026-11-28。
-> 验证结果：`npm run check`、`npm test`（webauthn 1 + backend 1 + s3 15 + drive 27）、`npm run build` 均通过。
+> 基于当前工作区整理，日期：2026-11-29。
+> 验证结果：`npm run check` / `npm run lint` / `npm run format:check`、`npm test`（unit 230 + integration 37 + backend 1 + s3 15 + drive 34 + webauthn 1）、`npm run build` 均通过。
 > 多存储与路径规则见第 12 节。第 4–6 节的单挂载路径示例省略了具名挂载的路径首段。
 > 2026-11-28 存储加固：挂载改名改为二进制前缀匹配、`enabled`/`writable` 统一在数据面强制、后端连接配置在挂载期间锁定、删除后端会级联清理私有索引、S3 分片上传携带 `Content-Length`。
 > **v3 多用户改造见第 13 节**；第 4–8 节中「全站共用一棵私有树」「单管理员」「ADMIN_PASSWORD_HASH 决定登录」等描述以第 13 节为准。
@@ -81,19 +81,32 @@
 ```text
 ARCHITECTURE.md          架构说明
 ISSUES.md                问题与修复状态
-.github/workflows/ci.yml 安装、typecheck、测试、构建
+.github/workflows/ci.yml Biome lint/format、类型检查、Vitest + 集成测试、构建
 
 shared/
   access.ts              角色 → 权限位映射
 
 worker/
-  index.ts               入口、路由分派、上传编排、限流挂载
+  index.ts               入口、私有门禁、路由分派（约 96 行）
+  routes/                admin / auth / passkey / share / publish / browse / file / transfer
+  upload.ts              上传 init 编排
+  request.ts             readJson / requireMethod / recordCursor / limitFile
+  cursors.ts             私有/浏览/记录三种游标
+  targets.ts             挂载定位、可写检查、私有 owner
+  upload-token.ts        UploadToken 与校验
+  public-query.ts        公开根统计与跨挂载搜索
+  storage-validation.ts  后端/挂载参数校验
+  sql.ts                 ensureColumn
   auth.ts                密码校验、HMAC 会话、权限、同源校验
-  accounts.ts            固定管理员账号、旧表加账号列
+  accounts.ts            账号类型与输入校验、旧表加账号列
   drive-state.ts         DriveState DO：账号/会话/分享/收藏 + 私有目录入口
   private-catalog.ts     私有区目录索引（SQLite）与 R2 对象生命周期
   shares.ts              分享创建、解锁、读取、撤销
   publish.ts             PublishQueue DO：后台复制、分片、重试
+  mounts.ts              存储后端/挂载模型与逻辑路径
+  storage-runtime.ts     按挂载解析后端（S3 时解密凭证）
+  backend-secrets.ts     AES-GCM 凭证信封
+  backends/              R2 与 S3 适配器（S3 含 SigV4 / XML / ListV2 / CopyObject）
   webauthn.ts            CBOR 解析、注册/断言校验（ES256/RS256/Ed25519）
   r2.ts                  公开区列目录、Range、分片、mkdir、删除、统计
   paths.ts               前缀隔离、路径规范化、对象名校验
@@ -101,6 +114,7 @@ worker/
   crypto.ts              Base64URL、HMAC、SHA-256、签名 JSON
   ratelimit.ts           本地窗口 + 分片 DO + 平台 binding 兜底
   limiter.ts             RateLimiter DO（16 分片，内存窗口）
+  limits.ts              分片大小、上传上限与限流规格常量
   types.ts               Worker 绑定类型
 
 web/
@@ -118,17 +132,29 @@ web/
     folder-upload.ts     文件与目录拖拽/选择
     preview-text.ts      文本解码（UTF-8/UTF-16 BOM/GB18030）、CSV 解析
     passkeys.ts          WebAuthn 浏览器端封装
-    theme.ts             M3 角色 → MUI 主题
+    theme.ts             M3 角色 → MUI 主题、mdRadius
     m3.ts                M3 颜色值
     styles.css           全局样式、动效、Markdown 排版、无障碍
-    pages/               Browse / Admin / Share / Shortcuts / Activity
+    pages/               浏览、管理、分享、快捷方式、账号、登录、邀请
+    pages/browse/        BrowsePage 容器、7 个 hooks、BrowseView
+    pages/storage/       后端/挂载区块与对话框
+    pages/admin-users/   账号表格、邀请、配额与临时密码对话框
+    pages/activity/      SharesPage / PublishJobsPage / useRecordPage
+    components/ui/       页面容器、加载/错误/空态、卡片、复制字段
+    components/browse/   列表、摘要、详情、弹层、工具栏
+    components/storage/  ImportFilesDialog
     components/          Layout、导航、卡片、预览、上传、各类对话框
+    hooks/               useCopyToClipboard 等通用 hooks
 
 scripts/
   gen-theme.mjs          M3 配色生成（输出 theme.generated.json）
   make-secrets.mjs       生成管理员密码哈希、SESSION_SECRET、.dev.vars
-  webauthn-selftest.mjs  WebAuthn 离线自测
-  drive-selftest.mjs     Miniflare 集成测试（未跟踪文件）
+  *-selftest.mjs         旧自测入口（逐步由 tests/ 取代）
+
+tests/
+  unit/                  纯函数单测（Vitest）
+  integration/           R2/S3 契约与 drive 集成
+  web/                   前端组件测试（jsdom）
 
 wrangler.jsonc           Worker/Assets/R2/KV/DO/Rate Limit/路由配置
 ```
@@ -586,7 +612,9 @@ alarm()
 
 ### 7.3 页面职责
 
-**`BrowsePage`（核心）**
+**`BrowsePage`（核心容器）**
+
+- 容器只负责路由/权限/上传上下文与组合；偏好、统计、README、选择、拖拽、弹层、动作分别在 `pages/browse/useBrowse*.ts`，列表/摘要/详情/弹层在 `components/browse/`。
 
 - 浏览时请求 `list`、`size`；列表返回后再检查目录是否含 `README.md`（不区分大小写），只有存在时才请求 `readme`。目录列表以空间、账号、路径和请求条件为范围，离开时取消请求。
 - 私有列表从目录索引获取已排序、筛选的分页结果。公开列表按批扫描对象存储，前端对已扫描条目排序、筛选，达到上限时可手动继续扫描。
@@ -607,7 +635,7 @@ alarm()
 - 支持上一项/下一项（基于当前排序/筛选后的文件列表）。
 - 私有空间隐藏“复制链接”。
 
-**`Uploader`**
+**`UploadQueue` / `UploadDock`**
 
 - 支持文件选择、文件夹选择、拖拽文件/目录。
 - 目录结构按 `webkitRelativePath` / `FileSystemEntry.fullPath` 恢复。
@@ -726,11 +754,16 @@ npx wrangler secret put SESSION_SECRET
 ### 9.4 验证
 
 ```bash
-npm run check       # worker + web 两套 tsc
-npm run test:drive  # Miniflare 集成：权限、上传、移动、分享、发布、限流
-npm run test:webauthn
+npm run lint             # Biome lint
+npm run format:check     # Biome 格式检查
+npm run check            # worker + web + 两套测试 tsconfig
+npm run test:unit        # Vitest 纯函数单测
+npm run test:integration # R2/S3 契约与 drive 集成
+npm test                 # 单元 + 集成 + 旧自测脚本
 npm run build
 ```
+
+测试分层、目录与新增用例约定见 [docs/testing.md](./testing.md)。
 
 ### 9.5 运维注意
 
@@ -945,7 +978,7 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 - 登录页不再预填管理员用户名；`/api/config` 不再返回 `adminUsername`。
 - 管理员在侧栏「我的空间」上方选择账号；切换后 URL 带 `?account=<id>`，内容区顶部显示「正在查看 X 的空间」横幅。
 - 侧栏底部用量卡片显示私有空间容量限额进度条与百分比；用量达到限额 90% 后转为错误色；未设置限额或公开区时只显示「不限额」文案。`/api/admin/session` 返回当前账号的 `quotaBytes`。
-- `AccountScopeContext` 把 `accountId` 传给 `BrowsePage`、`Uploader`、`FolderPicker`、`MoveDialog`、`FileCard`、`DetailsPanel`、`PreviewDialog`，所有私有 API/文件 URL 自动附加 `account`。
+- `AccountScopeContext` 把 `accountId` 传给 `BrowsePage`、`UploadQueue`、`FolderPicker`、`MoveDialog`、`FileCard`、`DetailsPanel`、`PreviewDialog`，所有私有 API/文件 URL 自动附加 `account`。
 - 管理员在他人空间隐藏分享/发布/收藏入口；移动、上传、删除仍可用。
 - 管理员账号页 `/admin/users` 显示用户名、显示名、角色、状态、用量、最近登录，提供邀请、禁用/启用、重置密码、改角色、清除通行密钥、打开空间。
 - `/account` 提供显示名、改密、通行密钥、退出其他会话；被重置密码后强制先改密。
@@ -968,7 +1001,7 @@ worker/private-catalog.ts   (ownerId, path, type) 目录索引、pending/cleanup
 worker/webauthn.ts          按账号分区凭据、challenge 绑定账号
 worker/shares.ts            按 owner 的分享创建/列表/撤销
 worker/publish.ts           发布任务 ownerId 与源文件归属校验
-worker/index.ts             /api/join、账号管理、?account= 解析、上传 token ownerId
+worker/index.ts + routes/  /api/join、账号管理、?account= 解析、上传 token ownerId
 web/src/pages/LoginPage.tsx / JoinPage.tsx / AccountPage.tsx / AdminUsersPage.tsx
 web/src/account-scope.tsx   管理员跨账号浏览的 React 上下文
 ```

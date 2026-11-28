@@ -15,7 +15,7 @@
 
 线上地址：`https://pan.saibamidori.com`
 
-> 架构说明见 [ARCHITECTURE.md](./ARCHITECTURE.md)，已知问题与修复状态见 [ISSUES.md](./ISSUES.md)。
+> 架构说明见 [ARCHITECTURE.md](./ARCHITECTURE.md)，界面规范见 [docs/ui-guidelines.md](./docs/ui-guidelines.md)，测试规范见 [docs/testing.md](./docs/testing.md)，已知问题与修复状态见 [ISSUES.md](./ISSUES.md)。
 
 ## 架构
 
@@ -54,7 +54,16 @@
 shared/
   access.ts      角色和权限
 worker/
-  index.ts       路由、上传编排、限流挂载点
+  index.ts       入口、私有门禁、路由分派
+  routes/        admin / auth / passkey / share / publish / browse / file / transfer
+  upload.ts      上传 init 编排
+  request.ts     JSON/方法校验、记录游标、下载限流
+  cursors.ts     私有/浏览/记录三种游标
+  targets.ts     挂载定位、可写检查、私有 owner
+  upload-token.ts 上传 token 校验
+  public-query.ts 公开根统计与跨挂载搜索
+  storage-validation.ts 后端/挂载参数校验
+  sql.ts         ensureColumn
   auth.ts        每账号密码校验、会话、权限和同源校验
   accounts.ts    账号类型、用户名/密码/显示名校验和旧记录归属
   drive-state.ts 账号、邀请、会话、挂载/后端、私有目录索引与分享记录
@@ -72,15 +81,23 @@ worker/
   paths.ts       前缀隔离、路径规范化与路径校验
 web/
   src/pages/     公开与私有浏览、管理员登录、存储管理、分享页、分享管理和发布任务
-  src/components/ 卡片/列表、面包屑、预览、上传、README、通行密钥
+  src/pages/browse/      BrowsePage 容器与偏好/统计/README/选择/拖拽/弹层/动作 hooks
+  src/pages/storage/     后端与挂载区块、对话框
+  src/pages/admin-users/ 账号表格、邀请、配额与临时密码对话框
+  src/pages/activity/    分享管理与发布任务页
+  src/components/ui/     页面容器、加载/错误/空态、卡片、复制字段
+  src/components/browse/ 列表、摘要、详情、弹层、工具栏
+  src/hooks/             剪贴板等通用 hooks
   src/m3.ts      Material 3 角色值（seed #3daa6a）
-  src/theme.ts   MUI 主题映射
+  src/theme.ts   MUI 主题映射与 mdRadius
 scripts/
   gen-theme.mjs        重新生成 M3 配色
   make-secrets.mjs     生成管理员密码 / 哈希 / 会话与存储密钥
-  backend-selftest.mjs 存储后端契约测试
-  s3-selftest.mjs      S3 适配器假端点测试
-  webauthn-selftest.mjs  WebAuthn 离线自测
+  *-selftest.mjs       兼容入口（逐步由 tests/ 取代）
+tests/
+  unit/                纯函数单测（Vitest）
+  integration/         R2/S3 契约与 drive 集成
+  web/                 前端组件测试（jsdom）
 ```
 
 ## 本地开发
@@ -234,6 +251,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://pan.saibamidori.com/api
 - 发布一个大于 25 MiB 的私有文件到公开区。确认发布任务显示进度，完成后可以用公开直链下载，私有区仍有原文件。同名发布需要显式确认覆盖。
 - 从两个独立浏览器会话分别登录，在其中一个退出。确认退出的会话无法读取私有文件，另一个会话仍可访问。
 
-`npm run test:drive` 在本地模拟环境检查公私隔离、账号与邀请、跨账号隔离、管理员参数访问、按账号归档、权限、分享归属、旧分享失效和分片发布。
+测试分层、目录与新增用例约定见 [docs/testing.md](./docs/testing.md)。常用命令：
 
-WebAuthn 服务端逻辑可离线验证：`npm run test:webauthn`（注册、断言、篡改签名、计数器重放）。
+```bash
+npm run test:unit          # Vitest 纯函数单测
+npm run test:integration   # R2/S3 契约与 drive 集成
+npm test                   # 单元 + 集成 + 旧自测脚本
+```
+
+`npm run test:drive` 仍在 Miniflare 中检查尚未迁移的跨域链路；`npm run test:webauthn` 覆盖 WebAuthn 注册、断言、篡改与计数器重放。
