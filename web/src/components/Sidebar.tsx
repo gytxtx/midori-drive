@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   IconButton,
+  LinearProgress,
   Menu,
   MenuItem,
   Select,
@@ -122,6 +123,20 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
 
   const usage = session.authenticated ? privateTotal : total;
   const usageLabel = session.authenticated ? '我的空间' : '公开区存储';
+  const usageBytes = usage?.bytes ?? 0;
+  const quotaBytes = session.authenticated ? (session.quotaBytes ?? null) : null;
+  const hasQuota = quotaBytes !== null;
+  const usageRatio = hasQuota
+    ? (quotaBytes <= 0 ? (usageBytes > 0 ? 1 : 0) : Math.min(1, usageBytes / quotaBytes))
+    : 0;
+  const usagePercent = hasQuota && usage ? Math.round(usageRatio * 100) : null;
+  const usagePercentLabel = usagePercent === null
+    ? null
+    : usagePercent === 0 && usageBytes > 0 ? '<1%' : `${usagePercent}%`;
+  const quotaWarning = usageRatio >= 0.9;
+  const quotaCaption = hasQuota
+    ? `限额 ${formatBytes(quotaBytes)}`
+    : session.authenticated ? '未设置容量限额' : '公开区不限额';
 
   const closeMenu = () => setNewAnchor(null);
 
@@ -352,14 +367,54 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
               {session.authenticated ? '私有' : '公开'}
             </Typography>
           </Box>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
+            <Typography
+              component="p"
+              className="md-tabular"
+              sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.2, wordBreak: 'break-word' }}
+            >
+              {usage ? formatBytes(usage.bytes) : '统计中…'}
+            </Typography>
+            <Typography
+              component="span"
+              variant="caption"
+              color={quotaWarning ? 'error' : 'text.secondary'}
+              className="md-tabular"
+              sx={{ fontWeight: 600, flexShrink: 0 }}
+            >
+              {usagePercentLabel ?? ''}
+            </Typography>
+          </Box>
+          {hasQuota && (
+            <LinearProgress
+              variant="determinate"
+              value={usagePercent ?? 0}
+              aria-label={`${usageLabel}容量使用`}
+              aria-valuetext={
+                usage
+                  ? `已用 ${formatBytes(usageBytes)}，限额 ${formatBytes(quotaBytes)}`
+                  : `限额 ${formatBytes(quotaBytes)}，正在统计用量`
+              }
+              sx={{
+                mt: 1,
+                height: 8,
+                bgcolor: 'var(--md-sys-color-surface-container-high)',
+                '& .MuiLinearProgress-bar': {
+                  bgcolor: quotaWarning ? 'var(--md-sys-color-error)' : 'var(--md-sys-color-primary)',
+                },
+              }}
+            />
+          )}
           <Typography
             component="p"
+            variant="caption"
+            color={quotaWarning ? 'error' : 'text.secondary'}
             className="md-tabular"
-            sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.2, wordBreak: 'break-word' }}
+            sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}
           >
-            {usage ? formatBytes(usage.bytes) : '统计中…'}
+            {quotaCaption}
           </Typography>
-          <Typography component="p" variant="caption" color="text.secondary" className="md-tabular" sx={{ mt: 0.5 }}>
+          <Typography component="p" variant="caption" color="text.secondary" className="md-tabular" sx={{ display: 'block', mt: 0.25 }}>
             {usage
               ? `${usage.files} 个文件 · ${usage.folders} 个文件夹${usage.complete ? '' : '（部分）'}`
               : '正在读取存储用量'}

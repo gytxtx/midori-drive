@@ -588,7 +588,7 @@ alarm()
 
 **`BrowsePage`（核心）**
 
-- 浏览时并行请求 `list`、`size`、`readme`。目录列表以空间、账号、路径和请求条件为范围，离开时取消请求。
+- 浏览时请求 `list`、`size`；列表返回后再检查目录是否含 `README.md`（不区分大小写），只有存在时才请求 `readme`。目录列表以空间、账号、路径和请求条件为范围，离开时取消请求。
 - 私有列表从目录索引获取已排序、筛选的分页结果。公开列表按批扫描对象存储，前端对已扫描条目排序、筛选，达到上限时可手动继续扫描。
 - 排序字段、排序方向和网格/列表视图持久化到 `localStorage`，类型筛选随目录切换重置。
 - `q` 非空时切换为 `DirectorySearch`。公开区通过对象列表扫描文件名，私有区基于账号目录索引搜索，从空间根目录搜索时包含可访问的挂载。
@@ -596,7 +596,7 @@ alarm()
 - 刷新：`reload()` 只对下一次统计请求使用 `fresh=1`，之后恢复边缘缓存。
 - 选择：`Set<"type:name">`，选中后出现工具栏（打开/下载/详情/移动/删除）。
 - 对话框：上传、新建文件夹、删除确认、分享、发布、移动、预览、详情。
-- README：当前目录有 `README.md` 时在列表下方渲染。
+- README：列表完全加载后没有 `README.md`（不区分大小写）时不请求；存在时在列表下方渲染。
 - 访问记录：有 `shortcuts:manage` 的登录用户进入目录后发送 `visit`。
 
 **`PreviewDialog`**
@@ -747,7 +747,7 @@ npm run build
 
 | 需求 | 当前状态 | 扩展方向 |
 |---|---|---|
-| 多用户/成员登录 | 已实现：邀请制账号、每账号独立私有空间、管理员参数化访问 | 后续可扩展账号间目录共享/ACL、硬配额 |
+| 多用户/成员登录 | 邀请制账号、独立私有空间、管理员参数化访问、每账号容量限额 | 账号间目录共享/ACL |
 | 私有区服务端搜索 | 在账号目录索引内按文件名匹配并分页 | 目录索引量级增大时可评估全文索引 |
 | 目录分享 | 只支持单文件 | 分享记录增加 `type`/目录根，访问时做前缀校验 |
 | 目录移动/重命名 | 只支持文件 | 在事务内批量更新子路径、分享路径、隐式父目录 |
@@ -923,12 +923,13 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 | 路径 | 方法 | 权限 | 说明 |
 |---|---|---|---|
 | `/api/join` | POST | 无（同源 + 限流） | 用邀请码创建账号并登录 |
-| `/api/admin/accounts` | GET | `accounts:manage` | 账号列表 + 用量 + 邀请列表 |
-| `/api/admin/accounts/:id` | GET | `accounts:manage` | 单个账号 + 用量 |
+| `/api/admin/accounts` | GET | `accounts:manage` | 账号列表、用量、容量限额和邀请列表 |
+| `/api/admin/accounts/:id` | GET | `accounts:manage` | 单个账号、用量和容量限额 |
 | `/api/admin/accounts/:id/disable` | POST | `accounts:manage` | 禁用并吊销会话 |
 | `/api/admin/accounts/:id/enable` | POST | `accounts:manage` | 重新启用 |
 | `/api/admin/accounts/:id/reset-password` | POST | `accounts:manage` | 生成一次性临时密码 |
 | `/api/admin/accounts/:id/role` | POST | `accounts:manage` | 调整角色（含最后管理员保护） |
+| `/api/admin/accounts/:id/quota` | POST | `accounts:manage` + 同源 | 保存 `{ quotaBytes }`，`null` 为不限额，非负整数字节数为限额 |
 | `/api/admin/accounts/:id/clear-passkeys` | POST | `accounts:manage` | 清除该账号全部通行密钥 |
 | `/api/admin/invites` | GET/POST | `accounts:manage` | 邀请列表 / 创建邀请 |
 | `/api/admin/invites/:id` | DELETE | `accounts:manage` | 撤销邀请 |
@@ -943,6 +944,7 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 - 路由：`/login`、`/join`、`/account`、`/admin`、`/admin/users`、`/admin/storage`；`/private/*` 显示为「我的空间」。
 - 登录页不再预填管理员用户名；`/api/config` 不再返回 `adminUsername`。
 - 管理员在侧栏「我的空间」上方选择账号；切换后 URL 带 `?account=<id>`，内容区顶部显示「正在查看 X 的空间」横幅。
+- 侧栏底部用量卡片显示私有空间容量限额进度条与百分比；用量达到限额 90% 后转为错误色；未设置限额或公开区时只显示「不限额」文案。`/api/admin/session` 返回当前账号的 `quotaBytes`。
 - `AccountScopeContext` 把 `accountId` 传给 `BrowsePage`、`Uploader`、`FolderPicker`、`MoveDialog`、`FileCard`、`DetailsPanel`、`PreviewDialog`，所有私有 API/文件 URL 自动附加 `account`。
 - 管理员在他人空间隐藏分享/发布/收藏入口；移动、上传、删除仍可用。
 - 管理员账号页 `/admin/users` 显示用户名、显示名、角色、状态、用量、最近登录，提供邀请、禁用/启用、重置密码、改角色、清除通行密钥、打开空间。

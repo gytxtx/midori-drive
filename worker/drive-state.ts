@@ -52,6 +52,8 @@ export type ShareRecord = {
 
 export type AccountUsage = { bytes: number; files: number };
 export type AccountSummary = Account & { createdAt: number; lastLoginAt: number | null; usage: AccountUsage };
+const ACCOUNT_FILES = `SELECT ownerId, size FROM private_entries WHERE type = 'file'
+  UNION ALL SELECT ownerId, size FROM private_inactive_entries WHERE type = 'file'`;
 export type InviteRecord = {
   id: string;
   createdBy: string;
@@ -71,6 +73,7 @@ type AccountRow = {
   last_login_at: number | null;
   must_change_password: number;
   created_at: number;
+  quota_bytes: number | null;
 };
 
 type FolderShortcut = { space: 'public' | 'private'; path: string };
@@ -124,6 +127,7 @@ export class DriveState extends DurableObject<Env> {
     ensureColumn(this.sql, 'accounts', 'last_login_at', 'INTEGER');
     ensureColumn(this.sql, 'accounts', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
     ensureColumn(this.sql, 'accounts', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
+    ensureColumn(this.sql, 'accounts', 'quota_bytes', 'INTEGER');
     const seededAt = Date.now();
     this.sql.exec(
       `INSERT OR IGNORE INTO accounts (id, username, role, password_hash, status, created_at)
@@ -191,7 +195,7 @@ export class DriveState extends DurableObject<Env> {
     this.files = new PrivateCatalog(this.ctx.storage, (mountId) => this.backendForMountId(mountId), (id, revision) => {
       const mount = this.mountById(id);
       return Boolean(mount?.enabled && mount.writable && mount.prefixRevision === revision);
-    });
+    }, (ownerId) => this.remainingQuota(ownerId));
     ensureColumn(this.sql, 'shares', 'mountId', `TEXT NOT NULL DEFAULT '${LEGACY_PRIVATE_MOUNT_ID}'`);
     this.rebuildCleanupTable();
     // Existing mounts are authoritative, including the formerly seeded R2 mounts.
@@ -223,13 +227,14 @@ export class DriveState extends DurableObject<Env> {
       displayName: row.display_name,
       status: row.status === 'disabled' ? 'disabled' : 'active',
       mustChangePassword: Boolean(row.must_change_password),
+      quotaBytes: row.quota_bytes,
     };
   }
 
   private accountRow(where: 'id' | 'username', value: string): AccountRow | null {
     return this.sql.exec<AccountRow>(
       `SELECT id, username, role, password_hash, display_name, status, last_login_at,
-              must_change_password, created_at
+              must_change_password, created_at, quota_bytes
        FROM accounts WHERE ${where} = ?`,
       value,
     ).toArray()[0] ?? null;
@@ -239,13 +244,13 @@ export class DriveState extends DurableObject<Env> {
     const usage = new Map<string, AccountUsage>();
     for (const row of this.sql.exec<{ ownerId: string; bytes: number; files: number }>(
       `SELECT ownerId, COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS files
-       FROM private_entries WHERE type = 'file' GROUP BY ownerId`,
+       FROM (${ACCOUNT_FILES}) GROUP BY ownerId`,
     ).toArray()) {
       usage.set(row.ownerId, { bytes: row.bytes, files: row.files });
     }
     return this.sql.exec<AccountRow>(
       `SELECT id, username, role, password_hash, display_name, status, last_login_at,
-              must_change_password, created_at
+              must_change_password, created_at, quota_bytes
        FROM accounts ORDER BY created_at, username`,
     ).toArray().map((row) => ({
       ...this.accountFromRow(row),
@@ -320,6 +325,12 @@ export class DriveState extends DurableObject<Env> {
     this.sql.exec('UPDATE accounts SET role = ? WHERE id = ?', role, id);
   }
 
+  setAccountQuota(id: string, quotaBytes: number | null) {
+    return this.files.runExclusive(() => {
+      this.sql.exec('UPDATE accounts SET quota_bytes = ? WHERE id = ?', quotaBytes, id);
+    });
+  }
+
   countActiveAdmins(excludingId?: string): number {
     const { count } = this.sql.exec<{ count: number }>(
       `SELECT COUNT(*) AS count FROM accounts
@@ -340,9 +351,16 @@ export class DriveState extends DurableObject<Env> {
   accountUsage(ownerId: string): AccountUsage {
     return this.sql.exec<AccountUsage>(
       `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS files
-       FROM private_entries WHERE ownerId = ? AND type = 'file'`,
+       FROM (${ACCOUNT_FILES}) WHERE ownerId = ?`,
       ownerId,
     ).one();
+  }
+
+  private remainingQuota(ownerId: string): number {
+    const { quota_bytes: quotaBytes } = this.sql.exec<{ quota_bytes: number | null }>(
+      'SELECT quota_bytes FROM accounts WHERE id = ?', ownerId,
+    ).toArray()[0] ?? { quota_bytes: null };
+    return quotaBytes === null ? Infinity : Math.max(0, quotaBytes - this.accountUsage(ownerId).bytes);
   }
 
   createInvite(input: { id: string; codeHash: string; createdBy: string; expiresAt: number }): InviteRecord {
@@ -943,12 +961,14 @@ export class DriveState extends DurableObject<Env> {
     });
   }
 
-  privateUploadTarget(ownerId: string, path: string, key: string, mountId: string) {
+  privateUploadTarget(ownerId: string, path: string, key: string, mountId: string, size: number) {
+    const file = this.files.file(ownerId, path);
     return {
-      file: this.files.file(ownerId, path),
+      file,
       folder: this.files.hasFolder(ownerId, path),
       parentFile: this.files.hasFileAncestor(ownerId, path),
       owner: this.files.objectOwner(ownerId, mountId, key),
+      exceedsQuota: size - (file?.size ?? 0) > this.remainingQuota(ownerId),
     };
   }
 
@@ -1048,7 +1068,7 @@ export class DriveState extends DurableObject<Env> {
     const row = this.sql.exec<AccountRow>(
       `SELECT accounts.id, accounts.username, accounts.role, accounts.password_hash,
               accounts.display_name, accounts.status, accounts.last_login_at,
-              accounts.must_change_password, accounts.created_at
+              accounts.must_change_password, accounts.created_at, accounts.quota_bytes
        FROM sessions JOIN accounts ON accounts.id = sessions.accountId
        WHERE sessions.id = ? AND sessions.accountId = ? AND sessions.expires > ?
          AND accounts.status = 'active'`,

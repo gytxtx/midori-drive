@@ -161,7 +161,8 @@ test('drive authorization and background publishing', async (t) => {
         ...headers,
       },
     });
-    assert.equal(response.status, status, `${method} ${path} (expected ${status})`);
+    const expected = Array.isArray(status) ? status : [status];
+    assert.ok(expected.includes(response.status), `${method} ${path} (expected ${status}, got ${response.status})`);
     return response;
   }
   async function login() {
@@ -399,6 +400,81 @@ test('drive authorization and background publishing', async (t) => {
 
   const privateFile = await uploadPrivate(owner, 'admin', folder, 'private.txt', 'private file');
   await publicBucket.put(`public/${source}`, 'public file', metadata);
+
+  await t.test('private quotas persist and serialize uploads, overwrites and imports', async () => {
+    const account = { id: 'quota-test', username: 'quota-user', role: 'member' };
+    const payload = { typ: 'session-v3', id: randomUUID(), sub: account.id, exp: ownerPayload.exp };
+    await request('/__test/fixtures', 204, options(null, { account, id: payload.id, expires: payload.exp * 1000 }));
+    const member = sessionCookie(payload);
+    const accountPath = `/api/admin/accounts/${account.id}`;
+    const detail = async () => (await request(accountPath, 200, { cookie: owner })).json();
+    const setQuota = async (quotaBytes) => {
+      const response = await request(`${accountPath}/quota`, 200, options(owner, { quotaBytes }));
+      assert.deepEqual(await response.json(), { quotaBytes });
+    };
+
+    assert.equal((await detail()).quotaBytes, null);
+    await request(`${accountPath}/quota`, 403, options(member, { quotaBytes: 7 }));
+    for (const quotaBytes of [undefined, -1, 0.5, '7', Number.MAX_SAFE_INTEGER + 1]) {
+      const invalid = await request(`${accountPath}/quota`, 400, options(owner, { quotaBytes }));
+      assert.equal((await invalid.json()).error, 'BAD_QUOTA');
+    }
+    await setQuota(7);
+    await request('/__test/restart-drive-state', 204);
+    const listing = await (await request('/api/admin/accounts', 200, { cookie: owner })).json();
+    assert.equal(listing.accounts.find(({ id }) => id === account.id).quotaBytes, 7);
+
+    const tooBig = await request(`${uploadRoute}/init?account=${account.id}`, 409, options(owner, {
+      path: mountPath(''), name: 'too-big.txt', size: 8,
+    }));
+    assert.equal((await tooBig.json()).error, 'QUOTA_EXCEEDED');
+
+    const first = await prepareUpload(member, '', 'first.txt', '1234');
+    const second = await prepareUpload(member, '', 'second.txt', '5678');
+    const partMismatch = await request(`${uploadRoute}/part?part=1&token=${first.token}`, 400,
+      options(member, Buffer.from('too large'), 'PUT'));
+    assert.equal((await partMismatch.json()).error, 'BAD_PART_SIZE');
+    await finishUpload(member, { token: first.token, parts: [{ ...first.parts[0], partNumber: 2 }] }, 400);
+
+    const results = await Promise.all([first, second].map((upload) => finishUpload(member, upload, [200, 409])));
+    assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
+    const winner = results.findIndex(({ status }) => status === 200);
+    const path = (await results[winner].json()).path;
+    assert.equal((await results[1 - winner].json()).error, 'QUOTA_EXCEEDED');
+    assert.deepEqual((await detail()).usage, { bytes: 4, files: 1 });
+
+    await setQuota(0);
+    await finishUpload(member, [first, second][winner]);
+    const name = path.split('/').at(-1);
+    await uploadPrivate(member, account.username, '', name, '12', true);
+    assert.deepEqual((await detail()).usage, { bytes: 2, files: 1 });
+    await request('/api/private/file', 200, options(member, { path }, 'DELETE'));
+    await setQuota(4);
+    await finishUpload(member, [first, second][1 - winner]);
+    assert.deepEqual((await detail()).usage, { bytes: 4, files: 1 });
+
+    const mount = (await storageSnapshot()).mounts.find(({ backendId }) => backendId === privateBackend.id);
+    const importPath = `/api/admin/storage/mounts/${mount.id}/import`;
+    await Promise.all(['a.txt', 'b.txt'].map((name) => privateBucket.put(`uploads/${account.username}/import/${name}`, 'abc', metadata)));
+    await setQuota(8);
+    const rejected = await request(importPath, 409, options(owner, { accountId: account.id }));
+    assert.equal((await rejected.json()).error, 'QUOTA_EXCEEDED');
+    assert.deepEqual((await detail()).usage, { bytes: 4, files: 1 });
+    await setQuota(10);
+    const imported = await request(importPath, 200, options(owner, { accountId: account.id }));
+    assert.equal((await imported.json()).imported, 2);
+    assert.deepEqual((await detail()).usage, { bytes: 10, files: 3 });
+
+    await setQuota(null);
+    const inFlight = await prepareUpload(member, '', 'unlimited.txt', 'unlimited');
+    const legacy = decodeToken(inFlight.token);
+    delete legacy.privateUpload.size;
+    await setQuota(10);
+    const restart = await finishUpload(member, { ...inFlight, token: signToken(legacy) }, 401);
+    assert.equal((await restart.json()).error, 'BAD_UPLOAD_TOKEN');
+    await setQuota(null);
+    await uploadPrivate(member, account.username, '', 'unlimited.txt', 'unlimited');
+  });
 
   await t.test('private reads and logout are scoped to an active session', async () => {
     assert.equal(ownerPayload.sub, 'owner');
@@ -1353,6 +1429,8 @@ test('drive authorization and background publishing', async (t) => {
     const route = `/api/admin/storage/mounts/${mount.id}`;
     const oldKey = await uploadPrivateAt(owner, '旧📁', 'docs', 'original.txt', 'original private file');
     const oldObject = await privateBucket.head(oldKey);
+    const ownerUsage = async () => (await (await request('/api/admin/accounts/owner', 200, { cookie: owner })).json()).usage;
+    const oldUsage = await ownerUsage();
     await request('/api/private/move', 200, options(owner, {
       folder: '旧📁/docs', files: [{ path: '旧📁/docs/original.txt', name: 'moved.txt', version: oldObject.version }],
     }));
@@ -1370,6 +1448,13 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal(updated.rootPrefix, 'prefix-private/');
     assert.equal(updated.prefixRevision, mount.prefixRevision + 1);
     assert.equal((await (await request('/api/private/list?path=新📁', 200, { cookie: owner })).json()).entries.length, 0);
+    assert.deepEqual(await ownerUsage(), oldUsage);
+    await request('/api/admin/accounts/owner/quota', 200, options(owner, { quotaBytes: oldUsage.bytes }));
+    const full = await request(uploadRoute + '/init', 409, options(owner, {
+      path: '新📁', name: 'pending.txt', size: 1,
+    }));
+    assert.equal((await full.json()).error, 'QUOTA_EXCEEDED');
+    await request('/api/admin/accounts/owner/quota', 200, options(owner, { quotaBytes: null }));
     await request(shareFile, 404);
     const stale = await finishUpload(owner, { token, parts: [part] }, 409);
     assert.equal((await stale.json()).error, 'DESTINATION_CHANGED');

@@ -38,6 +38,13 @@ type Pending =
   | { kind: 'disable' | 'enable' | 'clear-passkeys' | 'role'; account: AccountSummary }
   | null;
 
+const BYTES_PER_MIB = 1024 ** 2;
+
+function formatUsage(account: AccountSummary): string {
+  const limit = account.quotaBytes === null ? '不限额' : formatBytes(account.quotaBytes);
+  return `${formatBytes(account.usage.bytes)} / ${limit}`;
+}
+
 export default function AdminUsersPage() {
   const { session } = useSession();
   const navigate = useNavigate();
@@ -48,6 +55,7 @@ export default function AdminUsersPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
+  const [quotaEdit, setQuotaEdit] = useState<{ account: AccountSummary; value: string; error?: string } | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [tempPassword, setTempPassword] = useState<{ username: string; password: string } | null>(null);
 
@@ -144,6 +152,32 @@ export default function AdminUsersPage() {
     }
   };
 
+  const saveQuota = async () => {
+    if (!quotaEdit || busy !== null) return;
+    const { account, value } = quotaEdit;
+    const input = value.trim();
+    const quotaBytes = input ? Number(input) * BYTES_PER_MIB : null;
+    if (quotaBytes !== null && (!Number.isSafeInteger(quotaBytes) || quotaBytes < 0)) {
+      setQuotaEdit({ ...quotaEdit, error: '请输入可换算为非负整数字节的 MiB 数值。' });
+      return;
+    }
+    setBusy(`quota-${account.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const saved = await postJson<{ quotaBytes: number | null }>(
+        `/api/admin/accounts/${encodeURIComponent(account.id)}/quota`, { quotaBytes },
+      );
+      setAccounts((current) => current.map((row) => row.id === account.id ? { ...row, quotaBytes: saved.quotaBytes } : row));
+      setQuotaEdit(null);
+      setNotice(`已更新「${account.username}」的容量限额。`);
+    } catch (cause) {
+      setQuotaEdit({ ...quotaEdit, error: errorMessage(cause, '保存容量限额失败。') });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const inviteStatus = (invite: Invite): { label: string; tone: StatusTone } => {
     if (invite.usedAt) return { label: '已使用', tone: 'neutral' };
     if (invite.revokedAt) return { label: '已撤销', tone: 'neutral' };
@@ -159,6 +193,13 @@ export default function AdminUsersPage() {
         onClick={() => navigate(`/private?account=${encodeURIComponent(account.id)}`)}
       >
         空间
+      </Button>
+      <Button
+        size="small"
+        disabled={busy !== null}
+        onClick={() => setQuotaEdit({ account, value: account.quotaBytes === null ? '' : String(account.quotaBytes / BYTES_PER_MIB) })}
+      >
+        设置限额
       </Button>
       <Button size="small" disabled={busy !== null} onClick={() => void resetPassword(account)}>
         重置密码
@@ -197,7 +238,7 @@ export default function AdminUsersPage() {
         <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Typography component="h2" variant="h6">成员账号</Typography>
           <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mt: 0.5 }}>
-            共 {accounts.length} 个账号。用量按当前私有文件统计，不设硬性配额。
+            共 {accounts.length} 个账号。
           </Typography>
           {loading ? (
             <CircularProgress size={24} sx={{ mt: 2 }} aria-label="正在读取账号" />
@@ -210,7 +251,7 @@ export default function AdminUsersPage() {
                       <TableCell>用户名 / 显示名</TableCell>
                       <TableCell>角色</TableCell>
                       <TableCell>状态</TableCell>
-                      <TableCell>用量</TableCell>
+                      <TableCell>用量 / 限额</TableCell>
                       <TableCell>最近登录</TableCell>
                       <TableCell align="right">操作</TableCell>
                     </TableRow>
@@ -237,7 +278,7 @@ export default function AdminUsersPage() {
                           />
                         </TableCell>
                         <TableCell>
-                          <Typography variant="body2" className="md-tabular">{formatBytes(account.usage.bytes)}</Typography>
+                          <Typography variant="body2" className="md-tabular">{formatUsage(account)}</Typography>
                           <Typography variant="caption" color="text.secondary" className="md-tabular">{account.usage.files} 个文件</Typography>
                         </TableCell>
                         <TableCell>
@@ -267,7 +308,7 @@ export default function AdminUsersPage() {
                       />
                     </Stack>
                     <Typography variant="caption" color="text.secondary" className="md-tabular" display="block" sx={{ mt: 0.5, mb: 1 }}>
-                      {account.displayName || '未设置显示名'} · {formatBytes(account.usage.bytes)} ({account.usage.files} 个文件) ·{' '}
+                      {account.displayName || '未设置显示名'} · {formatUsage(account)} ({account.usage.files} 个文件) ·{' '}
                       {account.lastLoginAt ? formatDate(account.lastLoginAt) : '从未登录'}
                     </Typography>
                     {renderActions(account)}
@@ -344,6 +385,39 @@ export default function AdminUsersPage() {
         onClose={() => setPending(null)}
         onConfirm={() => pending && void act(pending.account, pending.kind)}
       />
+
+      <Dialog
+        open={quotaEdit !== null}
+        onClose={() => { if (busy === null) setQuotaEdit(null); }}
+        aria-labelledby="account-quota-title"
+        fullWidth
+        maxWidth="xs"
+      >
+        <Box component="form" onSubmit={(event) => { event.preventDefault(); void saveQuota(); }}>
+          <DialogTitle id="account-quota-title">设置容量限额</DialogTitle>
+          <DialogContent>
+            <DialogContentText sx={{ mb: 2 }}>
+              「{quotaEdit?.account.username}」的私有空间已用 {formatBytes(quotaEdit?.account.usage.bytes)}。
+            </DialogContentText>
+            <TextField
+              id="account-quota-size"
+              autoFocus
+              fullWidth
+              label="容量限额（MiB）"
+              value={quotaEdit?.value ?? ''}
+              onChange={(event) => { if (quotaEdit) setQuotaEdit({ account: quotaEdit.account, value: event.target.value }); }}
+              slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+              disabled={busy !== null}
+              error={Boolean(quotaEdit?.error)}
+              helperText={quotaEdit?.error ?? '留空表示不限额。填写 0 将禁止增加用量。'}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setQuotaEdit(null)} disabled={busy !== null}>取消</Button>
+            <Button type="submit" variant="contained" disabled={busy !== null}>保存</Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
 
       <Dialog open={Boolean(inviteLink)} onClose={() => setInviteLink(null)} fullWidth maxWidth="sm">
         <DialogTitle>邀请链接已创建</DialogTitle>

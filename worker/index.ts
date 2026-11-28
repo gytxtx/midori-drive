@@ -4,8 +4,10 @@ import {
   ADMIN_ACCOUNT_ID,
   assertDisplayName,
   assertPassword,
+  assertQuotaBytes,
   assertUsername,
   normalizeUsername,
+  quotaExceeded,
   type Account,
 } from './accounts';
 import { errorResponse, json, withSecurityHeaders, HttpError, serializeCookie } from './http';
@@ -175,6 +177,7 @@ function accountPayload(account: Account) {
     role: account.role,
     status: account.status,
     mustChangePassword: account.mustChangePassword,
+    quotaBytes: account.quotaBytes,
   };
 }
 
@@ -830,6 +833,12 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
         await state.setAccountRole(id, role);
         return json({ ok: true });
       }
+      case 'quota': {
+        const body = await readJson<{ quotaBytes?: unknown }>(request);
+        const quotaBytes = assertQuotaBytes(body.quotaBytes);
+        await state.setAccountQuota(id, quotaBytes);
+        return json({ quotaBytes });
+      }
       case 'clear-passkeys':
         await clearCredentials(env, id);
         return json({ ok: true });
@@ -1060,7 +1069,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const fullPath = logicalMountPath(mount.name, rel);
     const catalogPath = catalogMountPath(mount.name, rel);
     let key = keyFor(prefix, rel);
-    const target = space === 'private' ? await driveState(env).privateUploadTarget(owner.id, catalogPath, key, mount.id) : null;
+    const target = space === 'private' ? await driveState(env).privateUploadTarget(owner.id, catalogPath, key, mount.id, size) : null;
     if (target?.folder) throw new HttpError(409, 'ALREADY_EXISTS', '同名文件夹已存在。');
     if (target?.parentFile) throw new HttpError(409, 'ALREADY_EXISTS', '父路径已有同名文件。');
     const folderProbe = target
@@ -1072,6 +1081,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     }
     const publicHead = target ? null : await headFile(store, rel);
     if (!body.overwrite && (target?.file || publicHead)) throw new HttpError(409, 'ALREADY_EXISTS');
+    if (target?.exceedsQuota) throw quotaExceeded();
     const expectedVersion = target ? (target.file?.version ?? null) : (publicHead?.revision ?? null);
     if (target?.owner && target.owner !== catalogPath) key = keyFor(prefix, `.versions/${crypto.randomUUID()}`);
     const privateUpload = space === 'private'
@@ -1081,6 +1091,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
         expectedVersion,
         writeId: crypto.randomUUID(),
         mountId: mount.id,
+        size,
       }
       : undefined;
     const writeId = privateUpload?.writeId ?? crypto.randomUUID();
@@ -1113,7 +1124,16 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     const declared = Number(request.headers.get('content-length') ?? '0');
     if (!declared || declared > PART_SIZE + 4096) throw new HttpError(413, 'PART_TOO_LARGE');
     if (!request.body) throw new HttpError(400, 'BAD_PART');
-    const part = await uploadPart(await backendForMount(env, mount), token.k, token.u, partNumber, request.body, declared);
+    let data = request.body;
+    const size = token.privateUpload?.size;
+    if (size !== undefined) {
+      const expected = Math.min(PART_SIZE, size - (partNumber - 1) * PART_SIZE);
+      if (expected <= 0 || declared !== expected) {
+        throw new HttpError(400, 'BAD_PART_SIZE', '分片大小与上传时声明的文件大小不符。');
+      }
+      data = data.pipeThrough(new FixedLengthStream(expected));
+    }
+    const part = await uploadPart(await backendForMount(env, mount), token.k, token.u, partNumber, data, declared);
     return json(part);
   }
 
@@ -1128,8 +1148,8 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       throw new HttpError(400, 'BAD_PARTS');
     }
     const normalized = parts.map((part) => {
-      const partNumber = Number(part.partNumber);
-      const etag = String(part.etag ?? '');
+      const partNumber = Number(part?.partNumber);
+      const etag = String(part?.etag ?? '');
       if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS || !etag) {
         throw new HttpError(400, 'BAD_PARTS');
       }
@@ -1137,9 +1157,29 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
     });
     const backend = await backendForMount(env, mount);
     const privateUpload = space === 'private' ? token.privateUpload : undefined;
-    const completed = privateUpload
-      ? await driveState(env).completePrivateUpload({ ...privateUpload, objectKey: token.k }, token.u, normalized, mount.prefixRevision)
-      : await publishQueue(env).completeUpload(mount.id, token.k, token.u, normalized, mount.prefixRevision, token.expectedVersion, token.writeId);
+    if (privateUpload?.size !== undefined) {
+      const count = Math.ceil(privateUpload.size / PART_SIZE);
+      const numbers = new Set(normalized.map(({ partNumber }) => partNumber));
+      if (normalized.length !== count || numbers.size !== count || normalized.some(({ partNumber }) => partNumber > count)) {
+        throw new HttpError(400, 'BAD_PARTS', '提交的分片与上传时声明的文件大小不符。');
+      }
+    }
+    let completed: boolean;
+    if (privateUpload) {
+      const result = await driveState(env).completePrivateUpload(
+        { ...privateUpload, objectKey: token.k }, token.u, normalized, mount.prefixRevision,
+      );
+      if (result === 'QUOTA_EXCEEDED') throw quotaExceeded();
+      if (result === 'BAD_UPLOAD_TOKEN') {
+        await abortMultipart(backend, token.k, token.u).catch(() => undefined);
+        throw new HttpError(401, 'BAD_UPLOAD_TOKEN', '该上传需重新开始。');
+      }
+      completed = result === 'OK';
+    } else {
+      completed = await publishQueue(env).completeUpload(
+        mount.id, token.k, token.u, normalized, mount.prefixRevision, token.expectedVersion, token.writeId,
+      );
+    }
     if (!completed) {
       await abortMultipart(backend, token.k, token.u).catch(() => undefined);
       throw new HttpError(409, 'DESTINATION_CHANGED', '目标文件已变更。请重新上传并确认。');

@@ -42,6 +42,7 @@ export interface SessionInfo {
   role?: 'administrator' | 'member';
   status?: 'active' | 'disabled';
   mustChangePassword?: boolean;
+  quotaBytes?: number | null;
   permissions?: Permission[];
   expiresAt?: number;
   passkeys?: PasskeyInfo[];
@@ -56,6 +57,7 @@ export interface AccountSummary {
   mustChangePassword: boolean;
   createdAt: number;
   lastLoginAt: number | null;
+  quotaBytes: number | null;
   usage: { bytes: number; files: number };
 }
 

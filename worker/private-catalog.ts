@@ -1,4 +1,5 @@
 import { compareEntries, fileNameMatcher, matchesFilter, type BrowseOptions, type EntryPosition } from '../shared/browse';
+import { quotaExceeded } from './accounts';
 import { HttpError } from './http';
 import { catalogMountPath, LEGACY_PRIVATE_MOUNT_ID, logicalCatalogPath, ROOT_MOUNT_NAME } from './mounts';
 import { baseName, normalizeRel } from './paths';
@@ -7,7 +8,7 @@ import { WRITE_ID_METADATA, metadataValue, type ObjectMeta, type StorageBackend,
 
 export const PRIVATE_UPLOAD_ID = WRITE_ID_METADATA;
 
-export type PrivateFile = { objectKey: string; version: string; mountId: string };
+export type PrivateFile = { objectKey: string; version: string; mountId: string; size: number };
 export type PrivateUpload = {
   ownerId: string;
   path: string;
@@ -15,6 +16,7 @@ export type PrivateUpload = {
   writeId: string;
   expectedVersion: string | null;
   mountId: string;
+  size?: number;
 };
 export type PrivateCursor = { name: string; type: Entry['type'] };
 export type PrivateMove = { source: string; destination: string; version: string };
@@ -58,6 +60,7 @@ export class PrivateCatalog {
     private readonly storage: DurableObjectStorage,
     private readonly resolveBackend: (mountId: string) => Promise<StorageBackend>,
     private readonly canWrite: (mountId: string, prefixRevision: number) => boolean,
+    private readonly remainingQuota: (ownerId: string) => number,
   ) {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS private_entries (
       ownerId TEXT NOT NULL, path TEXT NOT NULL, type TEXT NOT NULL, parent TEXT NOT NULL, name TEXT NOT NULL,
@@ -90,6 +93,8 @@ export class PrivateCatalog {
       objectKey TEXT, version TEXT, size INTEGER, modified TEXT, contentType TEXT,
       PRIMARY KEY (mountId, rootPrefix, ownerId, path, type)
     )`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS private_inactive_usage
+      ON private_inactive_entries (ownerId, size) WHERE type = 'file'`);
   }
 
   private get sql() {
@@ -118,7 +123,7 @@ export class PrivateCatalog {
 
   file(ownerId: string, path: string): PrivateFile | null {
     return this.sql.exec<PrivateFile>(
-      "SELECT objectKey, version, mountId FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'file'",
+      "SELECT objectKey, version, mountId, size FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'file'",
       ownerId, path,
     ).toArray()[0] ?? null;
   }
@@ -402,6 +407,7 @@ export class PrivateCatalog {
   ) {
     return this.storage.transactionSync(() => {
       const counts = { imported: 0, existing: 0, skipped: 0 };
+      let remaining = this.remainingQuota(ownerId);
       for (const object of objects) {
         const path = importPath(mountName, prefix, object.key, reserved);
         if (!path) {
@@ -424,7 +430,9 @@ export class PrivateCatalog {
           counts.skipped++;
           continue;
         }
+        if (object.size > remaining) throw quotaExceeded();
         this.indexFile(ownerId, path, mountId, object);
+        remaining -= object.size;
         counts.imported++;
       }
       return counts;
@@ -494,22 +502,32 @@ export class PrivateCatalog {
     }
   }
 
-  complete(upload: PrivateUpload, uploadId: string, parts: UploadedPart[], prefixRevision: number) {
+  complete(upload: PrivateUpload, uploadId: string, parts: UploadedPart[], prefixRevision: number): Promise<
+    'OK' | 'DESTINATION_CHANGED' | 'QUOTA_EXCEEDED' | 'BAD_UPLOAD_TOKEN'
+  > {
     return this.write(async () => {
-      if (!this.canWrite(upload.mountId, prefixRevision)) return false;
+      if (!this.canWrite(upload.mountId, prefixRevision)) return 'DESTINATION_CHANGED';
       await this.recover();
       const existing = this.file(upload.ownerId, upload.path);
-      if (existing && existing.mountId !== upload.mountId) return false;
+      if (existing && existing.mountId !== upload.mountId) return 'DESTINATION_CHANGED';
       const owner = this.objectOwner(upload.ownerId, upload.mountId, upload.objectKey);
-      if (owner !== null && owner !== upload.path) return false;
+      if (owner !== null && owner !== upload.path) return 'DESTINATION_CHANGED';
       const backend = await this.resolveBackend(upload.mountId);
       if ((existing?.version ?? null) !== upload.expectedVersion) {
         // A retry can arrive after the multipart upload and its catalog update succeeded.
-        if (existing?.objectKey !== upload.objectKey) return false;
+        if (existing?.objectKey !== upload.objectKey) return 'DESTINATION_CHANGED';
         const object = await backend.head(existing.objectKey);
-        return metadataValue(object, PRIVATE_UPLOAD_ID) === upload.writeId;
+        return metadataValue(object, PRIVATE_UPLOAD_ID) === upload.writeId ? 'OK' : 'DESTINATION_CHANGED';
       }
-      if (this.hasFolder(upload.ownerId, upload.path) || this.hasFileAncestor(upload.ownerId, upload.path)) return false;
+      if (this.hasFolder(upload.ownerId, upload.path) || this.hasFileAncestor(upload.ownerId, upload.path)) {
+        return 'DESTINATION_CHANGED';
+      }
+      const remaining = this.remainingQuota(upload.ownerId);
+      if (remaining !== Infinity) {
+        // Uploads started before size was signed must restart if a quota applies.
+        if (upload.size === undefined) return 'BAD_UPLOAD_TOKEN';
+        if (upload.size - (existing?.size ?? 0) > remaining) return 'QUOTA_EXCEEDED';
+      }
       const pending = { ...upload, previousKey: existing?.objectKey ?? null };
       await this.prepare(pending);
       try {
@@ -519,7 +537,7 @@ export class PrivateCatalog {
         if (!(await this.recover())) throw error;
       }
       await this.cleanup();
-      return true;
+      return 'OK';
     });
   }
 

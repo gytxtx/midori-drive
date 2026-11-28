@@ -108,6 +108,8 @@ export default function BrowsePage({ space }: { space: Space }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [readme, setReadme] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const readmeRequestedRef = useRef('');
+  const readmeAbortRef = useRef<AbortController | null>(null);
 
   const directoryScope = JSON.stringify([space, accountId, path]);
   const [filterState, setFilterState] = useState<{ scope: string; value: FilterKey }>();
@@ -236,19 +238,36 @@ export default function BrowsePage({ space }: { space: Space }) {
     };
   }, [path, reloadToken, space, accountId, searching]);
 
+  const readmeScope = `${directoryScope}|${reloadToken}`;
   useEffect(() => {
-    if (searching) return;
-    let cancelled = false;
+    readmeRequestedRef.current = '';
+    readmeAbortRef.current?.abort();
+    readmeAbortRef.current = null;
     setReadme(null);
-    api<{ content: string }>(withAccount(`${driveApi(space, 'readme')}?path=${encodeURIComponent(path)}`, accountId))
+    return () => {
+      readmeAbortRef.current?.abort();
+      readmeAbortRef.current = null;
+    };
+  }, [readmeScope, searching]);
+
+  useEffect(() => {
+    if (searching || loading) return;
+    const hasReadme = entries.some((entry) => entry.type === 'file' && entry.name.toLowerCase() === 'readme.md');
+    // Only a fully loaded listing can prove the directory has no README.md.
+    if (!hasReadme && cursor === null) return;
+    if (readmeRequestedRef.current === readmeScope) return;
+    readmeRequestedRef.current = readmeScope;
+    const controller = new AbortController();
+    readmeAbortRef.current = controller;
+    api<{ content: string }>(
+      withAccount(`${driveApi(space, 'readme')}?path=${encodeURIComponent(path)}`, accountId),
+      { signal: controller.signal },
+    )
       .then((value) => {
-        if (!cancelled) setReadme(value.content);
+        if (!controller.signal.aborted) setReadme(value.content);
       })
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [path, reloadToken, space, accountId, searching]);
+  }, [accountId, cursor, entries, loading, path, readmeScope, searching, space]);
 
   const advanceDirectory = async () => {
     try {

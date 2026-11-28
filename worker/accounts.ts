@@ -12,6 +12,7 @@ export type Account = {
   displayName: string | null;
   status: AccountStatus;
   mustChangePassword: boolean;
+  quotaBytes: number | null;
 };
 
 export type AccountWithSecret = Account & { passwordHash: string | null };
@@ -48,6 +49,18 @@ export function assertDisplayName(raw: string | undefined): string | null {
     throw new HttpError(400, 'BAD_DISPLAY_NAME', '显示名不能超过 40 个字符。');
   }
   return value;
+}
+
+export function assertQuotaBytes(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new HttpError(400, 'BAD_QUOTA', '容量限额必须是非负整数（字节）或留空。');
+  }
+  return value;
+}
+
+export function quotaExceeded(): HttpError {
+  return new HttpError(409, 'QUOTA_EXCEEDED', '私有空间剩余容量不足，请释放空间或联系管理员调整限额。');
 }
 
 export function addAccountColumn(
