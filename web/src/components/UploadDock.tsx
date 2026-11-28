@@ -6,6 +6,7 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import { Alert, Box, Button, Collapse, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
+import { mdRadius } from '../theme';
 import { type UploadItem, useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
 
@@ -63,7 +64,7 @@ export default function UploadDock() {
         width: { xs: 'calc(100vw - 24px)', sm: 380 },
         maxWidth: 'calc(100vw - 24px)',
         zIndex: 50,
-        borderRadius: '24px',
+        borderRadius: mdRadius.card,
         overflow: 'hidden',
         bgcolor: 'var(--md-sys-color-surface-container-high)',
         border: '1px solid var(--md-sys-color-outline-variant)',

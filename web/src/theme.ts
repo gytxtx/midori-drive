@@ -38,6 +38,16 @@ export function resolveColorMode(preference: ThemePreference, systemDark: boolea
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
 
+/** Shared radii. MUI defaults live in `buildThemeFromScheme`; use these for one-off sx values. */
+export const mdRadius = {
+  panel: 28,
+  card: 24,
+  tile: 22,
+  control: 14,
+  badge: 12,
+  pill: 999,
+} as const;
+
 function kebab(value: string): string {
   return value.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
 }

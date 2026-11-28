@@ -1,5 +1,6 @@
 import { Box, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import { mdRadius } from '../../theme';
 
 interface EmptyStateProps {
   icon: ReactNode;
@@ -25,7 +26,7 @@ export default function EmptyState({ icon, title, description, actions }: EmptyS
         sx={{
           width: 72,
           height: 72,
-          borderRadius: '24px',
+          borderRadius: mdRadius.card,
           display: 'grid',
           placeItems: 'center',
           bgcolor: 'var(--md-sys-color-primary-container)',

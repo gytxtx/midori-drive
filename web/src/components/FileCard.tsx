@@ -2,6 +2,7 @@ import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded';
 import { Box, Checkbox, IconButton, Typography } from '@mui/material';
 import { type KeyboardEvent, type MouseEvent, useState } from 'react';
 import { useAccountScope } from '../account-scope';
+import { mdRadius } from '../theme';
 import type { Entry, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
@@ -121,7 +122,7 @@ export default function FileCard({
           pl: { xs: 0.5, md: 1 },
           pr: 0.5,
           py: 0.85,
-          borderRadius: '14px',
+          borderRadius: mdRadius.control,
           bgcolor: selected ? 'var(--md-sys-color-secondary-container)' : 'transparent',
           color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
           transition: 'background-color 150ms ease',

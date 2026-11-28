@@ -25,6 +25,7 @@ import { useConfig } from '../config';
 import { errorMessage } from '../errors';
 import { loginWithPasskey, passkeysSupported } from '../passkeys';
 import { useSession } from '../session';
+import { mdRadius } from '../theme';
 
 export default function LoginPage() {
   const { ready, session, refresh } = useSession();
@@ -104,7 +105,7 @@ export default function LoginPage() {
           返回公开区
         </Button>
 
-        <Card sx={{ borderRadius: '28px', bgcolor: 'var(--md-sys-color-surface-container-low)' }}>
+        <Card sx={{ borderRadius: mdRadius.panel, bgcolor: 'var(--md-sys-color-surface-container-low)' }}>
           <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
             <Stack
               component="form"

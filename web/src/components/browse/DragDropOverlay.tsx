@@ -1,5 +1,6 @@
 import CloudUploadRoundedIcon from '@mui/icons-material/CloudUploadRounded';
 import { Box, Typography } from '@mui/material';
+import { mdRadius } from '../../theme';
 
 /** Full-canvas drag-and-drop overlay displayed when files are dragged over a writable directory. */
 export default function DragDropOverlay({ active, targetLabel }: { active: boolean; targetLabel: string }) {
@@ -13,7 +14,7 @@ export default function DragDropOverlay({ active, targetLabel }: { active: boole
         position: 'absolute',
         inset: 10,
         zIndex: 28,
-        borderRadius: '24px',
+        borderRadius: mdRadius.card,
         border: '2px dashed var(--md-sys-color-primary)',
         bgcolor: 'color-mix(in srgb, var(--md-sys-color-primary-container) 78%, transparent)',
         backdropFilter: 'blur(6px)',

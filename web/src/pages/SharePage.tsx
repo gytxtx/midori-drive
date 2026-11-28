@@ -14,6 +14,7 @@ import ErrorAlert from '../components/ui/ErrorAlert';
 import LoadingState from '../components/ui/LoadingState';
 import { useConfig } from '../config';
 import { errorMessage, shareUnlockErrorMessages } from '../errors';
+import { mdRadius } from '../theme';
 import type { FileEntry } from '../types';
 import { fileKind, formatBytes, isPreviewable, shareUrl } from '../util';
 
@@ -71,7 +72,7 @@ function ShareContent({ id }: { id: string }) {
 
   return (
     <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2.5, bgcolor: 'var(--md-app-bg)' }}>
-      <Card sx={{ width: '100%', maxWidth: 496, borderRadius: '28px', bgcolor: 'var(--md-sys-color-surface-container-low)' }}>
+      <Card sx={{ width: '100%', maxWidth: 496, borderRadius: mdRadius.panel, bgcolor: 'var(--md-sys-color-surface-container-low)' }}>
         <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
           <Stack spacing={2.5}>
             <Stack direction="row" spacing={1.25} alignItems="center">
@@ -123,7 +124,7 @@ function ShareContent({ id }: { id: string }) {
                     sx={{
                       width: 44,
                       height: 44,
-                      borderRadius: '14px',
+                      borderRadius: mdRadius.control,
                       display: 'grid',
                       placeItems: 'center',
                       bgcolor: 'var(--md-sys-color-secondary-container)',

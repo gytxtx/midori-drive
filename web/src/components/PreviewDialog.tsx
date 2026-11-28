@@ -11,6 +11,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { csvPreview, readPreviewText } from '../preview-text';
+import { mdRadius } from '../theme';
 import type { FileEntry, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
@@ -283,7 +284,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
                 width: 'min(1180px, 94vw)',
                 height: 'min(840px, 90dvh)',
                 maxWidth: 'none',
-                borderRadius: '28px',
+                borderRadius: mdRadius.panel,
                 bgcolor: 'var(--md-sys-color-surface-container-low)',
               },
         },

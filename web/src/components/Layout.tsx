@@ -9,6 +9,7 @@ import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { hasPermission, useSession } from '../session';
+import { mdRadius } from '../theme';
 import type { Stats } from '../types';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
@@ -219,7 +220,7 @@ export default function Layout() {
               maxWidth: '86vw',
               p: 1.5,
               bgcolor: 'var(--md-sys-color-surface-container)',
-              borderRadius: '0 28px 28px 0',
+              borderRadius: `0 ${mdRadius.panel}px ${mdRadius.panel}px 0`,
             },
           },
         }}

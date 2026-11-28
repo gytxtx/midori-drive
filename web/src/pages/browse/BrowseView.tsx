@@ -13,6 +13,7 @@ import DragDropOverlay from '../../components/browse/DragDropOverlay';
 import SelectionBar from '../../components/browse/SelectionBar';
 import FavoriteFolderButton from '../../components/FavoriteFolderButton';
 import ErrorAlert from '../../components/ui/ErrorAlert';
+import { mdRadius } from '../../theme';
 import type { Entry, FileEntry, Space, Stats } from '../../types';
 import type { useBrowseActions } from './useBrowseActions';
 import type { useBrowseDialogs } from './useBrowseDialogs';
@@ -147,7 +148,7 @@ export default function BrowseView({
             flex: 1,
             minWidth: 0,
             bgcolor: 'var(--md-sys-color-surface-container-low)',
-            borderRadius: { xs: 0, md: '28px' },
+            borderRadius: { xs: 0, md: mdRadius.panel },
             border: { md: '1px solid var(--md-sys-color-outline-variant)' },
             p: { xs: 2, sm: 3 },
             minHeight: { xs: 'calc(100dvh - 148px)', md: 'calc(100dvh - 96px)' },

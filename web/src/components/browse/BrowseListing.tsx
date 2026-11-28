@@ -1,6 +1,7 @@
 import { Box, Button, Skeleton, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { entryKey } from '../../browse-directory';
+import { mdRadius } from '../../theme';
 import type { Entry, Space } from '../../types';
 import FileCard, { type ViewMode } from '../FileCard';
 import { BrowseEmptyState } from './BrowseEmptyState';
@@ -100,7 +101,10 @@ export default function BrowseListing({
               key={index}
               variant="rounded"
               height={view === 'grid' ? 182 : 52}
-              sx={{ borderRadius: view === 'grid' ? '22px' : '14px', bgcolor: 'var(--md-sys-color-surface-container-high)' }}
+              sx={{
+                borderRadius: view === 'grid' ? mdRadius.tile : mdRadius.control,
+                bgcolor: 'var(--md-sys-color-surface-container-high)',
+              }}
             />
           ))}
         </Box>

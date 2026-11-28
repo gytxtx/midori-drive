@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { errorMessage } from '../errors';
+import { mdRadius } from '../theme';
 import type { FileEntry, Space } from '../types';
 import { browseUrl, driveApi, fileKind, fileUrl, formatBytes, parentPath, withAccount } from '../util';
 import Breadcrumbs from './Breadcrumbs';
@@ -83,7 +84,7 @@ export default function DirectorySearch({
         m: { xs: 0, md: 2 },
         p: { xs: 2, sm: 3 },
         pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 3 },
-        borderRadius: { md: '28px' },
+        borderRadius: { md: mdRadius.panel },
         bgcolor: 'var(--md-sys-color-surface-container-low)',
         border: { md: '1px solid var(--md-sys-color-outline-variant)' },
       }}

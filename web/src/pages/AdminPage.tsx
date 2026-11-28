@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import AdminShell from '../components/AdminShell';
 import { hasPermission, useSession } from '../session';
+import { mdRadius } from '../theme';
 import type { AccountSummary, Invite } from '../types';
 import { formatBytes } from '../util';
 
@@ -66,7 +67,7 @@ export default function AdminPage() {
                   sx={{
                     width: 40,
                     height: 40,
-                    borderRadius: '12px',
+                    borderRadius: mdRadius.badge,
                     display: 'grid',
                     placeItems: 'center',
                     bgcolor: 'var(--md-sys-color-primary-container)',
@@ -104,7 +105,7 @@ export default function AdminPage() {
                   sx={{
                     width: 40,
                     height: 40,
-                    borderRadius: '12px',
+                    borderRadius: mdRadius.badge,
                     display: 'grid',
                     placeItems: 'center',
                     bgcolor: 'var(--md-sys-color-secondary-container)',
@@ -141,7 +142,7 @@ export default function AdminPage() {
                 sx={{
                   width: 40,
                   height: 40,
-                  borderRadius: '12px',
+                  borderRadius: mdRadius.badge,
                   display: 'grid',
                   placeItems: 'center',
                   bgcolor: 'var(--md-sys-color-surface-container-high)',
@@ -169,7 +170,7 @@ export default function AdminPage() {
                 sx={{
                   width: 40,
                   height: 40,
-                  borderRadius: '12px',
+                  borderRadius: mdRadius.badge,
                   display: 'grid',
                   placeItems: 'center',
                   bgcolor: 'var(--md-sys-color-surface-container-high)',

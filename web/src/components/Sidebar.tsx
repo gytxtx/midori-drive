@@ -19,6 +19,7 @@ import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'r
 import { api } from '../api';
 import { useConfig } from '../config';
 import { hasPermission, useSession } from '../session';
+import { mdRadius } from '../theme';
 import type { AccountSummary, Stats } from '../types';
 import { useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
@@ -286,7 +287,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
               onChange={(event) => switchAccount(event.target.value)}
               inputProps={{ 'aria-label': '查看其他账号空间' }}
               sx={{
-                borderRadius: '14px',
+                borderRadius: mdRadius.control,
                 bgcolor: 'var(--md-sys-color-surface-container)',
                 fontSize: '0.8125rem',
                 '& .MuiSelect-select': { py: 1 },
