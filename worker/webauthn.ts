@@ -1,0 +1,412 @@
+import { HttpError, serializeCookie, getCookie } from './http';
+import {
+  b64uToBytes,
+  bytesToB64u,
+  randomBytes,
+  sha256,
+  signJson,
+  timingSafeEqual,
+  verifyJson,
+} from './crypto';
+import { requestOrigin } from './auth';
+import type { Env } from './types';
+
+const encoder = new TextEncoder();
+const CHALLENGE_COOKIE = 'md_chal';
+const INDEX_KEY = 'passkeys:index';
+
+export interface StoredCredential {
+  id: string;
+  jwk: { kty: string; crv?: string; x?: string; y?: string; n?: string; e?: string };
+  alg: number;
+  signCount: number;
+  createdAt: string;
+  label: string;
+}
+
+interface ChallengePayload {
+  typ: 'reg' | 'auth';
+  ch: string;
+  exp: number;
+  origin: string;
+}
+
+type Cbor = number | boolean | null | string | Uint8Array | Cbor[] | { [key: string]: Cbor };
+
+function decodeCbor(input: Uint8Array, start = 0): { value: Cbor; offset: number } {
+  let offset = start;
+  const readLength = (): number => {
+    const info = input[offset - 1] & 0x1f;
+    if (info < 24) return info;
+    if (info === 24) {
+      ensure(1);
+      return input[offset++];
+    }
+    if (info === 25) {
+      ensure(2);
+      const value = (input[offset] << 8) | input[offset + 1];
+      offset += 2;
+      return value;
+    }
+    if (info === 26) {
+      ensure(4);
+      const value =
+        ((input[offset] << 24) | (input[offset + 1] << 16) | (input[offset + 2] << 8) | input[offset + 3]) >>> 0;
+      offset += 4;
+      return value;
+    }
+    throw new HttpError(400, 'BAD_CBOR');
+  };
+  const ensure = (count: number) => {
+    if (offset + count > input.length) throw new HttpError(400, 'BAD_CBOR');
+  };
+
+  ensure(1);
+  const first = input[offset++];
+  const major = first >> 5;
+  const info = first & 0x1f;
+
+  if (major === 7) {
+    if (info === 20) return { value: false, offset };
+    if (info === 21) return { value: true, offset };
+    if (info === 22) return { value: null, offset };
+    throw new HttpError(400, 'BAD_CBOR');
+  }
+
+  if (major === 6) {
+    const inner = decodeCbor(input, offset);
+    return inner;
+  }
+
+  const length = readLength();
+
+  if (major === 0) return { value: length, offset };
+  if (major === 1) return { value: -1 - length, offset };
+
+  if (major === 2) {
+    ensure(length);
+    const value = input.slice(offset, offset + length);
+    return { value, offset: offset + length };
+  }
+  if (major === 3) {
+    ensure(length);
+    const value = new TextDecoder().decode(input.slice(offset, offset + length));
+    return { value, offset: offset + length };
+  }
+  if (major === 4) {
+    const value: Cbor[] = [];
+    for (let i = 0; i < length; i += 1) {
+      const item = decodeCbor(input, offset);
+      value.push(item.value);
+      offset = item.offset;
+    }
+    return { value, offset };
+  }
+  if (major === 5) {
+    const value: { [key: string]: Cbor } = {};
+    for (let i = 0; i < length; i += 1) {
+      const key = decodeCbor(input, offset);
+      offset = key.offset;
+      const item = decodeCbor(input, offset);
+      offset = item.offset;
+      value[String(key.value)] = item.value;
+    }
+    return { value, offset };
+  }
+  throw new HttpError(400, 'BAD_CBOR');
+}
+
+function coseToJwk(cose: { [key: string]: Cbor }): { jwk: StoredCredential['jwk']; alg: number } {
+  const kty = Number(cose['1']);
+  const declaredAlg = cose['3'] === undefined ? NaN : Number(cose['3']);
+
+  if (kty === 2) {
+    if (Number(cose['-1']) !== 1) throw new HttpError(400, 'UNSUPPORTED_KEY');
+    const x = cose['-2'];
+    const y = cose['-3'];
+    if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array)) throw new HttpError(400, 'UNSUPPORTED_KEY');
+    return {
+      jwk: { kty: 'EC', crv: 'P-256', x: bytesToB64u(x), y: bytesToB64u(y) },
+      alg: Number.isFinite(declaredAlg) ? declaredAlg : -7,
+    };
+  }
+  if (kty === 3) {
+    const n = cose['-1'];
+    const e = cose['-2'];
+    if (!(n instanceof Uint8Array) || !(e instanceof Uint8Array)) throw new HttpError(400, 'UNSUPPORTED_KEY');
+    return {
+      jwk: { kty: 'RSA', n: bytesToB64u(n), e: bytesToB64u(e) },
+      alg: Number.isFinite(declaredAlg) ? declaredAlg : -257,
+    };
+  }
+  if (kty === 1) {
+    if (Number(cose['-1']) !== 6) throw new HttpError(400, 'UNSUPPORTED_KEY');
+    const x = cose['-2'];
+    if (!(x instanceof Uint8Array)) throw new HttpError(400, 'UNSUPPORTED_KEY');
+    return {
+      jwk: { kty: 'OKP', crv: 'Ed25519', x: bytesToB64u(x) },
+      alg: Number.isFinite(declaredAlg) ? declaredAlg : -8,
+    };
+  }
+  throw new HttpError(400, 'UNSUPPORTED_KEY');
+}
+
+function importParams(alg: number): Record<string, unknown> {
+  if (alg === -7) return { name: 'ECDSA', namedCurve: 'P-256' };
+  if (alg === -257) return { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+  if (alg === -8) return { name: 'Ed25519' };
+  throw new HttpError(400, 'UNSUPPORTED_ALG');
+}
+
+function verifyParams(alg: number): Record<string, unknown> {
+  if (alg === -7) return { name: 'ECDSA', hash: 'SHA-256' };
+  if (alg === -257) return { name: 'RSASSA-PKCS1-v1_5' };
+  if (alg === -8) return { name: 'Ed25519' };
+  throw new HttpError(400, 'UNSUPPORTED_ALG');
+}
+
+function parseClientData(
+  encoded: string,
+  expectedType: string,
+  expectedChallenge: string,
+  expectedOrigin: string,
+): void {
+  let data: { type?: string; challenge?: string; origin?: string };
+  try {
+    data = JSON.parse(new TextDecoder().decode(b64uToBytes(encoded)));
+  } catch {
+    throw new HttpError(400, 'BAD_CLIENT_DATA');
+  }
+  if (data.type !== expectedType) throw new HttpError(400, 'BAD_CLIENT_DATA');
+  if (data.challenge !== expectedChallenge) throw new HttpError(400, 'BAD_CHALLENGE');
+  if (data.origin !== expectedOrigin) throw new HttpError(400, 'BAD_ORIGIN');
+}
+
+function decodeAuthData(authData: Uint8Array) {
+  if (authData.length < 37) throw new HttpError(400, 'BAD_AUTH_DATA');
+  const rpIdHash = authData.slice(0, 32);
+  const flags = authData[32];
+  const signCount = new DataView(authData.buffer, authData.byteOffset + 33, 4).getUint32(0);
+  return { rpIdHash, flags, signCount };
+}
+
+export async function listCredentials(env: Env): Promise<StoredCredential[]> {
+  const ids = (await env.AUTH.get(INDEX_KEY, 'json')) as string[] | null;
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const credentials = await Promise.all(ids.map((id) => env.AUTH.get(`passkey:${id}`, 'json')));
+  return credentials.filter((value): value is StoredCredential => Boolean(value));
+}
+
+async function saveCredential(env: Env, credential: StoredCredential): Promise<void> {
+  await env.AUTH.put(`passkey:${credential.id}`, JSON.stringify(credential));
+  const ids = ((await env.AUTH.get(INDEX_KEY, 'json')) as string[] | null) ?? [];
+  if (!ids.includes(credential.id)) {
+    ids.push(credential.id);
+    await env.AUTH.put(INDEX_KEY, JSON.stringify(ids));
+  }
+}
+
+export async function deleteCredential(env: Env, id: string): Promise<void> {
+  await env.AUTH.delete(`passkey:${id}`);
+  const ids = ((await env.AUTH.get(INDEX_KEY, 'json')) as string[] | null) ?? [];
+  await env.AUTH.put(INDEX_KEY, JSON.stringify(ids.filter((item) => item !== id)));
+}
+
+export async function registrationOptions(
+  req: Request,
+  env: Env,
+  existing: StoredCredential[],
+): Promise<{ options: Record<string, unknown>; cookie: string }> {
+  const rpId = new URL(req.url).hostname;
+  const challenge = bytesToB64u(randomBytes(32));
+  const payload: ChallengePayload = {
+    typ: 'reg',
+    ch: challenge,
+    exp: Math.floor(Date.now() / 1000) + 300,
+    origin: requestOrigin(req),
+  };
+  const cookie = serializeCookie(CHALLENGE_COOKIE, await signJson(env.SESSION_SECRET, payload), {
+    maxAge: 300,
+  });
+  return {
+    options: {
+      challenge,
+      rp: { id: rpId, name: env.SITE_NAME },
+      user: { id: bytesToB64u(encoder.encode('admin')), name: 'admin', displayName: '小绿网盘管理员' },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -257 },
+        { type: 'public-key', alg: -8 },
+      ],
+      timeout: 60000,
+      attestation: 'none',
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+      excludeCredentials: existing.map((credential) => ({ type: 'public-key', id: credential.id })),
+    },
+    cookie,
+  };
+}
+
+async function readChallenge(req: Request, env: Env, typ: 'reg' | 'auth'): Promise<ChallengePayload> {
+  const raw = getCookie(req, CHALLENGE_COOKIE);
+  const payload = await verifyJson<ChallengePayload>(env.SESSION_SECRET, raw);
+  if (!payload || payload.typ !== typ) throw new HttpError(400, 'CHALLENGE_MISSING');
+  if (payload.exp < Math.floor(Date.now() / 1000)) throw new HttpError(400, 'CHALLENGE_EXPIRED');
+  if (payload.origin !== requestOrigin(req)) throw new HttpError(400, 'BAD_ORIGIN');
+  return payload;
+}
+
+export function clearChallengeCookie(): string {
+  return serializeCookie(CHALLENGE_COOKIE, '', { maxAge: 0 });
+}
+
+export async function verifyRegistration(
+  req: Request,
+  env: Env,
+  body: {
+    id?: string;
+    rawId?: string;
+    label?: string;
+    response?: { clientDataJSON?: string; attestationObject?: string };
+  },
+): Promise<StoredCredential> {
+  const clientDataJSON = body.response?.clientDataJSON;
+  const attestationObject = body.response?.attestationObject;
+  if (!clientDataJSON || !attestationObject) throw new HttpError(400, 'BAD_CREDENTIAL');
+
+  const challenge = await readChallenge(req, env, 'reg');
+  parseClientData(clientDataJSON, 'webauthn.create', challenge.ch, requestOrigin(req));
+
+  const attestation = decodeCbor(b64uToBytes(attestationObject)).value;
+  if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation) || attestation instanceof Uint8Array) {
+    throw new HttpError(400, 'BAD_ATTESTATION');
+  }
+  const att = attestation as { [key: string]: Cbor };
+  if (att.fmt !== 'none') throw new HttpError(400, 'UNSUPPORTED_ATTESTATION');
+  if (!(att.authData instanceof Uint8Array)) throw new HttpError(400, 'BAD_ATTESTATION');
+
+  const authData = att.authData;
+  const { rpIdHash, flags, signCount } = decodeAuthData(authData);
+  const rpId = new URL(req.url).hostname;
+  const expectedRpIdHash = await sha256(encoder.encode(rpId));
+  if (!timingSafeEqual(rpIdHash, expectedRpIdHash)) throw new HttpError(400, 'BAD_RP_ID');
+  if ((flags & 0x01) === 0) throw new HttpError(400, 'USER_NOT_PRESENT');
+  if ((flags & 0x40) === 0) throw new HttpError(400, 'NO_ATTESTED_CREDENTIAL');
+
+  let offset = 37;
+  offset += 16; // AAGUID
+  if (authData.length < offset + 2) throw new HttpError(400, 'BAD_AUTH_DATA');
+  const credentialIdLength = (authData[offset] << 8) | authData[offset + 1];
+  offset += 2;
+  if (authData.length < offset + credentialIdLength) throw new HttpError(400, 'BAD_AUTH_DATA');
+  const credentialId = authData.slice(offset, offset + credentialIdLength);
+  offset += credentialIdLength;
+
+  const cose = decodeCbor(authData, offset).value;
+  if (!cose || typeof cose !== 'object' || Array.isArray(cose) || cose instanceof Uint8Array) {
+    throw new HttpError(400, 'BAD_CREDENTIAL_KEY');
+  }
+  const { jwk, alg } = coseToJwk(cose as { [key: string]: Cbor });
+  const id = bytesToB64u(credentialId);
+  if (body.id && body.id !== id) throw new HttpError(400, 'BAD_CREDENTIAL_ID');
+
+  const credential: StoredCredential = {
+    id,
+    jwk,
+    alg,
+    signCount,
+    createdAt: new Date().toISOString(),
+    label: (body.label ?? '').slice(0, 40).trim() || '通行密钥',
+  };
+  await saveCredential(env, credential);
+  return credential;
+}
+
+export async function authenticationOptions(
+  req: Request,
+  env: Env,
+  credentials: StoredCredential[],
+): Promise<{ options: Record<string, unknown>; cookie: string }> {
+  if (credentials.length === 0) throw new HttpError(400, 'NO_PASSKEYS');
+  const rpId = new URL(req.url).hostname;
+  const challenge = bytesToB64u(randomBytes(32));
+  const payload: ChallengePayload = {
+    typ: 'auth',
+    ch: challenge,
+    exp: Math.floor(Date.now() / 1000) + 300,
+    origin: requestOrigin(req),
+  };
+  const cookie = serializeCookie(CHALLENGE_COOKIE, await signJson(env.SESSION_SECRET, payload), {
+    maxAge: 300,
+  });
+  return {
+    options: {
+      challenge,
+      rpId,
+      timeout: 60000,
+      userVerification: 'preferred',
+      allowCredentials: credentials.map((credential) => ({ type: 'public-key', id: credential.id })),
+    },
+    cookie,
+  };
+}
+
+export async function verifyAuthentication(
+  req: Request,
+  env: Env,
+  body: {
+    id?: string;
+    rawId?: string;
+    response?: { clientDataJSON?: string; authenticatorData?: string; signature?: string };
+  },
+): Promise<StoredCredential> {
+  const clientDataJSON = body.response?.clientDataJSON;
+  const authenticatorDataEncoded = body.response?.authenticatorData;
+  const signature = body.response?.signature;
+  if (!clientDataJSON || !authenticatorDataEncoded || !signature || !body.id) {
+    throw new HttpError(400, 'BAD_ASSERTION');
+  }
+
+  const stored = await env.AUTH.get(`passkey:${body.id}`, 'json');
+  const credential = stored as StoredCredential | null;
+  if (!credential) throw new HttpError(401, 'UNKNOWN_CREDENTIAL');
+
+  const challenge = await readChallenge(req, env, 'auth');
+  parseClientData(clientDataJSON, 'webauthn.get', challenge.ch, requestOrigin(req));
+
+  const authData = b64uToBytes(authenticatorDataEncoded);
+  const { rpIdHash, flags, signCount } = decodeAuthData(authData);
+  const rpId = new URL(req.url).hostname;
+  const expectedRpIdHash = await sha256(encoder.encode(rpId));
+  if (!timingSafeEqual(rpIdHash, expectedRpIdHash)) throw new HttpError(400, 'BAD_RP_ID');
+  if ((flags & 0x01) === 0) throw new HttpError(400, 'USER_NOT_PRESENT');
+
+  const clientHash = await sha256(b64uToBytes(clientDataJSON));
+  const signed = new Uint8Array(authData.length + clientHash.length);
+  signed.set(authData, 0);
+  signed.set(clientHash, authData.length);
+
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    credential.jwk as unknown as JsonWebKey,
+    importParams(credential.alg) as never,
+    false,
+    ['verify'],
+  );
+  const valid = await crypto.subtle.verify(
+    verifyParams(credential.alg) as never,
+    key,
+    b64uToBytes(signature) as unknown as BufferSource,
+    signed as unknown as BufferSource,
+  );
+  if (!valid) throw new HttpError(401, 'BAD_SIGNATURE');
+
+  if (credential.signCount > 0 && signCount > 0 && signCount <= credential.signCount) {
+    throw new HttpError(401, 'STALE_COUNTER');
+  }
+  if (signCount > 0 && signCount !== credential.signCount) {
+    credential.signCount = signCount;
+    await env.AUTH.put(`passkey:${credential.id}`, JSON.stringify(credential));
+  }
+  return credential;
+}

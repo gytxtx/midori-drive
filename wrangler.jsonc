@@ -1,44 +1,37 @@
-/**
- * For more details on how to configure Wrangler, refer to:
- * https://developers.cloudflare.com/workers/wrangler/configuration/
- */
 {
-	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "midori-drive",
-	"main": "src/index.ts",
-	"compatibility_date": "2026-11-27",
-	"compatibility_flags": [
-		"global_fetch_strictly_public"
-	],
-	"assets": {
-		// The path to the directory containing the `index.html` file to be served at `/`
-		"directory": "./public"
-	},
-	"observability": {
-		"enabled": true
-	},
-	"upload_source_maps": true
-	/**
-	 * Smart Placement
-	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
-	 */
-	// "placement": {  "mode": "smart" }
-	/**
-	 * Bindings
-	 * Bindings allow your Worker to interact with resources on the Cloudflare Developer Platform, including
-	 * databases, object storage, AI inference, real-time communication and more.
-	 * https://developers.cloudflare.com/workers/runtime-apis/bindings/
-	 */
-	/**
-	 * Environment Variables
-	 * https://developers.cloudflare.com/workers/wrangler/configuration/#environment-variables
-	 * Note: Use secrets to store sensitive data.
-	 * https://developers.cloudflare.com/workers/configuration/secrets/
-	 */
-	// "vars": {  "MY_VARIABLE": "production_value" }
-	/**
-	 * Service Bindings (communicate between multiple Workers)
-	 * https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
-	 */
-	// "services": [  {   "binding": "MY_SERVICE",   "service": "my-service"  } ]
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "midori-drive",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/file/*"]
+  },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "saibamidori" }],
+  "kv_namespaces": [{ "binding": "AUTH", "id": "c6d9a9cd726142f9b99ca401443ef253" }],
+  "durable_objects": {
+    "bindings": [{ "name": "LIMITER", "class_name": "RateLimiter" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RateLimiter"] }
+  ],
+  "ratelimits": [
+    { "name": "RL_LIST", "namespace_id": "841012", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_DOWNLOAD", "namespace_id": "841013", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_RANGE", "namespace_id": "841014", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_UPLOAD", "namespace_id": "841015", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RL_LOGIN", "namespace_id": "841016", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "vars": {
+    "SITE_NAME": "小绿网盘",
+    "BUCKET_PREFIX": "public/",
+    "ADMIN_USERNAME": "admin",
+    "ALLOWED_ORIGINS": "https://pan.saibamidori.com,https://midori-drive.gytxtx.workers.dev"
+  },
+  "routes": [{ "pattern": "pan.saibamidori.com", "custom_domain": true }]
 }

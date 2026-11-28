@@ -1,0 +1,36 @@
+// Generates the admin password, its PBKDF2 verifier, and a session secret.
+// Writes .dev.vars (gitignored) and prints the credentials once.
+import { pbkdf2Sync, randomBytes } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+
+const password = randomBytes(24).toString('base64url'); // 32 chars, ~192 bits
+const salt = randomBytes(16);
+const iterations = 10_000;
+const hash = pbkdf2Sync(password, salt, iterations, 32, 'sha256');
+const verifier = `pbkdf2-sha256:${iterations}:${salt.toString('hex')}:${hash.toString('hex')}`;
+const sessionSecret = randomBytes(32).toString('hex');
+
+const devVars = [
+  `ADMIN_USERNAME=admin`,
+  `ADMIN_PASSWORD_HASH=${verifier}`,
+  `SESSION_SECRET=${sessionSecret}`,
+  `SITE_NAME=小绿网盘`,
+  `BUCKET_PREFIX=public/`,
+  `ALLOWED_ORIGINS=https://pan.saibamidori.com,https://midori-drive.gytxtx.workers.dev,http://127.0.0.1:8787,http://localhost:5173`,
+  '',
+].join('\n');
+
+writeFileSync(new URL('../.dev.vars', import.meta.url), devVars, 'utf8');
+
+console.log(
+  JSON.stringify(
+    {
+      password,
+      username: 'admin',
+      verifier,
+      sessionSecret,
+    },
+    null,
+    2,
+  ),
+);
