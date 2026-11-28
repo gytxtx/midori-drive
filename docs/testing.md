@@ -76,6 +76,7 @@ tests/
 - 契约：R2 全操作、S3 14 组请求形状与错误。
 - drive：登录/会话/登出/畸形 Cookie/WebAuthn challenge、邀请/账号隔离/角色/禁用/配额、空目录/移动/跨挂载/同名冲突/根挂载/重命名、Origin 负向、429 + `Retry-After`。
 - WebAuthn：注册、断言、篡改、畸形 DER、计数器重放。
+- 前端组件：`EmptyState` / `ConfirmDialog` / `CopyField` / `useCopyToClipboard` / `LoginPage` / `SharePage`（6 文件 / 28 用例）。
 
 待迁移（仍在 `scripts/drive-selftest.mjs`）：
 - storage：空白存储、升级保留、密钥加密、后端锁定/级联、前缀切换。
@@ -84,7 +85,7 @@ tests/
 - publish：原子发布、队列竞态。
 - browse：公共搜索、分页扫描、旧 `files` 前缀、folder shortcuts、文件/目录同名冲突、legacy passkey 迁移。
 
-前端组件测试尚未落地（`tests/web` 目前只有 setup）。
+前端组件测试已有首批 6 文件 / 28 用例（通用 UI、剪贴板 hook、登录页、分享页）；预览对话框交互、上传队列状态机、权限路由、Storage/AdminUsers 页面级集成尚未覆盖。
 
 ## 6. 新增用例检查清单
 

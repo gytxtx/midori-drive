@@ -1,7 +1,7 @@
 # 小绿网盘（midori-drive）架构梳理
 
 > 基于当前工作区整理，日期：2026-11-29。
-> 验证结果：`npm run check` / `npm run lint` / `npm run format:check`、`npm test`（unit 230 + integration 37 + backend 1 + s3 15 + drive 34 + webauthn 1）、`npm run build` 均通过。
+> 验证结果：`npm run check` / `npm run lint` / `npm run format:check`、`npm test`（unit 230 + integration 37 + web 28 + backend 1 + s3 15 + drive 34 + webauthn 1）、`npm run build` 均通过。
 > 多存储与路径规则见第 12 节。第 4–6 节的单挂载路径示例省略了具名挂载的路径首段。
 > 2026-11-28 存储加固：挂载改名改为二进制前缀匹配、`enabled`/`writable` 统一在数据面强制、后端连接配置在挂载期间锁定、删除后端会级联清理私有索引、S3 分片上传携带 `Content-Length`。
 > **v3 多用户改造见第 13 节**；第 4–8 节中「全站共用一棵私有树」「单管理员」「ADMIN_PASSWORD_HASH 决定登录」等描述以第 13 节为准。

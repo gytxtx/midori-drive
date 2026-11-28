@@ -436,7 +436,7 @@
 
 **仍缺**
 
-- `tests/web` 目前只有 setup，React 页面/对话框/上传队列/权限路由尚无组件测试。
+- `tests/web` 已有首批 6 文件 / 28 用例（通用 UI、剪贴板 hook、登录页、分享页）；预览对话框交互、上传队列状态机、权限路由、Storage/AdminUsers 页面级集成尚未覆盖。
 - Playwright 冒烟（公开浏览、登录、私有上传、分享、发布）尚未排期。
 - 剩余 drive 域尚未从 `scripts/drive-selftest.mjs` 迁出。
 

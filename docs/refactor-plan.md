@@ -16,6 +16,7 @@
 | M4b BrowsePage 拆分 | ✅ | `refactor(web): 拆分 BrowsePage 为 hooks 与展示组件` |
 | M4c 设计 token | ✅ | `style(web): 导出 mdRadius 并替换高频圆角魔法数字` |
 | M5 测试补强 | ✅ | `test: 迁移 R2/S3/WebAuthn 契约测试并按域拆分 drive 集成测试` |
+| M5b 前端组件测试 | ✅ | `test: 补充 28 个前端组件测试` |
 | M6 文档收口 | ✅ | 本文、`docs/ui-guidelines.md`、`docs/testing.md`、README/ARCHITECTURE/ISSUES |
 
 
