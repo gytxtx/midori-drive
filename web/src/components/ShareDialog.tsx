@@ -45,7 +45,7 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
           <Typography sx={{ overflowWrap: 'anywhere' }}>{file.name}</Typography>
           {link ? (
             <>
-              <Typography variant="body2" color="text.secondary">有效至 {formatDate(link.expiresAt)}{link.passwordProtected && ' · 已启用密码保护'}</Typography>
+              <Typography variant="body2" color="text.secondary">有效至 {formatDate(link.expiresAt)}{link.passwordProtected && '，已启用密码保护'}</Typography>
               <TextField
                 label="分享链接"
                 value={url}

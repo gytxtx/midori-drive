@@ -181,7 +181,7 @@ export default function TopBar({ onOpenNav }: Props) {
       )}
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto', flexShrink: 0 }}>
-        <Tooltip title={session.authenticated ? `${displayTitle} · 菜单与外观` : '菜单与外观'}>
+        <Tooltip title={session.authenticated ? `${displayTitle}：菜单与外观` : '菜单与外观'}>
           <IconButton
             onClick={(event) => setMenuAnchor(event.currentTarget)}
             aria-label="用户与外观菜单"
@@ -245,7 +245,7 @@ export default function TopBar({ onOpenNav }: Props) {
               </Box>
             ) : (
               <Typography variant="body2" color="text.secondary">
-                未登录 · 正在以访客身份浏览公开区
+                未登录，正在以访客身份浏览公开区
               </Typography>
             )}
           </Box>

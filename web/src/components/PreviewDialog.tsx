@@ -325,7 +325,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           </Typography>
           <Typography variant="caption" color="text.secondary" className="md-tabular">
             {formatBytes(file?.size)}
-            {file?.modified ? ` · ${formatDate(file.modified)}` : ''}
+            {file?.modified ? `，${formatDate(file.modified)}` : ''}
           </Typography>
         </Box>
 

@@ -375,16 +375,16 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 
 | 权限 | administrator | member |
 |---|---:|---:|
-| `private:read` | ✓ | ✓（仅自己的空间） |
-| `private:upload` | ✓ | ✓（仅自己的空间） |
-| `private:manage` | ✓ | ✓（仅自己的空间） |
-| `public:upload` | ✓ | ✗ |
-| `public:manage` | ✓ | ✗ |
-| `shares:manage` | ✓（全部） | ✓（仅自己的分享） |
-| `publish:manage` | ✓ | ✗ |
-| `passkeys:manage` | ✓（仅自己） | ✓（仅自己） |
-| `shortcuts:manage` | ✓ | ✓ |
-| `storage:manage` / `accounts:manage` | ✓ | ✗ |
+| `private:read` | 是 | 是（仅自己的空间） |
+| `private:upload` | 是 | 是（仅自己的空间） |
+| `private:manage` | 是 | 是（仅自己的空间） |
+| `public:upload` | 是 | 否 |
+| `public:manage` | 是 | 否 |
+| `shares:manage` | 是（全部） | 是（仅自己的分享） |
+| `publish:manage` | 是 | 否 |
+| `passkeys:manage` | 是（仅自己） | 是（仅自己） |
+| `shortcuts:manage` | 是 | 是 |
+| `storage:manage` / `accounts:manage` | 是 | 否 |
 
 > v3 起成员可以通过邀请链接创建并登录；管理员可以传 `?account=<id>` 进入任意账号的空间。详见第 13 节。
 
@@ -893,12 +893,12 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 
 | 权限 | administrator | member |
 |---|---:|---:|
-| `private:read` / `private:upload` / `private:manage` | ✓（可指定 `account` 访问他人） | ✓（仅自己） |
-| `shares:manage` | ✓（全部） | ✓（仅自己创建） |
-| `passkeys:manage` | ✓（仅自己） | ✓（仅自己） |
-| `shortcuts:manage` | ✓ | ✓ |
-| `public:upload` / `public:manage` / `publish:manage` | ✓ | ✗ |
-| `storage:manage` / `accounts:manage` | ✓ | ✗ |
+| `private:read` / `private:upload` / `private:manage` | 是（可指定 `account` 访问他人） | 是（仅自己） |
+| `shares:manage` | 是（全部） | 是（仅自己创建） |
+| `passkeys:manage` | 是（仅自己） | 是（仅自己） |
+| `shortcuts:manage` | 是 | 是 |
+| `public:upload` / `public:manage` / `publish:manage` | 是 | 否 |
+| `storage:manage` / `accounts:manage` | 是 | 否 |
 
 成员访问 `/admin` 会被重定向到 `/account`；未登录访问受保护路由会跳转 `/login?next=...`。
 

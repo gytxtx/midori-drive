@@ -1423,35 +1423,35 @@ test('drive authorization and background publishing', async (t) => {
 
   await t.test('switching a populated private prefix preserves its index and rejects stale uploads', async () => {
     const backend = await createR2Backend(201, 'Private prefix test', 'PRIVATE_BUCKET', {
-      space: 'private', name: '旧📁', rootPrefix: 'prefix-private/old/',
+      space: 'private', name: '旧挂载', rootPrefix: 'prefix-private/old/',
     });
     const mount = (await storageSnapshot()).mounts.find(({ backendId }) => backendId === backend.id);
     const route = `/api/admin/storage/mounts/${mount.id}`;
-    const oldKey = await uploadPrivateAt(owner, '旧📁', 'docs', 'original.txt', 'original private file');
+    const oldKey = await uploadPrivateAt(owner, '旧挂载', 'docs', 'original.txt', 'original private file');
     const oldObject = await privateBucket.head(oldKey);
     const ownerUsage = async () => (await (await request('/api/admin/accounts/owner', 200, { cookie: owner })).json()).usage;
     const oldUsage = await ownerUsage();
     await request('/api/private/move', 200, options(owner, {
-      folder: '旧📁/docs', files: [{ path: '旧📁/docs/original.txt', name: 'moved.txt', version: oldObject.version }],
+      folder: '旧挂载/docs', files: [{ path: '旧挂载/docs/original.txt', name: 'moved.txt', version: oldObject.version }],
     }));
     const share = await (await request('/api/shares', 201, options(owner, {
-      path: '旧📁/docs/moved.txt', version: oldObject.version,
+      path: '旧挂载/docs/moved.txt', version: oldObject.version,
     }))).json();
     const shareFile = `/api/share/${share.id}/file`;
     const { token } = await (await request(uploadRoute + '/init', 200, options(owner, {
-      path: '旧📁', name: 'pending.txt', size: 1,
+      path: '旧挂载', name: 'pending.txt', size: 1,
     }))).json();
     const part = await (await request(uploadRoute + '/part?part=1&token=' + token, 200,
       options(owner, Buffer.from('x'), 'PUT'))).json();
 
-    const updated = await (await request(route, 200, options(owner, { name: '新📁', rootPrefix: 'prefix-private/' }, 'PUT'))).json();
+    const updated = await (await request(route, 200, options(owner, { name: '新挂载', rootPrefix: 'prefix-private/' }, 'PUT'))).json();
     assert.equal(updated.rootPrefix, 'prefix-private/');
     assert.equal(updated.prefixRevision, mount.prefixRevision + 1);
-    assert.equal((await (await request('/api/private/list?path=新📁', 200, { cookie: owner })).json()).entries.length, 0);
+    assert.equal((await (await request('/api/private/list?path=新挂载', 200, { cookie: owner })).json()).entries.length, 0);
     assert.deepEqual(await ownerUsage(), oldUsage);
     await request('/api/admin/accounts/owner/quota', 200, options(owner, { quotaBytes: oldUsage.bytes }));
     const full = await request(uploadRoute + '/init', 409, options(owner, {
-      path: '新📁', name: 'pending.txt', size: 1,
+      path: '新挂载', name: 'pending.txt', size: 1,
     }));
     assert.equal((await full.json()).error, 'QUOTA_EXCEEDED');
     await request('/api/admin/accounts/owner/quota', 200, options(owner, { quotaBytes: null }));
@@ -1460,12 +1460,12 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal((await stale.json()).error, 'DESTINATION_CHANGED');
     await request(uploadRoute + '/abort?token=' + token, 200, options(owner, {}));
 
-    const newKey = await uploadPrivateAt(owner, '新📁', 'docs', 'moved.txt', 'current private file');
+    const newKey = await uploadPrivateAt(owner, '新挂载', 'docs', 'moved.txt', 'current private file');
     assert.equal(newKey, 'prefix-private/admin/docs/moved.txt');
-    assert.equal(await (await request('/api/private/file/新📁/docs/moved.txt', 200, { cookie: owner })).text(), 'current private file');
+    assert.equal(await (await request('/api/private/file/新挂载/docs/moved.txt', 200, { cookie: owner })).text(), 'current private file');
     await request(shareFile, 404);
     await request(route, 200, options(owner, { rootPrefix: 'prefix-private/old/' }, 'PUT'));
-    assert.equal(await (await request('/api/private/file/新📁/docs/moved.txt', 200, { cookie: owner })).text(), 'original private file');
+    assert.equal(await (await request('/api/private/file/新挂载/docs/moved.txt', 200, { cookie: owner })).text(), 'original private file');
     assert.equal(await (await request(shareFile, 200)).text(), 'original private file');
     assert.equal((await privateBucket.head(oldKey)).version, oldObject.version);
     assert.equal(await (await privateBucket.get(newKey)).text(), 'current private file');

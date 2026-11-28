@@ -39,7 +39,7 @@ export default function FileCard({
   const folder = entry.type === 'folder';
   const kind = folder ? 'folder' : fileKind(entry.name, entry.contentType);
   const showImage = !folder && kind === 'image' && !['heic', 'heif'].includes(fileExtension(entry.name)) && !imageFailed;
-  const subtitle = folder ? '文件夹' : `${formatBytes(entry.size)} · ${formatShortDate(entry.modified)}`;
+  const subtitle = folder ? '文件夹' : `${formatBytes(entry.size)}，${formatShortDate(entry.modified)}`;
 
   const handleOpen = (event?: MouseEvent) => {
     if (!event || event.detail <= 1) onOpen();

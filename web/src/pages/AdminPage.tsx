@@ -67,7 +67,7 @@ export default function AdminPage() {
                   <Typography component="h2" variant="h6">账号与邀请</Typography>
                   <Typography variant="caption" color="text.secondary" className="md-tabular">
                     {userStats
-                      ? `${userStats.accounts} 个账号 · ${userStats.activeInvites} 条可用邀请 · 私有已用 ${formatBytes(userStats.bytes)}`
+                      ? `${userStats.accounts} 个账号，${userStats.activeInvites} 条可用邀请，私有已用 ${formatBytes(userStats.bytes)}`
                       : '创建邀请链接、管理成员角色与密码重置'}
                   </Typography>
                 </Box>
@@ -93,7 +93,7 @@ export default function AdminPage() {
                   <Typography component="h2" variant="h6">存储与挂载</Typography>
                   <Typography variant="caption" color="text.secondary" className="md-tabular">
                     {storageStats
-                      ? `${storageStats.backends} 个后端 · ${storageStats.activeMounts}/${storageStats.mounts} 个挂载启用中`
+                      ? `${storageStats.backends} 个后端，${storageStats.activeMounts}/${storageStats.mounts} 个挂载启用中`
                       : '配置 R2 原生绑定与 S3 兼容存储后端'}
                   </Typography>
                 </Box>

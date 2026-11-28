@@ -1,4 +1,4 @@
-# 小绿网盘 · midori-drive
+# 小绿网盘（midori-drive）
 
 部署在 Cloudflare Workers 上的网盘，提供可匿名访问的公开区，以及每个登录用户各自独立的私有空间。
 

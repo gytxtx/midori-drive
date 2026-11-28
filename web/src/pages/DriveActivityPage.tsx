@@ -231,8 +231,8 @@ export function SharesPage() {
                   <StatusChip label={statusInfo.label} tone={statusInfo.tone} />
                 </Stack>
                 <Typography variant="body2" color="text.secondary" className="md-tabular">
-                  创建者 {share.owner || share.createdBy || '—'} · 创建于 {formatDate(share.createdAt)} · 到期于{' '}
-                  {formatDate(share.expiresAt)} · 打开 {share.views} 次{share.passwordProtected && ' · 密码保护'}
+                  创建者：{share.owner || share.createdBy || '—'}，创建于 {formatDate(share.createdAt)}，到期于{' '}
+                  {formatDate(share.expiresAt)}，已打开 {share.views} 次{share.passwordProtected && '（已设密码）'}
                 </Typography>
                 {status === 'active' && (
                   <Stack direction="row" spacing={1}>
@@ -337,7 +337,7 @@ export function PublishJobsPage() {
                   <StatusChip label={statusInfo.label} tone={statusInfo.tone} />
                 </Stack>
                 <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ overflowWrap: 'anywhere' }}>
-                  来源 /{job.source} · {formatDate(job.createdAt)}
+                  来源 /{job.source}，创建于 {formatDate(job.createdAt)}
                 </Typography>
                 {active && (
                   <>

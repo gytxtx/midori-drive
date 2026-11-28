@@ -416,7 +416,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
           </Typography>
           <Typography component="p" variant="caption" color="text.secondary" className="md-tabular" sx={{ display: 'block', mt: 0.25 }}>
             {usage
-              ? `${usage.files} 个文件 · ${usage.folders} 个文件夹${usage.complete ? '' : '（部分）'}`
+              ? `${usage.files} 个文件，${usage.folders} 个文件夹${usage.complete ? '' : '（部分）'}`
               : '正在读取存储用量'}
           </Typography>
         </Box>

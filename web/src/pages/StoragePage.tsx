@@ -77,7 +77,7 @@ function kindLabel(kind: BackendKind) {
 
 function backendSummary(backend: Backend) {
   if (backend.kind === 'r2') return backend.config.binding ?? '未配置';
-  return `${backend.config.endpoint ?? ''} · ${backend.config.bucket ?? ''}`;
+  return `${backend.config.endpoint ?? ''} / ${backend.config.bucket ?? ''}`;
 }
 
 function supportsSpace(kind: BackendKind, binding: BackendConfig['binding'], space: Space) {

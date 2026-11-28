@@ -88,7 +88,7 @@ function ShareContent({ id }: { id: string }) {
                 <CloudQueueRoundedIcon sx={{ fontSize: 20 }} />
               </Box>
               <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
-                {siteName} · 文件分享
+                {siteName} 文件分享
               </Typography>
             </Stack>
 

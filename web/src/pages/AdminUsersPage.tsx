@@ -262,7 +262,7 @@ export default function AdminUsersPage() {
                         <TableCell>
                           <Typography variant="body2" sx={{ fontWeight: 600 }}>{account.username}</Typography>
                           <Typography variant="caption" color="text.secondary">
-                            {account.displayName || '—'}{account.id === session.id ? ' · 当前账号' : ''}
+                            {account.displayName || '—'}{account.id === session.id ? '（当前账号）' : ''}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -308,7 +308,7 @@ export default function AdminUsersPage() {
                       />
                     </Stack>
                     <Typography variant="caption" color="text.secondary" className="md-tabular" display="block" sx={{ mt: 0.5, mb: 1 }}>
-                      {account.displayName || '未设置显示名'} · {formatUsage(account)} ({account.usage.files} 个文件) ·{' '}
+                      {account.displayName || '未设置显示名'}，用量 {formatUsage(account)}（{account.usage.files} 个文件），最近登录：
                       {account.lastLoginAt ? formatDate(account.lastLoginAt) : '从未登录'}
                     </Typography>
                     {renderActions(account)}
@@ -336,7 +336,7 @@ export default function AdminUsersPage() {
                   <Box key={invite.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1.25, flexWrap: 'wrap' }}>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <Typography variant="body2" className="md-tabular" sx={{ overflowWrap: 'anywhere' }}>
-                        创建于 {formatDate(invite.createdAt)} · 到期 {formatDate(invite.expiresAt)}
+                        创建于 {formatDate(invite.createdAt)}，到期于 {formatDate(invite.expiresAt)}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         {invite.usedBy

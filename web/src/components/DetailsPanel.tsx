@@ -154,7 +154,7 @@ export default function DetailsPanel({
           已选择 {selected.length} 项
         </Typography>
         <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
-          {selected.length - files.length} 个文件夹 · {files.length} 个文件 · {formatBytes(totalBytes)}
+          {selected.length - files.length} 个文件夹、{files.length} 个文件，共 {formatBytes(totalBytes)}
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, mb: 2 }}>
           {selected.slice(0, 6).map((entry) => (
@@ -260,9 +260,9 @@ export default function DetailsPanel({
           {folderName}
         </Typography>
         <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
-          当前页 {folderCount} 个文件夹 · {fileCount} 个文件
+          当前页 {folderCount} 个文件夹、{fileCount} 个文件
           {stats
-            ? ` · 含子目录 ${stats.folders} 个文件夹 · ${stats.files} 个文件 · ${formatBytes(stats.bytes)}${stats.complete ? '' : '（部分）'}`
+            ? `；含子目录共 ${stats.folders} 个文件夹、${stats.files} 个文件，合计 ${formatBytes(stats.bytes)}${stats.complete ? '' : '（部分）'}`
             : ''}
         </Typography>
         <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
@@ -270,8 +270,8 @@ export default function DetailsPanel({
         </Typography>
         <Box>
           <Row label="类型" value="文件夹" />
-          <Row label="当前页" value={`${folderCount} 个文件夹 · ${fileCount} 个文件`} />
-          {stats && <Row label="含子目录" value={`${stats.folders} 个文件夹 · ${stats.files} 个文件`} />}
+          <Row label="当前页" value={`${folderCount} 个文件夹、${fileCount} 个文件`} />
+          {stats && <Row label="含子目录" value={`${stats.folders} 个文件夹、${stats.files} 个文件`} />}
           {stats && <Row label="合计大小" value={`${formatBytes(stats.bytes)}${stats.complete ? '' : '（部分）'}`} />}
           <Row label="位置" value={path ? `/${path}` : '根目录'} />
         </Box>

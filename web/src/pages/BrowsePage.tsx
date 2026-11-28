@@ -465,10 +465,10 @@ export default function BrowsePage({ space }: { space: Space }) {
     : loading
       ? '正在加载…'
       : filtered
-        ? `显示 ${displayed.length} 项${displayed.length < matched.length ? ` · 已找到 ${matched.length} 项` : ''}`
-        : `本级 ${folderCount} 个文件夹 · ${fileCount} 个文件${cursor ? '（已加载）' : ''}${
+        ? `显示 ${displayed.length} 项${displayed.length < matched.length ? `（已找到 ${matched.length} 项）` : ''}`
+        : `本级 ${folderCount} 个文件夹、${fileCount} 个文件${cursor ? '（已加载）' : ''}${
             stats
-              ? ` · 含子目录 ${stats.folders} 个文件夹 · ${stats.files} 个文件 · ${formatBytes(stats.bytes)}${stats.complete ? '' : '（部分）'}`
+              ? `；含子目录共 ${stats.folders} 个文件夹、${stats.files} 个文件，合计 ${formatBytes(stats.bytes)}${stats.complete ? '' : '（部分）'}`
               : ''
           }`;
 
@@ -808,7 +808,7 @@ export default function BrowsePage({ space }: { space: Space }) {
               </Box>
             )}
 
-            {readme && <ReadmePanel content={readme} title="目录说明 · README.md" />}
+            {readme && <ReadmePanel content={readme} title="目录说明（README.md）" />}
 
             {mobileOptionsOpen && (
               <BrowseOptionsDialog

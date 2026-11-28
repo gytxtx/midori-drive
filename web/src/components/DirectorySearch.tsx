@@ -164,7 +164,7 @@ export default function DirectorySearch({
                         {file.name}
                       </Button>
                       <Typography variant="caption" color="text.secondary" className="md-tabular" display="block" sx={{ overflowWrap: 'anywhere' }}>
-                        /{file.path} · {formatBytes(file.size)}
+                        /{file.path}（{formatBytes(file.size)}）
                       </Typography>
                     </Box>
                   </Box>

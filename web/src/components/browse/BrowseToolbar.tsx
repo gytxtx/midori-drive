@@ -167,7 +167,7 @@ export default function BrowseToolbar({
             aria-haspopup="dialog"
             onClick={onOpenMobileOptions}
           >
-            {BROWSE_FILTERS.find(({ key }) => key === filter)?.label} · {SORT_LABELS[sort]}
+            {BROWSE_FILTERS.find(({ key }) => key === filter)?.label} / {SORT_LABELS[sort]}
           </Button>
         </Box>
 

@@ -42,7 +42,7 @@ export default function DragDropOverlay({ active, targetLabel }: { active: boole
           松开即可上传到「{targetLabel}」
         </Typography>
         <Typography variant="body2" sx={{ mt: 0.5, color: 'var(--md-sys-color-on-primary-container)', opacity: 0.85 }}>
-          支持多文件与文件夹 · 后台队列不阻塞浏览
+          支持多文件与文件夹，后台队列不阻塞浏览
         </Typography>
       </Box>
     </Box>

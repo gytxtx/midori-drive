@@ -45,7 +45,7 @@ export default function UploadDock() {
   const headerTitle = busy
     ? `正在上传 ${activeCount} 项 (${overallProgress}%)`
     : errorCount > 0
-      ? `上传结束 · ${doneCount} 成功，${errorCount} 失败`
+      ? `上传结束：${doneCount} 项成功，${errorCount} 项失败`
       : items.length > 0
         ? `已完成 ${doneCount} 项上传`
         : '上传提示';
@@ -144,7 +144,7 @@ export default function UploadDock() {
                     )}
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 0.35, gap: 1 }}>
                       <Typography variant="caption" color={item.status === 'error' ? 'error' : 'text.secondary'} noWrap>
-                        {item.error || `${item.target.space === 'private' ? '我的空间' : '公开区'} · ${item.directory ? `/${item.directory}` : '根目录'}`}
+                        {item.error || `${item.target.space === 'private' ? '我的空间' : '公开区'}：${item.directory ? `/${item.directory}` : '根目录'}`}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" className="md-tabular" sx={{ flexShrink: 0 }}>
                         {statusText(item)}

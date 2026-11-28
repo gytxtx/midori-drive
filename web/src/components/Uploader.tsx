@@ -419,7 +419,7 @@ export default function Uploader({
           拖拽文件或文件夹到这里
         </Typography>
         <Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>
-          分片 25 MB · 支持断点续传 · 目标目录 {path ? `/${path}` : '（根目录）'}
+          分片 25 MB，支持断点续传，目标目录：{path ? `/${path}` : '根目录'}
         </Typography>
         <Button variant="outlined" sx={{ mt: 1.5 }} onClick={() => inputRef.current?.click()}>
           选择文件
