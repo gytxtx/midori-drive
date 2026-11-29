@@ -336,6 +336,7 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           root: {
             minWidth: 44,
             minHeight: 38,
+            borderRadius: mdRadius.pill,
             borderColor: c.outlineVariant,
             color: c.onSurfaceVariant,
             textTransform: 'none',
@@ -361,12 +362,7 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiToggleButtonGroup: {
         styleOverrides: {
-          root: {
-            borderRadius: 999,
-            '& .MuiToggleButtonGroup-firstButton': { borderStartEndRadius: 0, borderEndEndRadius: 0 },
-            '& .MuiToggleButtonGroup-lastButton': { borderStartStartRadius: 0, borderEndStartRadius: 0 },
-          },
-          grouped: { borderRadius: 999 },
+          grouped: { backgroundClip: 'padding-box' },
         },
       },
     },
