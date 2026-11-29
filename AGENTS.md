@@ -15,9 +15,22 @@ For all limits and quotas, retrieve from the product's `/platform/limits/` page.
 |---------|---------|
 | `npx wrangler dev` | Local development |
 | `npx wrangler deploy` | Deploy to Cloudflare |
-| `npx wrangler types` | Generate TypeScript types |
 
-Run `wrangler types` after changing bindings in wrangler.jsonc.
+`Env` is hand-written in `worker/types.ts`; update it manually after changing bindings in `wrangler.jsonc`. Do not run `wrangler types` — its output is not included by any tsconfig.
+
+## Project Commands
+
+| Command | Purpose |
+|---------|---------|
+| `npm ci` | Reproducible install |
+| `npm run check` | TypeScript: worker, web, and both test tsconfigs |
+| `npm run lint` / `npm run format:check` | Biome checks |
+| `npm run test:unit` / `test:integration` / `test:web` | Vitest projects |
+| `npm test` | Vitest + Node self-test scripts |
+| `npm run build` | Build the SPA |
+| `npm run deploy -- --secrets-file .tmp/deploy-secrets.json` | Build and deploy |
+
+Architecture and current issues: `ARCHITECTURE.md`, `ISSUES.md`. Test and UI conventions: `docs/testing.md`, `docs/ui-guidelines.md`.
 
 ## Local Explorer (Debugging & Inspection)
 
