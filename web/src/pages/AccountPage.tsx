@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { deleteJson, postJson, putJson } from '../api';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
+import EmptyState from '../components/ui/EmptyState';
 import LoadingState from '../components/ui/LoadingState';
 import PageContainer from '../components/ui/PageContainer';
 import PageHeader from '../components/ui/PageHeader';
@@ -244,9 +245,7 @@ export default function AccountPage() {
           使用系统指纹、面容、PIN 或硬件安全密钥登录。密码始终保留，作为恢复手段。
         </Typography>
         {passkeys.length === 0 ? (
-          <Alert severity="info" sx={{ mt: 2 }}>
-            还没有注册通行密钥。建议在手机或电脑上添加一把。
-          </Alert>
+          <EmptyState compact icon={<FingerprintRoundedIcon />} title="还没有注册通行密钥" description="建议在手机或电脑上添加一把。" />
         ) : (
           <Stack divider={<Divider flexItem />} sx={{ mt: 2 }}>
             {passkeys.map((item) => (

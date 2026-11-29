@@ -21,6 +21,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { postJson } from '../api';
+import LoadingState from '../components/ui/LoadingState';
 import { useConfig } from '../config';
 import { errorMessage } from '../errors';
 import { loginWithPasskey, passkeysSupported } from '../passkeys';
@@ -83,7 +84,7 @@ export default function LoginPage() {
   if (!ready) {
     return (
       <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', bgcolor: 'var(--md-app-bg)' }}>
-        <CircularProgress aria-label="正在验证登录状态" />
+        <LoadingState layout="bare" label="正在验证登录状态" />
       </Box>
     );
   }
@@ -124,7 +125,7 @@ export default function LoginPage() {
                     placeItems: 'center',
                     width: 60,
                     height: 60,
-                    borderRadius: '20px',
+                    borderRadius: mdRadius.tile,
                     bgcolor: 'var(--md-sys-color-primary-container)',
                     color: 'var(--md-sys-color-on-primary-container)',
                   }}

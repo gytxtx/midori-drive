@@ -5,6 +5,7 @@ import { useAccountScope } from '../account-scope';
 import { api } from '../api';
 import type { ListResponse, Space } from '../types';
 import { driveApi, joinPath, parentPath, withAccount } from '../util';
+import EmptyState from './ui/EmptyState';
 import LoadingState from './ui/LoadingState';
 
 export default function FolderPicker({
@@ -99,14 +100,14 @@ export default function FolderPicker({
           </ListItemButton>
         ))}
         {!loading && !failed && shown && shown.names.length === 0 && !shown.cursor && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1.5 }}>
-            当前目录下没有子文件夹
-          </Typography>
+          <Box component="li" sx={{ listStyle: 'none' }}>
+            <EmptyState compact icon={<FolderOutlinedIcon />} title="当前目录下没有子文件夹" />
+          </Box>
         )}
         {!loading && !failed && shown && shown.names.length === 0 && shown.cursor && (
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1.5 }}>
-            本页没有子文件夹，继续加载可查看其余目录。
-          </Typography>
+          <Box component="li" sx={{ listStyle: 'none' }}>
+            <EmptyState compact icon={<FolderOutlinedIcon />} title="本页没有子文件夹，继续加载可查看其余目录。" />
+          </Box>
         )}
       </List>
       {loading && <LoadingState layout="bare" size={20} label="正在读取子目录" mt={1} />}

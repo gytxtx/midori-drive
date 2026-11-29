@@ -4,7 +4,7 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useR
 import { useAccountScope } from '../account-scope';
 import { mdRadius, mdSurface, motionAllowed } from '../theme';
 import type { Entry, FolderOpenMode, Space } from '../types';
-import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, formatListDate, formatShortDate, joinPath } from '../util';
+import { fileExtension, fileKind, fileUrl, formatBytes, formatFileModifiedDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
 
 export type ViewMode = 'grid' | 'list';
@@ -16,11 +16,12 @@ interface Props {
   view: ViewMode;
   folderOpenMode: FolderOpenMode;
   selected: boolean;
-  selectionMode: boolean;
-  touchSelection?: boolean;
+  /** Touch multi-select mode: a selection exists and was built by touch. The only criterion for checkboxes and touch taps. */
+  touchSelectionMode?: boolean;
   onOpen: () => void;
   onSelect: () => void;
-  onToggleSelect: () => void;
+  onToggleSelect: (touch?: boolean) => void;
+  onSelectRange: (additive: boolean) => void;
   onOpenMenu: (anchorEl: HTMLElement) => void;
   onContextMenu: (position: { top: number; left: number }) => void;
 }
@@ -38,6 +39,15 @@ const openButtonSx = {
 const longPressMs = 500;
 const longPressSlop = 10;
 
+function pointerType(event: MouseEvent): string | undefined {
+  const native = event.nativeEvent;
+  if ('pointerType' in native && typeof native.pointerType === 'string') return native.pointerType;
+}
+
+function isTouch(type: string): boolean {
+  return type === 'touch' || type === 'pen';
+}
+
 export default function FileCard({
   entry,
   path,
@@ -45,11 +55,11 @@ export default function FileCard({
   view,
   folderOpenMode,
   selected,
-  selectionMode,
-  touchSelection = false,
+  touchSelectionMode = false,
   onOpen,
   onSelect,
   onToggleSelect,
+  onSelectRange,
   onOpenMenu,
   onContextMenu,
 }: Props) {
@@ -57,6 +67,7 @@ export default function FileCard({
   const [imageFailed, setImageFailed] = useState(false);
   const press = useRef<{ pointerId: number; x: number; y: number; timer: number } | null>(null);
   const lastPointerType = useRef('');
+  const mouseActivation = useRef(false);
   const suppressClick = useRef(false);
   const folder = entry.type === 'folder';
   const fileTile = view === 'grid' && !folder;
@@ -64,14 +75,23 @@ export default function FileCard({
   const kind = folder ? 'folder' : fileKind(entry.name, entry.contentType);
   const showImage = !folder && kind === 'image' && !['heic', 'heif'].includes(fileExtension(entry.name)) && !imageFailed;
   const size = folder ? '—' : formatBytes(entry.size);
-  const modified = folder ? '—' : view === 'list' ? formatListDate(entry.modified) : formatShortDate(entry.modified);
+  const modified = folder ? undefined : formatFileModifiedDate(entry.modified);
+  const modifiedTime = modified && (
+    <time dateTime={modified.dateTime} title={modified.full}>
+      {modified.label}
+    </time>
+  );
   const openLabel = `${folder ? '打开文件夹' : '打开文件'} ${entry.name}`;
-  const touchSelectionMode = touchSelection && selectionMode;
 
   useEffect(() => () => window.clearTimeout(press.current?.timer), []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    if (event.key === ' ' && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (event.shiftKey) onSelectRange(event.ctrlKey || event.metaKey);
+      else onToggleSelect();
+    } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();
       onContextMenu({ top: Math.round(rect.top + rect.height / 2), left: Math.round(rect.left + rect.width / 2) });
@@ -80,8 +100,8 @@ export default function FileCard({
 
   const handleRightClick = (event: MouseEvent) => {
     event.preventDefault();
-    const pointerType = 'pointerType' in event.nativeEvent ? event.nativeEvent.pointerType : undefined;
-    if (press.current || pointerType === 'touch' || pointerType === 'pen') return;
+    const type = pointerType(event) || (event.button === 2 ? 'mouse' : lastPointerType.current);
+    if (press.current || isTouch(type)) return;
     onContextMenu({ top: event.clientY, left: event.clientX });
   };
 
@@ -89,7 +109,7 @@ export default function FileCard({
     if (!event.isPrimary || event.button !== 0) return;
     lastPointerType.current = event.pointerType;
     suppressClick.current = false;
-    if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+    if (!isTouch(event.pointerType)) return;
     const { pointerId, clientX: x, clientY: y } = event;
     press.current = {
       pointerId,
@@ -97,7 +117,7 @@ export default function FileCard({
       y,
       timer: window.setTimeout(() => {
         suppressClick.current = true;
-        onToggleSelect();
+        onToggleSelect(true);
       }, longPressMs),
     };
   };
@@ -111,31 +131,37 @@ export default function FileCard({
 
   const movePress = (event: PointerEvent<HTMLButtonElement>) => {
     const active = press.current;
-    if (active && Math.hypot(event.clientX - active.x, event.clientY - active.y) > longPressSlop) endPress(event);
+    if (active?.pointerId === event.pointerId && Math.hypot(event.clientX - active.x, event.clientY - active.y) > longPressSlop) {
+      suppressClick.current = true;
+      endPress(event);
+    }
   };
 
   const activateEntry = (event: MouseEvent<HTMLButtonElement>) => {
-    if (suppressClick.current && event.detail > 0) {
+    const keyboard = event.detail === 0;
+    const touch = !keyboard && isTouch(pointerType(event) || lastPointerType.current);
+    lastPointerType.current = '';
+    mouseActivation.current = !keyboard && !touch && !suppressClick.current;
+
+    if (!keyboard && suppressClick.current) {
       suppressClick.current = false;
       return;
     }
-    if (touchSelectionMode) {
-      onToggleSelect();
+    // Touch and keyboard activation have no modifier keys, so the only switch is the single
+    // touch-selection criterion. A mouse-built selection therefore opens on a finger tap instead
+    // of silently growing, matching the affordances (no checkboxes) shown on hybrid devices.
+    if (keyboard || touch) {
+      if (touchSelectionMode) onToggleSelect(touch);
+      else onOpen();
       return;
     }
 
-    const mouseClick = event.detail > 0 && (lastPointerType.current ? lastPointerType.current === 'mouse' : !touchSelection);
-    if (folder && mouseClick) {
-      if (event.ctrlKey || event.metaKey) {
-        onToggleSelect();
-        return;
-      }
-      if (folderOpenMode === 'double-click' && event.detail !== 2) {
-        onSelect();
-        return;
-      }
-    }
-    onOpen();
+    const additive = event.ctrlKey || event.metaKey;
+    if (event.shiftKey) onSelectRange(additive);
+    else if (additive) onToggleSelect();
+    else if (event.detail !== 1) return;
+    else if (folder && folderOpenMode === 'double-click') onSelect();
+    else onOpen();
   };
 
   const entryButtonProps = {
@@ -143,6 +169,11 @@ export default function FileCard({
     'aria-pressed': touchSelectionMode ? selected : undefined,
     'aria-description': selected && !touchSelectionMode ? '已选中' : undefined,
     onClick: activateEntry,
+    onDoubleClick: (event: MouseEvent<HTMLButtonElement>) => {
+      if (mouseActivation.current && folder && folderOpenMode === 'double-click' && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        onOpen();
+      }
+    },
     onKeyDown: handleKeyDown,
     onPointerDown: startPress,
     onPointerMove: movePress,
@@ -162,7 +193,7 @@ export default function FileCard({
     <Checkbox
       size="small"
       checked={selected}
-      onChange={onToggleSelect}
+      onChange={() => onToggleSelect(true)}
       onClick={stop}
       slotProps={{ input: { 'aria-label': `${selected ? '取消选择' : '选择'} ${entry.name}` } }}
       sx={{
@@ -238,26 +269,19 @@ export default function FileCard({
                 <Typography
                   component="span"
                   variant="caption"
-                  noWrap
                   className="browse-list-subtitle md-tabular"
-                  sx={{ display: 'block', color: 'text.secondary' }}
+                  sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 0.75, color: 'text.secondary' }}
                 >
-                  {folder ? '文件夹' : `${size} · ${modified}`}
+                  {folder ? '文件夹' : <span>{size}</span>}
+                  {modifiedTime}
                 </Typography>
               </Box>
             </ButtonBase>
           </Box>
         </TableCell>
         <TableCell className="browse-list-date">
-          <Typography
-            component="span"
-            variant="body2"
-            className="md-tabular"
-            color="text.secondary"
-            noWrap
-            title={folder ? undefined : formatDate(entry.modified)}
-          >
-            {modified}
+          <Typography component="span" variant="body2" className="md-tabular" color="text.secondary" noWrap>
+            {modifiedTime ?? '—'}
           </Typography>
         </TableCell>
         <TableCell className="browse-list-size">
@@ -265,7 +289,7 @@ export default function FileCard({
             {size}
           </Typography>
         </TableCell>
-        <TableCell className="browse-list-actions" align="center">
+        <TableCell className="browse-list-actions" align="right">
           {moreButton}
         </TableCell>
       </TableRow>
@@ -366,7 +390,7 @@ export default function FileCard({
             sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 0.75, opacity: 0.72 }}
           >
             <span>{size}</span>
-            <span>{modified}</span>
+            {modifiedTime}
           </Typography>
         </Box>
       </ButtonBase>

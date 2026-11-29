@@ -6,6 +6,7 @@ import { entryKey } from '../../browse-directory';
 import { errorMessage } from '../../errors';
 import type { Entry, FileEntry, Space } from '../../types';
 import { browseUrl, driveApi, fileUrl, joinPath, withAccount } from '../../util';
+import { MAX_BULK_ACTIONS } from './limits';
 import type { BrowseSnack, useBrowseDialogs } from './useBrowseDialogs';
 
 /** Directory actions: navigation, download/copy, share/publish, delete/mkdir, sorting, and visit reporting. */
@@ -19,7 +20,7 @@ export function useBrowseActions({
   sort,
   setSort,
   setOrder,
-  setSelected,
+  replaceSelection,
   copy,
   setSnack,
   reload,
@@ -40,7 +41,7 @@ export function useBrowseActions({
   sort: SortKey;
   setSort: Dispatch<SetStateAction<SortKey>>;
   setOrder: Dispatch<SetStateAction<SortOrder>>;
-  setSelected: Dispatch<SetStateAction<Set<string>>>;
+  replaceSelection: (keys: string[]) => void;
   copy: (text: string) => Promise<boolean>;
   setSnack: Dispatch<SetStateAction<BrowseSnack>>;
   reload: () => void;
@@ -100,7 +101,7 @@ export function useBrowseActions({
   const clearFilters = () => {
     setQuery('');
     setFilter('all');
-    setSelected(new Set());
+    replaceSelection([]);
     document.getElementById('global-search')?.focus();
   };
 
@@ -113,14 +114,22 @@ export function useBrowseActions({
   };
 
   const confirmDelete = async () => {
-    const items = dialogs.pendingDelete ?? [];
-    if (items.length === 0) return;
+    const target = dialogs.pendingDelete;
+    const items = target?.entries ?? [];
+    if (!target || items.length === 0) return;
+    // One `DELETE` per entry runs concurrently, so cap a batch at the move limit. The caller
+    // rejects oversized selections before opening the dialog; this guard keeps the action safe
+    // when a dialog was opened from a stale or programmatic path.
+    if (items.length > MAX_BULK_ACTIONS) {
+      setSnack({ message: `一次最多删除 ${MAX_BULK_ACTIONS} 项，请分批删除。`, severity: 'error' });
+      return;
+    }
     dialogs.setDeleting(true);
     try {
       const results = await Promise.allSettled(
         items.map((entry) =>
           deleteJson(withAccount(driveApi(space, 'file'), accountId), {
-            path: joinPath(path, entry.name),
+            path: joinPath(target.path, entry.name),
             folder: entry.type === 'folder',
           }),
         ),
@@ -131,7 +140,7 @@ export function useBrowseActions({
       else if (failed === items.length) setSnack({ message: '删除失败，已保留所选项目，请重试。', severity: 'error' });
       else setSnack({ message: `有 ${failed} 项删除失败，已保留未删除项目。`, severity: 'error' });
       dialogs.closeDelete();
-      setSelected(new Set(failedEntries.map((entry) => entryKey(entry))));
+      replaceSelection(failedEntries.map(entryKey));
       if (failed !== items.length) reload();
     } catch (err) {
       setSnack({ message: errorMessage(err, '删除失败'), severity: 'error' });
@@ -144,6 +153,7 @@ export function useBrowseActions({
     const name = dialogs.folderNameInput.trim();
     if (!name) return;
     dialogs.setCreating(true);
+    dialogs.setMkdirError(null);
     try {
       await postJson(withAccount(driveApi(space, 'mkdir'), accountId), { path, name });
       dialogs.closeMkdir();
@@ -151,7 +161,9 @@ export function useBrowseActions({
       setSnack({ message: '文件夹已创建', severity: 'success' });
       reload();
     } catch (err) {
-      setSnack({ message: errorMessage(err, '创建失败'), severity: 'error' });
+      const message = errorMessage(err, '创建失败');
+      dialogs.setMkdirError(message);
+      setSnack({ message, severity: 'error' });
     } finally {
       dialogs.setCreating(false);
     }

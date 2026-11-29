@@ -8,6 +8,7 @@ import { postJson } from '../../api';
 import CopyField from '../../components/ui/CopyField';
 import EmptyState from '../../components/ui/EmptyState';
 import StatusChip, { type StatusTone } from '../../components/ui/StatusChip';
+import { errorCodeMessage, publishErrorMessages } from '../../errors';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
 import type { PublishJob } from '../../types';
 import { browseUrl, fileUrl, formatBytes, formatDate, parentPath } from '../../util';
@@ -19,12 +20,6 @@ const jobStatus: Record<PublishJob['status'], { label: string; tone: StatusTone 
   copying: { label: '复制中', tone: 'primary' },
   completed: { label: '发布完成', tone: 'success' },
   failed: { label: '发布失败', tone: 'error' },
-};
-
-const jobError = {
-  SOURCE_CHANGED: '源文件已删除或覆盖，请重新选择文件。',
-  DESTINATION_CHANGED: '公开位置已变更，请重新选择并确认发布。',
-  COPY_FAILED: '复制未完成，可以重试。',
 };
 
 type PublishPage = { jobs: PublishJob[]; cursor: number | null };
@@ -114,7 +109,7 @@ export default function PublishJobsPage() {
                 )}
                 {job.error && (
                   <Typography variant="body2" color="error">
-                    {jobError[job.error]}
+                    {errorCodeMessage(job.error, '发布任务失败，请刷新后重试。', publishErrorMessages)}
                   </Typography>
                 )}
                 {job.status === 'completed' && (

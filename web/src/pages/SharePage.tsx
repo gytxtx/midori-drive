@@ -84,7 +84,7 @@ function ShareContent({ id }: { id: string }) {
                 sx={{
                   width: 34,
                   height: 34,
-                  borderRadius: '10px',
+                  borderRadius: mdRadius.badge,
                   display: 'grid',
                   placeItems: 'center',
                   bgcolor: 'var(--md-sys-color-primary-container)',
@@ -176,7 +176,7 @@ function ShareContent({ id }: { id: string }) {
                   sx={{
                     width: '100%',
                     p: 2.5,
-                    borderRadius: '20px',
+                    borderRadius: mdRadius.tile,
                     bgcolor: 'var(--md-sys-color-surface-container)',
                     display: 'flex',
                     alignItems: 'center',

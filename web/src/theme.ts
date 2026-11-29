@@ -472,6 +472,9 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
             borderColor: c.outlineVariant,
             color: c.onSurfaceVariant,
             textTransform: 'none',
+            '@media (pointer: coarse)': {
+              minHeight: 44,
+            },
             '&.Mui-selected': {
               backgroundColor: c.secondaryContainer,
               color: c.onSecondaryContainer,

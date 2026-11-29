@@ -94,7 +94,7 @@ export default function JoinPage() {
                     placeItems: 'center',
                     width: 60,
                     height: 60,
-                    borderRadius: '20px',
+                    borderRadius: mdRadius.tile,
                     bgcolor: 'var(--md-sys-color-primary-container)',
                     color: 'var(--md-sys-color-on-primary-container)',
                   }}

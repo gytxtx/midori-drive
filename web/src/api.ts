@@ -28,6 +28,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       /* ignore */
     }
     if (response.status === 401 && code === 'UNAUTHORIZED') window.dispatchEvent(new Event('md-session-expired'));
+    if (response.status === 403 && code === 'PASSWORD_CHANGE_REQUIRED') {
+      window.dispatchEvent(new Event('md-password-change-required'));
+    }
     throw new ApiError(response.status, code, message, detail);
   }
   if (response.status === 204) return undefined as T;

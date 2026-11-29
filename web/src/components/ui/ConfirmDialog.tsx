@@ -1,4 +1,4 @@
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
+import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import { type ReactNode, useId } from 'react';
 
 interface ConfirmDialogProps {
@@ -29,7 +29,14 @@ export default function ConfirmDialog({
 }: ConfirmDialogProps) {
   const titleId = useId();
   return (
-    <Dialog open={open} onClose={() => !busy && onClose()} fullWidth maxWidth="xs" aria-labelledby={titleId}>
+    <Dialog
+      open={open}
+      onClose={() => !busy && onClose()}
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy } }}
+    >
       <DialogTitle id={titleId}>{title}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ overflowWrap: 'anywhere' }}>{description}</DialogContentText>
@@ -40,6 +47,7 @@ export default function ConfirmDialog({
           {cancelLabel}
         </Button>
         <Button variant="contained" color={danger ? 'error' : 'primary'} onClick={onConfirm} disabled={busy}>
+          {busy && <CircularProgress size={16} color="inherit" aria-hidden sx={{ mr: 1 }} />}
           {confirmLabel}
         </Button>
       </DialogActions>

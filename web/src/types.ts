@@ -93,6 +93,13 @@ export interface PublishJob {
   size: number;
   copied: number;
   status: 'queued' | 'copying' | 'completed' | 'failed';
-  error: 'SOURCE_CHANGED' | 'DESTINATION_CHANGED' | 'COPY_FAILED' | null;
+  error:
+    | 'SOURCE_CHANGED'
+    | 'SOURCE_UNAVAILABLE'
+    | 'DESTINATION_CHANGED'
+    | 'DESTINATION_NOT_FOUND'
+    | 'DESTINATION_READ_ONLY'
+    | 'COPY_FAILED'
+    | null;
   createdAt: number;
 }

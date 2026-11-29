@@ -4,6 +4,12 @@ import type { Entry, FileEntry } from '../../types';
 
 export type BrowseSnack = { message: string; severity: 'success' | 'error'; queued?: boolean } | null;
 
+/** Entries queued for deletion, captured together with the directory they were listed from. */
+export interface PendingDelete {
+  path: string;
+  entries: Entry[];
+}
+
 /** All browse overlay state and open/close helpers, including the mkdir input and snackbar. */
 export function useBrowseDialogs() {
   const [infoOpen, setInfoOpen] = useState(false);
@@ -12,10 +18,11 @@ export function useBrowseDialogs() {
   const [shareTarget, setShareTarget] = useState<{ file: FileEntry; path: string } | null>(null);
   const [publishTarget, setPublishTarget] = useState<{ file: FileEntry; path: string } | null>(null);
   const [moveFiles, setMoveFiles] = useState<FileEntry[] | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [mkdirOpen, setMkdirOpen] = useState(false);
-  const [folderNameInput, setFolderNameInput] = useState('');
+  const [folderNameInput, setFolderNameInputState] = useState('');
+  const [mkdirError, setMkdirError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [snack, setSnack] = useState<BrowseSnack>(null);
@@ -39,11 +46,23 @@ export function useBrowseDialogs() {
   const openMove = (files: FileEntry[]) => setMoveFiles(files);
   const closeMove = () => setMoveFiles(null);
 
-  const openDelete = (entries: Entry[]) => setPendingDelete(entries);
+  const openDelete = (path: string, entries: Entry[]) => setPendingDelete({ path, entries });
   const closeDelete = () => setPendingDelete(null);
 
-  const openMkdir = () => setMkdirOpen(true);
-  const closeMkdir = () => setMkdirOpen(false);
+  const openMkdir = () => {
+    setMkdirError(null);
+    setMkdirOpen(true);
+  };
+  const closeMkdir = () => {
+    setMkdirOpen(false);
+    setMkdirError(null);
+  };
+
+  /** Typing a new name clears the previous inline error. */
+  const setFolderNameInput = (value: string) => {
+    setFolderNameInputState(value);
+    setMkdirError(null);
+  };
 
   const openMobileOptions = () => setMobileOptionsOpen(true);
   const closeMobileOptions = () => setMobileOptionsOpen(false);
@@ -62,7 +81,8 @@ export function useBrowseDialogs() {
     setPendingDelete(null);
     setDeleting(false);
     setMkdirOpen(false);
-    setFolderNameInput('');
+    setFolderNameInputState('');
+    setMkdirError(null);
   };
 
   return {
@@ -95,6 +115,8 @@ export function useBrowseDialogs() {
     closeMkdir,
     folderNameInput,
     setFolderNameInput,
+    mkdirError,
+    setMkdirError,
     creating,
     setCreating,
     mobileOptionsOpen,

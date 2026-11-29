@@ -107,7 +107,7 @@ function StorageUsageCard({ label, usage, quotaBytes = null }: { label: string; 
         gap: 0.5,
         px: 2,
         py: 1.5,
-        borderRadius: '18px',
+        borderRadius: mdRadius.tile,
         bgcolor: 'var(--md-sys-color-surface-container)',
       }}
     >
@@ -218,7 +218,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
           sx={{
             width: 38,
             height: 38,
-            borderRadius: '13px',
+            borderRadius: mdRadius.badge,
             display: 'grid',
             placeItems: 'center',
             bgcolor: 'var(--md-sys-color-primary-container)',
@@ -246,7 +246,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
                 justifyContent: 'flex-start',
                 px: 2.25,
                 height: 48,
-                borderRadius: '18px',
+                borderRadius: mdRadius.tile,
                 fontWeight: 600,
                 bgcolor: 'var(--md-sys-color-primary-container)',
                 color: 'var(--md-sys-color-on-primary-container)',
@@ -362,7 +362,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
               sx={{
                 borderRadius: mdRadius.control,
                 bgcolor: 'var(--md-sys-color-surface-container)',
-                fontSize: '0.8125rem',
+                typography: 'body2',
                 '& .MuiSelect-select': { py: 1 },
               }}
             >

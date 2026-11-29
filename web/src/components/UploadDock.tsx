@@ -155,7 +155,7 @@ export default function UploadDock() {
                         sx={{ mt: 0.75 }}
                       />
                     )}
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 0.35, gap: 1 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 0.5, gap: 1 }}>
                       <Typography variant="caption" color={item.status === 'error' ? 'error' : 'text.secondary'} noWrap>
                         {item.error ||
                           `${item.target.space === 'private' ? '我的空间' : '公开区'}：${item.directory ? `/${item.directory}` : '根目录'}`}

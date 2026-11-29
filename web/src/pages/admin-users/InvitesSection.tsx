@@ -1,4 +1,6 @@
+import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import { Box, Button, Divider, Stack, Typography } from '@mui/material';
+import EmptyState from '../../components/ui/EmptyState';
 import SectionCard from '../../components/ui/SectionCard';
 import StatusChip, { type StatusTone } from '../../components/ui/StatusChip';
 import type { AccountSummary, Invite } from '../../types';
@@ -26,9 +28,7 @@ export default function InvitesSection({ invites, accounts, busy, onRevoke }: In
         一次性使用，7 天有效。创建后可随时撤销。
       </Typography>
       {invites.length === 0 ? (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          还没有创建邀请链接。
-        </Typography>
+        <EmptyState compact icon={<LinkRoundedIcon />} title="还没有创建邀请链接。" description="创建后会显示在这里，撤销记录也会保留。" />
       ) : (
         <Stack divider={<Divider flexItem />} sx={{ mt: 1 }}>
           {invites.map((invite) => {

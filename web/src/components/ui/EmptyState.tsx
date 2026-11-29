@@ -7,15 +7,17 @@ interface EmptyStateProps {
   title: string;
   description?: string;
   actions?: ReactNode;
+  /** Tighter spacing and badge for empty states nested in compact sub-lists. */
+  compact?: boolean;
 }
 
 /** Centered M3 empty-state placeholder with tonal icon badge. */
-export default function EmptyState({ icon, title, description, actions }: EmptyStateProps) {
+export default function EmptyState({ icon, title, description, actions, compact = false }: EmptyStateProps) {
   return (
     <Box
       sx={{
         textAlign: 'center',
-        py: { xs: 6, sm: 9 },
+        py: compact ? 2.5 : { xs: 6, sm: 9 },
         px: 2,
         display: 'flex',
         flexDirection: 'column',
@@ -24,29 +26,29 @@ export default function EmptyState({ icon, title, description, actions }: EmptyS
     >
       <Box
         sx={{
-          width: 72,
-          height: 72,
-          borderRadius: mdRadius.card,
+          width: compact ? 44 : 72,
+          height: compact ? 44 : 72,
+          borderRadius: compact ? mdRadius.control : mdRadius.card,
           display: 'grid',
           placeItems: 'center',
           bgcolor: 'var(--md-sys-color-primary-container)',
           color: 'var(--md-sys-color-on-primary-container)',
-          mb: 2,
-          '& .MuiSvgIcon-root': { fontSize: 36 },
+          mb: compact ? 1.5 : 2,
+          '& .MuiSvgIcon-root': { fontSize: compact ? 22 : 36 },
         }}
       >
         {icon}
       </Box>
-      <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
+      <Typography component="h2" variant={compact ? 'subtitle1' : 'h6'} sx={{ fontWeight: 600 }}>
         {title}
       </Typography>
       {description && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 420 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: compact ? 0.5 : 0.75, maxWidth: 420 }}>
           {description}
         </Typography>
       )}
       {actions && (
-        <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 2.5, flexWrap: 'wrap', justifyContent: 'center' }}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ mt: compact ? 1.5 : 2.5, flexWrap: 'wrap', justifyContent: 'center' }}>
           {actions}
         </Stack>
       )}

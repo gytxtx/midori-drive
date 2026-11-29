@@ -5,6 +5,8 @@ interface CopyFieldProps {
   value: string;
   /** TextField label; omit for an unlabeled field. */
   label?: string;
+  /** Accessible name used when no visible `label` is given; defaults to `copyLabel`. */
+  ariaLabel?: string;
   copyLabel?: string;
   /** When set, the button label switches to this after a successful copy. */
   copiedLabel?: string;
@@ -21,6 +23,7 @@ interface CopyFieldProps {
 export default function CopyField({
   value,
   label,
+  ariaLabel,
   copyLabel = '复制',
   copiedLabel,
   showCopyButton = true,
@@ -29,6 +32,7 @@ export default function CopyField({
   sx,
 }: CopyFieldProps) {
   const { copied, copy } = useCopyToClipboard();
+  const fieldName = label ? undefined : (ariaLabel ?? copyLabel);
 
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={sx}>
@@ -36,7 +40,10 @@ export default function CopyField({
         label={label}
         value={value}
         fullWidth
-        slotProps={{ input: { readOnly: true } }}
+        slotProps={{
+          input: { readOnly: true },
+          ...(fieldName ? { htmlInput: { 'aria-label': fieldName } } : {}),
+        }}
         onFocus={(event) => event.target.select()}
         sx={{ flex: 1, minWidth: 0 }}
       />

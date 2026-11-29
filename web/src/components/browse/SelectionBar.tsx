@@ -41,6 +41,8 @@ export default function SelectionBar({
 }: SelectionBarProps) {
   if (selectedEntries.length === 0) return null;
   const single = selectedEntries.length === 1 ? selectedEntries[0] : null;
+  const selectAllLabel = allSelected ? '取消全选' : '全选本页';
+  const openLabel = single?.type === 'folder' ? '打开' : '预览';
 
   return (
     <Box
@@ -80,14 +82,24 @@ export default function SelectionBar({
         onClick={onToggleSelectAll}
         sx={{ color: 'inherit', ml: 0.5, display: { xs: 'none', sm: 'inline-flex' } }}
       >
-        {allSelected ? '取消全选' : '全选本页'}
+        {selectAllLabel}
       </Button>
+      <Tooltip title={selectAllLabel}>
+        <IconButton
+          onClick={onToggleSelectAll}
+          aria-label={selectAllLabel}
+          size="small"
+          sx={{ color: 'inherit', display: { sm: 'none' }, width: 44, height: 44 }}
+        >
+          <SelectAllRoundedIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
 
       <Box sx={{ flex: 1 }} />
 
       {single && (
-        <Tooltip title={single.type === 'folder' ? '打开' : '预览'}>
-          <IconButton onClick={() => onOpen(single)} aria-label="打开" size="small" sx={{ color: 'inherit' }}>
+        <Tooltip title={openLabel}>
+          <IconButton onClick={() => onOpen(single)} aria-label={openLabel} size="small" sx={{ color: 'inherit' }}>
             <OpenInNewRoundedIcon fontSize="small" />
           </IconButton>
         </Tooltip>

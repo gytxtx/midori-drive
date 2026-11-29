@@ -31,6 +31,7 @@ interface BrowseOverlaysProps {
   deleting: boolean;
   mkdirOpen: boolean;
   folderNameInput: string;
+  mkdirError: string | null;
   creating: boolean;
   snack: { message: string; severity: 'success' | 'error'; queued?: boolean } | null;
   onCloseContextMenu: () => void;
@@ -80,6 +81,7 @@ export default function BrowseOverlays({
   deleting,
   mkdirOpen,
   folderNameInput,
+  mkdirError,
   creating,
   snack,
   onCloseContextMenu,
@@ -161,6 +163,7 @@ export default function BrowseOverlays({
         open={canManage && mkdirOpen}
         value={folderNameInput}
         creating={creating}
+        error={mkdirError}
         onChange={onFolderNameChange}
         onClose={onCloseMkdir}
         onCreate={onCreateFolder}

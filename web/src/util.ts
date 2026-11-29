@@ -67,7 +67,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
   minute: '2-digit',
 });
-const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' });
+const yearMonthDayFormatter = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 const monthDayFormatter = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' });
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -77,20 +77,23 @@ export function formatDate(iso: string | number | undefined): string {
   return Number.isNaN(date.getTime()) ? '—' : dateTimeFormatter.format(date);
 }
 
-export function formatShortDate(iso: string | undefined): string {
-  if (!iso) return '—';
+export function formatFileModifiedDate(iso: string | undefined) {
+  if (!iso) return undefined;
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '—' : shortDateFormatter.format(date);
-}
+  if (Number.isNaN(date.getTime())) return undefined;
 
-export function formatListDate(iso: string | undefined): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
   const today = new Date();
-  if (date.getFullYear() !== today.getFullYear()) return shortDateFormatter.format(date);
-  if (date.getMonth() === today.getMonth() && date.getDate() === today.getDate()) return timeFormatter.format(date);
-  return monthDayFormatter.format(date);
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const day = date.toDateString();
+
+  let label: string;
+  if (day === today.toDateString()) label = `今天 ${timeFormatter.format(date)}`;
+  else if (day === yesterday.toDateString()) label = `昨天 ${timeFormatter.format(date)}`;
+  else if (date.getFullYear() === today.getFullYear()) label = monthDayFormatter.format(date);
+  else label = yearMonthDayFormatter.format(date);
+
+  return { label, full: dateTimeFormatter.format(date), dateTime: date.toISOString() };
 }
 
 export function fileExtension(name: string): string {

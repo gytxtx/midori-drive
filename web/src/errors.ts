@@ -54,6 +54,7 @@ const messages: Record<string, string> = {
   RATE_LIMITED: '操作过于频繁，请稍后重试。',
   SHARE_PASSWORD_REQUIRED: '此分享需要密码。',
   SOURCE_CHANGED: '源文件已变更，请刷新目录后重试。',
+  SOURCE_UNAVAILABLE: '源存储位置已被卸载或删除。',
   STORAGE_SECRET_MISSING: 'STORAGE_SECRET 未配置，无法保存或读取存储凭证。',
   UNAUTHORIZED: '登录状态已失效，请重新登录。',
   UPLOAD_BUSY: '上传正在处理，请稍后重试。',
@@ -72,6 +73,14 @@ export function errorMessage(error: unknown, fallback: string, overrides?: Recor
 }
 
 /**
+ * Localizes a stored error code (for example a failed background job) through
+ * the same dictionary as live API errors, so codes never render raw.
+ */
+export function errorCodeMessage(code: string, fallback: string, overrides?: Record<string, string>): string {
+  return errorMessage(new ApiError(409, code), fallback, overrides);
+}
+
+/**
  * Context-specific wording for flows whose action makes the generic message too vague.
  * Kept here so all user-facing error copy lives in one dictionary.
  */
@@ -85,7 +94,11 @@ export const moveErrorMessages: Record<string, string> = {
 
 export const publishErrorMessages: Record<string, string> = {
   SOURCE_CHANGED: '源文件已变更，请刷新目录后重新选择。',
+  SOURCE_UNAVAILABLE: '源存储位置已被卸载或删除，请重新选择文件。',
   DESTINATION_CHANGED: '目标位置已变更，请重新确认。',
+  DESTINATION_NOT_FOUND: '目标存储位置已被卸载或删除。',
+  DESTINATION_READ_ONLY: '目标存储位置为只读，无法发布。',
+  COPY_FAILED: '复制未完成，可以重试。',
   BAD_NAME: '请输入有效的文件名。',
 };
 

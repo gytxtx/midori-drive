@@ -1,4 +1,4 @@
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
 import { useState } from 'react';
 import type { BrowseOptions, FilterKey, FolderPlacement, SortKey, SortOrder } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
@@ -86,6 +86,7 @@ export function MkdirDialog({
   open,
   value,
   creating,
+  error,
   onChange,
   onClose,
   onCreate,
@@ -93,6 +94,8 @@ export function MkdirDialog({
   open: boolean;
   value: string;
   creating: boolean;
+  /** Message from the last failed create attempt, shown inside the form. */
+  error?: string | null;
   onChange: (value: string) => void;
   onClose: () => void;
   onCreate: () => void;
@@ -101,17 +104,22 @@ export function MkdirDialog({
     <Dialog open={open} onClose={() => !creating && onClose()} fullWidth maxWidth="xs" aria-labelledby="mkdir-dialog-title">
       <DialogTitle id="mkdir-dialog-title">新建文件夹</DialogTitle>
       <DialogContent>
-        <TextField
-          autoFocus
-          fullWidth
-          label="文件夹名称"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && !creating) onCreate();
-          }}
-          sx={{ mt: 1 }}
-        />
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          <TextField
+            autoFocus
+            fullWidth
+            label="文件夹名称"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && !creating) onCreate();
+            }}
+            error={Boolean(error)}
+            helperText={error ?? undefined}
+            slotProps={error ? { htmlInput: { 'aria-invalid': true } } : undefined}
+          />
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={creating}>

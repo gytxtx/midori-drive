@@ -8,6 +8,7 @@ import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useAccountScope } from '../account-scope';
+import { mdRadius } from '../theme';
 import type { Entry, FileEntry, FileKind, Space, Stats } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
@@ -67,7 +68,7 @@ function PreviewBox({ kind, imageUrl }: { kind: FileKind; imageUrl?: string }) {
     <Box
       sx={{
         height: 156,
-        borderRadius: '20px',
+        borderRadius: mdRadius.tile,
         bgcolor: 'var(--md-sys-color-surface-container-high)',
         display: 'grid',
         placeItems: 'center',
@@ -152,7 +153,7 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind="other" />
-        <Typography component="h3" className="md-tabular" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.5 }}>
+        <Typography component="h3" variant="subtitle1" className="md-tabular" sx={{ fontWeight: 600, mb: 0.5 }}>
           已选择 {selected.length} 项
         </Typography>
         <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
@@ -193,7 +194,7 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind={kind} imageUrl={imageUrl} />
-        <Typography component="h3" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 1.5, wordBreak: 'break-word' }}>
+        <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5, wordBreak: 'break-word' }}>
           {single.name}
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2.5 }}>
@@ -258,7 +259,7 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind="folder" />
-        <Typography component="h3" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.75 }}>
+        <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 600, mb: 0.75 }}>
           {folderName}
         </Typography>
         <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
@@ -285,7 +286,7 @@ export default function DetailsPanel({
     <Box sx={{ p: 2.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography id="details-panel-title" component="h2" sx={{ fontSize: '1rem', fontWeight: 600 }}>
+          <Typography id="details-panel-title" component="h2" variant="subtitle1" sx={{ fontWeight: 600 }}>
             详情
           </Typography>
         </Box>

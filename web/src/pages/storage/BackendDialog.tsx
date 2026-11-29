@@ -17,7 +17,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { postJson, putJson } from '../../api';
 import { errorMessage } from '../../errors';
 import type { Space } from '../../types';
@@ -32,6 +32,7 @@ interface BackendDialogProps {
 
 /** Create/edit dialog for R2 and S3-compatible storage backends. */
 export default function BackendDialog({ open, backend, onClose, onSaved }: BackendDialogProps) {
+  const titleId = useId();
   const [kind, setKind] = useState<BackendKind>('s3');
   const [name, setName] = useState('');
   const [binding, setBinding] = useState<'BUCKET' | 'PRIVATE_BUCKET'>('PRIVATE_BUCKET');
@@ -124,8 +125,8 @@ export default function BackendDialog({ open, backend, onClose, onSaved }: Backe
   };
 
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{backend ? '编辑存储后端' : '添加存储后端'}</DialogTitle>
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>{backend ? '编辑存储后端' : '添加存储后端'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField

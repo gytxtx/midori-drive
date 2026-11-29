@@ -23,7 +23,7 @@ interface BrowseListingProps {
   order: SortOrder;
   folderPlacement: FolderPlacement;
   folderOpenMode: FolderOpenMode;
-  touchPointer: boolean;
+  touchSelectionMode: boolean;
   entries: Entry[];
   path: string;
   space: Space;
@@ -44,7 +44,8 @@ interface BrowseListingProps {
   readme: ReactNode;
   onOpen: (entry: Entry) => void;
   onSelect: (key: string) => void;
-  onToggleSelect: (key: string) => void;
+  onToggleSelect: (key: string, touch?: boolean) => void;
+  onSelectRange: (key: string, additive: boolean) => void;
   onOpenMenu: (entry: Entry, anchorEl: HTMLElement) => void;
   onContextMenu: (entry: Entry, position: { top: number; left: number }) => void;
   onClearFilters: () => void;
@@ -61,7 +62,7 @@ export default function BrowseListing({
   order,
   folderPlacement,
   folderOpenMode,
-  touchPointer,
+  touchSelectionMode,
   entries,
   path,
   space,
@@ -83,6 +84,7 @@ export default function BrowseListing({
   onOpen,
   onSelect,
   onToggleSelect,
+  onSelectRange,
   onOpenMenu,
   onContextMenu,
   onClearFilters,
@@ -104,11 +106,11 @@ export default function BrowseListing({
       view={view}
       folderOpenMode={folderOpenMode}
       selected={selected.has(entryKey(entry))}
-      selectionMode={selected.size > 0}
-      touchSelection={touchPointer}
+      touchSelectionMode={touchSelectionMode}
       onOpen={() => onOpen(entry)}
       onSelect={() => onSelect(entryKey(entry))}
-      onToggleSelect={() => onToggleSelect(entryKey(entry))}
+      onToggleSelect={(touch) => onToggleSelect(entryKey(entry), touch)}
+      onSelectRange={(additive) => onSelectRange(entryKey(entry), additive)}
       onOpenMenu={(anchorEl) => onOpenMenu(entry, anchorEl)}
       onContextMenu={(position) => onContextMenu(entry, position)}
     />
@@ -170,7 +172,7 @@ export default function BrowseListing({
                     </TableSortLabel>
                   </TableCell>
                 ))}
-                <TableCell className="browse-list-actions" aria-label="操作" align="center">
+                <TableCell className="browse-list-actions" aria-label="操作" align="right">
                   <BrowseSortMenu
                     sort={sort}
                     order={order}

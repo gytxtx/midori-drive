@@ -61,6 +61,18 @@ export interface UploadItem {
 
 class UploadExpired extends Error {}
 
+/** Server codes that mean the saved multipart session can no longer be resumed. */
+const INVALIDATED_UPLOAD_CODES = ['BAD_UPLOAD_TOKEN', 'DESTINATION_CHANGED', 'MOUNT_NOT_FOUND', 'SOURCE_CHANGED'];
+
+function sessionInvalidated(error: unknown): boolean {
+  return error instanceof UploadExpired || (error instanceof ApiError && INVALIDATED_UPLOAD_CODES.includes(error.code));
+}
+
+/** A failed in-flight session that should be discarded and restarted from init instead of surfacing. */
+function sessionRestartable(error: unknown): boolean {
+  return error instanceof UploadExpired || (error instanceof ApiError && error.code === 'SOURCE_CHANGED');
+}
+
 const CONCURRENCY = 2;
 const FILE_CONCURRENCY = 2;
 
@@ -118,6 +130,11 @@ function removeSaved(space: Space, key: string): void {
   }
 }
 
+/** Best-effort server-side abort so an abandoned multipart session stops billing. */
+async function abortUpload(space: Space, accountId: string | undefined, token: string): Promise<void> {
+  await postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(token)}`, accountId)).catch(() => undefined);
+}
+
 async function initUpload(
   space: Space,
   accountId: string | undefined,
@@ -173,6 +190,11 @@ async function putPart(
     );
     if (response.ok) return (await response.json()) as Part;
     if (response.status === 401) throw new UploadExpired('上传会话已过期');
+    if (response.status === 409) {
+      // The server rejects a conflicting part claim with UPLOAD_BUSY; keep the localized wording.
+      const body = (await response.json().catch(() => undefined)) as { error?: string; message?: string } | undefined;
+      throw new ApiError(409, body?.error ?? 'UPLOAD_BUSY', body?.message);
+    }
     lastError = new Error(`分片 ${partNumber} 上传失败（HTTP ${response.status}）`);
     await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
   }
@@ -203,7 +225,8 @@ async function runUpload(
       }
       saved.parts = session.parts ?? [];
     } catch (error) {
-      if (!(error instanceof ApiError) || !['BAD_UPLOAD_TOKEN', 'DESTINATION_CHANGED', 'MOUNT_NOT_FOUND'].includes(error.code)) throw error;
+      if (!sessionInvalidated(error)) throw error;
+      await abortUpload(space, accountId, saved.token);
       removeSaved(space, key);
       saved = null;
     }
@@ -391,7 +414,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             );
             break;
           } catch (error) {
-            if (attempt === 0 && error instanceof UploadExpired) {
+            if (attempt === 0 && sessionRestartable(error)) {
+              if (active.token) await abortUpload(space, accountId, active.token);
               removeSaved(space, key);
               active.token = undefined;
               continue;
@@ -440,21 +464,54 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         setNotice(`文件必须大于 0 字节，且不能超过 ${formatBytes(maxUploadBytes)}。`);
         return;
       }
-      setNotice(
-        accepted.length < files.length
-          ? `已跳过 ${files.length - accepted.length} 个空文件或超过 ${formatBytes(maxUploadBytes)} 的文件。`
-          : null,
+      // Same file dropped twice while an earlier copy is still in flight must not upload in parallel.
+      const inFlight = new Set(
+        itemsRef.current
+          .filter((item) => item.status === 'queued' || item.status === 'uploading')
+          .map((item) => storageKey(item.target.space, item.target.accountId, item.directory, item.file)),
       );
-      const next: UploadItem[] = accepted.map(({ file, relativePath }) => ({
-        id: crypto.randomUUID(),
-        file,
-        relativePath,
-        directory: parentPath(relativePath) ? joinPath(target.path, parentPath(relativePath)) : target.path,
-        target,
-        status: 'queued',
-        progress: 0,
-      }));
-      setItems((current) => [...current, ...next]);
+      const claimed = new Set<string>();
+      const next: UploadItem[] = [];
+      let alreadyQueued = 0;
+      for (const { file, relativePath } of accepted) {
+        const directory = parentPath(relativePath) ? joinPath(target.path, parentPath(relativePath)) : target.path;
+        const key = storageKey(target.space, target.accountId, directory, file);
+        if (inFlight.has(key) || claimed.has(key)) {
+          alreadyQueued += 1;
+          continue;
+        }
+        claimed.add(key);
+        next.push({
+          id: crypto.randomUUID(),
+          file,
+          relativePath,
+          directory,
+          target,
+          status: 'queued',
+          progress: 0,
+        });
+      }
+      const skipped = files.length - accepted.length;
+      const messages: string[] = [];
+      if (skipped > 0) messages.push(`已跳过 ${skipped} 个空文件或超过 ${formatBytes(maxUploadBytes)} 的文件。`);
+      if (alreadyQueued > 0) messages.push(`已跳过 ${alreadyQueued} 个已在队列中的相同文件。`);
+      setNotice(messages.length > 0 ? messages.join(' ') : null);
+      if (next.length === 0) return;
+      // Re-check against the freshest queue so a rapid second drop cannot duplicate a key.
+      setItems((current) => {
+        const pending = new Set(
+          current
+            .filter((item) => item.status === 'queued' || item.status === 'uploading')
+            .map((item) => storageKey(item.target.space, item.target.accountId, item.directory, item.file)),
+        );
+        const added = next.filter((item) => {
+          const key = storageKey(item.target.space, item.target.accountId, item.directory, item.file);
+          if (pending.has(key)) return false;
+          pending.add(key);
+          return true;
+        });
+        return added.length > 0 ? [...current, ...added] : current;
+      });
     },
     [maxUploadBytes],
   );
@@ -482,9 +539,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       const key = storageKey(space, accountId, item.directory, item.file);
       const token = active?.token ?? readSaved(space, key, item.file)?.token;
       if (token) {
-        void postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(token)}`, accountId)).catch(
-          () => undefined,
-        );
+        void abortUpload(space, accountId, token);
         removeSaved(space, key);
       }
     },

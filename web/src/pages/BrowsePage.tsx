@@ -33,8 +33,13 @@ export default function BrowsePage({ space }: { space: Space }) {
   const { enqueueFiles, openFilePicker, openFolderPicker, setActiveTarget } = useUploadQueue();
   const privateSpace = space === 'private';
   const [searchParams, setSearchParams] = useSearchParams();
-  const accountId = privateSpace ? (searchParams.get('account') ?? undefined) : undefined;
-  const foreign = Boolean(session.authenticated && session.role === 'administrator' && session.id && accountId && accountId !== session.id);
+  const requestedAccount = privateSpace ? (searchParams.get('account') ?? undefined) : undefined;
+  const administrator = session.authenticated && session.role === 'administrator';
+  // Members cannot browse another account: the server rejects every `?account=` request with 403.
+  // Ignore the parameter for them (no request is sent, no error page is rendered) and drop it from
+  // the URL below. Administrators keep the existing cross-account view unchanged.
+  const accountId = administrator ? requestedAccount : undefined;
+  const foreign = Boolean(administrator && session.id && accountId && accountId !== session.id);
   const atRoot = !(params['*'] ?? '').split('/').filter(Boolean).length;
   const canShare = privateSpace && !foreign && hasPermission(session, 'shares:manage');
   const canPublish = privateSpace && !foreign && hasPermission(session, 'publish:manage');
@@ -75,6 +80,14 @@ export default function BrowsePage({ space }: { space: Space }) {
     [searchParams, setSearchParams],
   );
 
+  // Drop a stale `?account=` for members so refreshes and shared links resolve to their own space.
+  useEffect(() => {
+    if (!requestedAccount || administrator) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('account');
+    setSearchParams(next, { replace: true });
+  }, [administrator, requestedAccount, searchParams, setSearchParams]);
+
   const { stats, reloadToken, reload } = useBrowseStats({ space, accountId, path, searching });
   const directoryScope = JSON.stringify([space, accountId, path]);
   const [filterState, setFilterState] = useState<{ scope: string; value: FilterKey }>();
@@ -110,22 +123,16 @@ export default function BrowsePage({ space }: { space: Space }) {
   const previewFiles = useMemo(() => matched.filter((entry): entry is FileEntry => entry.type === 'file'), [matched]);
   const folderCount = entries.filter((entry) => entry.type === 'folder').length;
   const fileCount = entries.length - folderCount;
-  const selection = useBrowseSelection({ entries, displayed });
+  const selection = useBrowseSelection({ scope: JSON.stringify([directoryScope, query, filter]), entries, displayed });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the directory scope changes
   useEffect(() => {
-    selection.setSelected(new Set());
     setFilterState(undefined);
     dialogs.reset();
     drag.dragDepthRef.current = 0;
     drag.setDraggingOver(false);
     window.scrollTo({ top: 0 });
   }, [directoryScope]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: query and filter intentionally drive the reset
-  useEffect(() => {
-    selection.setSelected(new Set());
-  }, [query, filter]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: paging intentionally resets on these listing inputs
   useEffect(() => {
@@ -171,7 +178,7 @@ export default function BrowsePage({ space }: { space: Space }) {
     sort,
     setSort: preferences.setSort,
     setOrder: preferences.setOrder,
-    setSelected: selection.setSelected,
+    replaceSelection: selection.replaceSelection,
     copy,
     setSnack: dialogs.setSnack,
     reload,

@@ -12,7 +12,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { postJson, putJson } from '../../api';
 import { errorMessage } from '../../errors';
 import type { Space } from '../../types';
@@ -29,6 +29,7 @@ interface MountDialogProps {
 
 /** Create/edit dialog for a mount inside one space. */
 export default function MountDialog({ open, space, mount, backends, onClose, onSaved }: MountDialogProps) {
+  const titleId = useId();
   const [name, setName] = useState('');
   const [backendId, setBackendId] = useState('');
   const [rootPrefix, setRootPrefix] = useState('');
@@ -72,8 +73,8 @@ export default function MountDialog({ open, space, mount, backends, onClose, onS
   };
 
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{mount ? '编辑存储位置' : `添加${space === 'public' ? '公开区' : '私有区'}挂载`}</DialogTitle>
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>{mount ? '编辑存储位置' : `添加${space === 'public' ? '公开区' : '私有区'}挂载`}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField

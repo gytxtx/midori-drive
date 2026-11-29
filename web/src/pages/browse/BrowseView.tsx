@@ -15,6 +15,7 @@ import FavoriteFolderButton from '../../components/FavoriteFolderButton';
 import ErrorAlert from '../../components/ui/ErrorAlert';
 import { mdRadius, mdSurface } from '../../theme';
 import type { Entry, FileEntry, Space, Stats } from '../../types';
+import { MAX_BULK_ACTIONS } from './limits';
 import type { useBrowseActions } from './useBrowseActions';
 import type { useBrowseDialogs } from './useBrowseDialogs';
 import type { useBrowsePreferences } from './useBrowsePreferences';
@@ -114,8 +115,11 @@ export default function BrowseView({
   onExitForeign,
 }: BrowseViewProps) {
   const { sort, order, folders, view, folderOpenMode, setOrder, setSort, setFolders, setView, setFolderOpenMode } = preferences;
-  const { selected, setSelected, selectedEntries, allDisplayedSelected, toggleSelectAll } = selection;
+  const { selected, selectedEntries, allDisplayedSelected, clearSelection, toggleSelectAll } = selection;
   const touchPointer = useMediaQuery('(pointer: coarse)', { noSsr: true });
+  // Single touch criterion: the selection exists and was built by touch (see `useBrowseSelection`).
+  const touchSelectionMode = selection.touch;
+  const stickySelection = touchPointer && touchSelectionMode;
   const filtered = filter !== 'all';
   const publicPartial = !privateSpace && cursor !== null;
   const previewIndex = dialogs.preview ? previewFiles.findIndex((file) => file.name === dialogs.preview?.name) : -1;
@@ -130,10 +134,23 @@ export default function BrowseView({
     privateSpace &&
     canManage &&
     selectedEntries.length > 0 &&
-    selectedEntries.length <= 100 &&
+    selectedEntries.length <= MAX_BULK_ACTIONS &&
     selectedEntries.every((entry) => entry.type === 'file' && entry.version);
   const canDeleteSelection = canManage && selectedEntries.length > 0 && selectedEntries.every((entry) => !isMountEntry(entry));
   const hasSelection = selectedEntries.length > 0;
+
+  /**
+   * Deletion sends one request per entry, so an oversized selection is refused up front with the
+   * same limit the move action uses instead of opening a dialog that would fan out hundreds of
+   * concurrent `DELETE`s at `DRIVE_STATE`.
+   */
+  const requestDelete = (items: Entry[]) => {
+    if (items.length > MAX_BULK_ACTIONS) {
+      dialogs.setSnack({ message: `一次最多删除 ${MAX_BULK_ACTIONS} 项，请分批删除。`, severity: 'error' });
+      return;
+    }
+    dialogs.openDelete(path, items);
+  };
   const summary = (
     <BrowseSummary
       error={error}
@@ -153,14 +170,14 @@ export default function BrowseView({
       allSelected={allDisplayedSelected}
       canMove={canMoveSelection}
       canDelete={canDeleteSelection}
-      sticky={touchPointer}
-      onClear={() => setSelected(new Set())}
+      sticky={stickySelection}
+      onClear={clearSelection}
       onToggleSelectAll={toggleSelectAll}
       onOpen={actions.openEntry}
       onDownload={actions.downloadEntry}
       onInfo={dialogs.openInfo}
       onMove={() => dialogs.openMove(selectedEntries as FileEntry[])}
-      onDelete={() => dialogs.openDelete(selectedEntries)}
+      onDelete={() => requestDelete(selectedEntries)}
     />
   );
 
@@ -210,15 +227,11 @@ export default function BrowseView({
             </Alert>
           )}
 
-          {touchPointer ? (
-            summary
-          ) : (
-            // Share the summary area so selecting a folder cannot move it before the second click.
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignItems: 'center', minHeight: 48, mb: 1 }}>
-              <Box sx={{ gridArea: '1 / 1', visibility: hasSelection ? 'hidden' : 'visible' }}>{summary}</Box>
-              {hasSelection && <Box sx={{ gridArea: '1 / 1' }}>{selectionBar}</Box>}
-            </Box>
-          )}
+          {/* Mouse selection shares the summary area so the folder stays under the pointer for the second click. */}
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignItems: 'center', minHeight: 48, mb: 1 }}>
+            <Box sx={{ gridArea: '1 / 1', visibility: hasSelection && !stickySelection ? 'hidden' : 'visible' }}>{summary}</Box>
+            {hasSelection && !stickySelection && <Box sx={{ gridArea: '1 / 1' }}>{selectionBar}</Box>}
+          </Box>
 
           {publicPartial && (
             <Alert
@@ -266,7 +279,7 @@ export default function BrowseView({
             />
           )}
 
-          {touchPointer && selectionBar}
+          {stickySelection && selectionBar}
 
           <Box className="visually-hidden" role="status" aria-live="polite">
             {query.trim() && !loading && !error ? `找到 ${displayed.length} 项` : ''}
@@ -284,7 +297,7 @@ export default function BrowseView({
             order={order}
             folderPlacement={folders}
             folderOpenMode={folderOpenMode}
-            touchPointer={touchPointer}
+            touchSelectionMode={touchSelectionMode}
             entries={displayed}
             path={path}
             space={space}
@@ -306,6 +319,7 @@ export default function BrowseView({
             onOpen={actions.openEntry}
             onSelect={selection.selectOnly}
             onToggleSelect={selection.toggleSelect}
+            onSelectRange={selection.selectRange}
             onOpenMenu={(entry, anchorEl) => dialogs.openContextMenu({ entry, anchorEl })}
             onContextMenu={(entry, position) => dialogs.openContextMenu({ entry, position })}
             onClearFilters={actions.clearFilters}
@@ -348,7 +362,7 @@ export default function BrowseView({
           }}
           onDelete={(items) => {
             dialogs.closeInfo();
-            dialogs.openDelete(items);
+            requestDelete(items);
           }}
           onCopyLink={(entry) => void actions.copyLink(entry)}
           onShare={canShare ? actions.shareFile : undefined}
@@ -376,10 +390,11 @@ export default function BrowseView({
         shareTarget={dialogs.shareTarget}
         publishTarget={dialogs.publishTarget}
         moveFiles={dialogs.moveFiles}
-        pendingDelete={dialogs.pendingDelete}
+        pendingDelete={dialogs.pendingDelete?.entries ?? null}
         deleting={dialogs.deleting}
         mkdirOpen={dialogs.mkdirOpen}
         folderNameInput={dialogs.folderNameInput}
+        mkdirError={dialogs.mkdirError}
         creating={dialogs.creating}
         snack={dialogs.snack}
         onCloseContextMenu={dialogs.closeContextMenu}
@@ -389,19 +404,20 @@ export default function BrowseView({
         onShare={actions.shareFile}
         onPublish={actions.publishFile}
         onMove={dialogs.openMove}
-        onToggleSelect={(entry) => selection.toggleSelect(entryKey(entry))}
+        onToggleSelect={(entry) => selection.toggleSelect(entryKey(entry), touchPointer)}
         onInfo={(entry) => {
-          setSelected(new Set([entryKey(entry)]));
+          // Keep the existing touch/mouse selection mode while narrowing to the inspected entry.
+          selection.replaceSelection([entryKey(entry)]);
           dialogs.openInfo();
         }}
-        onDelete={(entry) => dialogs.openDelete([entry])}
+        onDelete={(entry) => requestDelete([entry])}
         onClosePreview={dialogs.closePreview}
         onCloseShare={dialogs.closeShare}
         onClosePublish={dialogs.closePublish}
         onCloseMove={dialogs.closeMove}
         onMoved={() => {
           dialogs.closeMove();
-          setSelected(new Set());
+          clearSelection();
           dialogs.setSnack({ message: '文件位置已更新', severity: 'success' });
           actions.reload();
         }}

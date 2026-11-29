@@ -100,6 +100,14 @@ export default function Layout() {
     }
   }, [session.authenticated, session.mustChangePassword, pathname, navigate]);
 
+  // Server-side fallback for sessions that still carry a stale
+  // `mustChangePassword` value in the client cache.
+  useEffect(() => {
+    const onPasswordChangeRequired = () => navigate('/account?force=1', { replace: true });
+    window.addEventListener('md-password-change-required', onPasswordChangeRequired);
+    return () => window.removeEventListener('md-password-change-required', onPasswordChangeRequired);
+  }, [navigate]);
+
   useEffect(() => {
     let cancelled = false;
 

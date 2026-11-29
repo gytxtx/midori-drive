@@ -25,6 +25,8 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useAccountScope } from '../account-scope';
+import { ApiError } from '../api';
+import { errorMessage } from '../errors';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { csvPreview, readPreviewText } from '../preview-text';
 import { mdRadius } from '../theme';
@@ -32,6 +34,23 @@ import type { FileEntry, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
 import LoadingState from './ui/LoadingState';
+
+const PREVIEW_FAILED = '预览加载失败，请检查网络后重试';
+
+/** Response-level failure carrying the server error code so `errorMessage()` can translate it. */
+async function previewResponseError(response: Response): Promise<ApiError> {
+  let code = `HTTP_${response.status}`;
+  try {
+    const payload = (await response.json()) as { error?: string };
+    if (payload.error) code = payload.error;
+  } catch {
+    /* non-JSON error body: keep the status-based code */
+  }
+  return new ApiError(response.status, code);
+}
+
+/** Body read failure whose message is already user-facing Chinese. */
+class PreviewBodyError extends Error {}
 
 interface Props {
   file: (Pick<FileEntry, 'name' | 'size' | 'contentType'> & { modified?: string }) | null;
@@ -80,12 +99,22 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
     setLoading(true);
     fetch(inlineUrl, { credentials: 'same-origin', signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error('无法读取文件内容');
-        const body = await readPreviewText(response);
+        if (!response.ok) throw await previewResponseError(response);
+        try {
+          return await readPreviewText(response);
+        } catch (err) {
+          throw new PreviewBodyError(err instanceof Error && err.message ? err.message : PREVIEW_FAILED);
+        }
+      })
+      .then((body) => {
         if (!controller.signal.aborted) setText(body);
       })
-      .catch((err: Error) => {
-        if (!controller.signal.aborted) setError(err.message);
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        console.error('预览加载失败', err);
+        if (err instanceof PreviewBodyError) setError(err.message || PREVIEW_FAILED);
+        else if (err instanceof ApiError) setError(errorMessage(err, PREVIEW_FAILED));
+        else setError(PREVIEW_FAILED);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -213,7 +242,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
                 sx={{
                   borderCollapse: 'collapse',
                   width: '100%',
-                  fontSize: '0.8125rem',
+                  typography: 'body2',
                 }}
               >
                 <TableBody>
@@ -251,9 +280,9 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           sx={{
             m: 0,
             p: 2.5,
-            borderRadius: '16px',
+            borderRadius: mdRadius.control,
             bgcolor: 'var(--md-sys-color-surface-container)',
-            fontSize: 13,
+            typography: 'body2',
             lineHeight: 1.65,
             overflow: 'auto',
             maxHeight: fullScreen ? 'calc(100dvh - 130px)' : 'calc(90dvh - 140px)',

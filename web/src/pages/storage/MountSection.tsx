@@ -1,6 +1,7 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
 import { Box, Button, Divider, Stack, Typography } from '@mui/material';
+import EmptyState from '../../components/ui/EmptyState';
 import SectionCard from '../../components/ui/SectionCard';
 import StatusChip from '../../components/ui/StatusChip';
 import type { Space } from '../../types';
@@ -47,9 +48,12 @@ export default function MountSection({
       }
     >
       {!mounts.length && (
-        <Typography variant="body2" color="text.secondary">
-          还没有挂载。
-        </Typography>
+        <EmptyState
+          compact
+          icon={<StorageOutlinedIcon />}
+          title={hasCompatibleBackend ? '还没有挂载。' : '还没有可用的存储后端。'}
+          description={hasCompatibleBackend ? '点击右上角「添加挂载」把存储接入这个空间。' : '请先添加一个兼容该空间的存储后端。'}
+        />
       )}
       <Stack divider={<Divider flexItem />} spacing={1.5}>
         {mounts.map((mount) => (
