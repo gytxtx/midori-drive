@@ -4,6 +4,7 @@ import type { Entry } from '../../shared/browse';
 export type { Entry, FileEntry, FileKind, FolderEntry } from '../../shared/browse';
 
 export type Space = 'public' | 'private';
+export type FolderOpenMode = 'double-click' | 'single-click';
 
 export interface FolderShortcut {
   space: Space;

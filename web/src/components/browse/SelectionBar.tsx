@@ -14,6 +14,7 @@ interface SelectionBarProps {
   allSelected: boolean;
   canMove: boolean;
   canDelete: boolean;
+  sticky: boolean;
   onClear: () => void;
   onToggleSelectAll: () => void;
   onOpen: (entry: Entry) => void;
@@ -23,12 +24,13 @@ interface SelectionBarProps {
   onDelete: () => void;
 }
 
-/** Independent tonal selection action bar shown below the toolbar without replacing filters. */
+/** Directory selection actions shared by touch and mouse layouts. */
 export default function SelectionBar({
   selectedEntries,
   allSelected,
   canMove,
   canDelete,
+  sticky,
   onClear,
   onToggleSelectAll,
   onOpen,
@@ -46,7 +48,7 @@ export default function SelectionBar({
       aria-label="已选项目操作"
       className="md-fade-in"
       sx={{
-        position: 'sticky',
+        position: sticky ? 'sticky' : 'static',
         top: { xs: 70, md: 76 },
         zIndex: mdLayer.selectionBar,
         display: 'flex',
@@ -55,7 +57,7 @@ export default function SelectionBar({
         minHeight: 48,
         px: { xs: 0.75, sm: 1.5 },
         py: 0.5,
-        mb: 2,
+        mb: sticky ? 2 : 0,
         borderRadius: 999,
         bgcolor: 'var(--md-sys-color-secondary-container)',
         color: 'var(--md-sys-color-on-secondary-container)',

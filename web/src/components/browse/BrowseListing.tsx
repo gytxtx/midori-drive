@@ -1,8 +1,8 @@
-import { Box, Button, Skeleton, Typography, useMediaQuery } from '@mui/material';
+import { Box, Button, Skeleton, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { entryKey } from '../../browse-directory';
 import { mdRadius, mdSurface } from '../../theme';
-import type { Entry, Space } from '../../types';
+import type { Entry, FolderOpenMode, Space } from '../../types';
 import FileCard, { type ViewMode } from '../FileCard';
 import { BrowseEmptyState } from './BrowseEmptyState';
 
@@ -11,6 +11,8 @@ const fileColumns = { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(auto-fill, mi
 
 interface BrowseListingProps {
   view: ViewMode;
+  folderOpenMode: FolderOpenMode;
+  touchPointer: boolean;
   entries: Entry[];
   path: string;
   space: Space;
@@ -30,6 +32,7 @@ interface BrowseListingProps {
   canManageStorage: boolean;
   readme: ReactNode;
   onOpen: (entry: Entry) => void;
+  onSelect: (key: string) => void;
   onToggleSelect: (key: string) => void;
   onOpenMenu: (entry: Entry, anchorEl: HTMLElement) => void;
   onContextMenu: (entry: Entry, position: { top: number; left: number }) => void;
@@ -40,6 +43,8 @@ interface BrowseListingProps {
 /** Directory contents: skeleton, empty state, list rows or grouped grid, paging, and README slot. */
 export default function BrowseListing({
   view,
+  folderOpenMode,
+  touchPointer,
   entries,
   path,
   space,
@@ -59,13 +64,13 @@ export default function BrowseListing({
   canManageStorage,
   readme,
   onOpen,
+  onSelect,
   onToggleSelect,
   onOpenMenu,
   onContextMenu,
   onClearFilters,
   onLoadMore,
 }: BrowseListingProps) {
-  const touchPointer = useMediaQuery('(pointer: coarse)', { noSsr: true });
   const folders = entries.filter((entry) => entry.type === 'folder');
   const files = entries.filter((entry) => entry.type === 'file');
   const showMore = privateSpace ? Boolean(cursor) : matchedCount > displayLimit;
@@ -77,10 +82,12 @@ export default function BrowseListing({
       path={path}
       space={space}
       view={cardView}
+      folderOpenMode={folderOpenMode}
       selected={selected.has(entryKey(entry))}
       selectionMode={selected.size > 0}
       touchSelection={touchPointer}
       onOpen={() => onOpen(entry)}
+      onSelect={() => onSelect(entryKey(entry))}
       onToggleSelect={() => onToggleSelect(entryKey(entry))}
       onOpenMenu={(anchorEl) => onOpenMenu(entry, anchorEl)}
       onContextMenu={(position) => onContextMenu(entry, position)}

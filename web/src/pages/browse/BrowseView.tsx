@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Typography } from '@mui/material';
+import { Alert, Box, Button, Typography, useMediaQuery } from '@mui/material';
 import type { ReactNode } from 'react';
 import type { FilterKey } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
@@ -113,8 +113,9 @@ export default function BrowseView({
   onShowMore,
   onExitForeign,
 }: BrowseViewProps) {
-  const { sort, order, view, setOrder, setSort, setView } = preferences;
+  const { sort, order, view, folderOpenMode, setOrder, setSort, setView, setFolderOpenMode } = preferences;
   const { selected, setSelected, selectedEntries, allDisplayedSelected, toggleSelectAll } = selection;
+  const touchPointer = useMediaQuery('(pointer: coarse)', { noSsr: true });
   const filtered = filter !== 'all';
   const publicPartial = !privateSpace && cursor !== null;
   const previewIndex = dialogs.preview ? previewFiles.findIndex((file) => file.name === dialogs.preview?.name) : -1;
@@ -132,6 +133,36 @@ export default function BrowseView({
     selectedEntries.length <= 100 &&
     selectedEntries.every((entry) => entry.type === 'file' && entry.version);
   const canDeleteSelection = canManage && selectedEntries.length > 0 && selectedEntries.every((entry) => !isMountEntry(entry));
+  const hasSelection = selectedEntries.length > 0;
+  const summary = (
+    <BrowseSummary
+      error={error}
+      loading={loading}
+      filtered={filtered}
+      displayedCount={displayed.length}
+      matchedCount={matchedCount}
+      folderCount={folderCount}
+      fileCount={fileCount}
+      cursor={cursor}
+      stats={stats}
+    />
+  );
+  const selectionBar = (
+    <SelectionBar
+      selectedEntries={selectedEntries}
+      allSelected={allDisplayedSelected}
+      canMove={canMoveSelection}
+      canDelete={canDeleteSelection}
+      sticky={touchPointer}
+      onClear={() => setSelected(new Set())}
+      onToggleSelectAll={toggleSelectAll}
+      onOpen={actions.openEntry}
+      onDownload={actions.downloadEntry}
+      onInfo={dialogs.openInfo}
+      onMove={() => dialogs.openMove(selectedEntries as FileEntry[])}
+      onDelete={() => dialogs.openDelete(selectedEntries)}
+    />
+  );
 
   return (
     <Box sx={{ px: { xs: 0, md: 3 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 2.5 } }}>
@@ -179,17 +210,15 @@ export default function BrowseView({
             </Alert>
           )}
 
-          <BrowseSummary
-            error={error}
-            loading={loading}
-            filtered={filtered}
-            displayedCount={displayed.length}
-            matchedCount={matchedCount}
-            folderCount={folderCount}
-            fileCount={fileCount}
-            cursor={cursor}
-            stats={stats}
-          />
+          {touchPointer ? (
+            summary
+          ) : (
+            // Share the summary area so selecting a folder cannot move it before the second click.
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignItems: 'center', minHeight: 48, mb: 1 }}>
+              <Box sx={{ gridArea: '1 / 1', visibility: hasSelection ? 'hidden' : 'visible' }}>{summary}</Box>
+              {hasSelection && <Box sx={{ gridArea: '1 / 1' }}>{selectionBar}</Box>}
+            </Box>
+          )}
 
           {publicPartial && (
             <Alert
@@ -218,6 +247,7 @@ export default function BrowseView({
               sort={sort}
               order={order}
               view={view}
+              folderOpenMode={folderOpenMode}
               infoOpen={dialogs.infoOpen}
               canUpload={canUpload}
               canManage={canManage}
@@ -225,6 +255,7 @@ export default function BrowseView({
               onSortChange={actions.chooseSort}
               onToggleOrder={() => setOrder((current) => (current === 'asc' ? 'desc' : 'asc'))}
               onViewChange={setView}
+              onFolderOpenModeChange={setFolderOpenMode}
               onToggleInfo={dialogs.toggleInfo}
               onRefresh={actions.reload}
               onOpenMobileOptions={dialogs.openMobileOptions}
@@ -234,19 +265,7 @@ export default function BrowseView({
             />
           )}
 
-          <SelectionBar
-            selectedEntries={selectedEntries}
-            allSelected={allDisplayedSelected}
-            canMove={canMoveSelection}
-            canDelete={canDeleteSelection}
-            onClear={() => setSelected(new Set())}
-            onToggleSelectAll={toggleSelectAll}
-            onOpen={actions.openEntry}
-            onDownload={actions.downloadEntry}
-            onInfo={dialogs.openInfo}
-            onMove={() => dialogs.openMove(selectedEntries as FileEntry[])}
-            onDelete={() => dialogs.openDelete(selectedEntries)}
-          />
+          {touchPointer && selectionBar}
 
           <Box className="visually-hidden" role="status" aria-live="polite">
             {query.trim() && !loading && !error ? `找到 ${displayed.length} 项` : ''}
@@ -260,6 +279,8 @@ export default function BrowseView({
 
           <BrowseListing
             view={view}
+            folderOpenMode={folderOpenMode}
+            touchPointer={touchPointer}
             entries={displayed}
             path={path}
             space={space}
@@ -279,6 +300,7 @@ export default function BrowseView({
             canManageStorage={canManageStorage}
             readme={readme}
             onOpen={actions.openEntry}
+            onSelect={selection.selectOnly}
             onToggleSelect={selection.toggleSelect}
             onOpenMenu={(entry, anchorEl) => dialogs.openContextMenu({ entry, anchorEl })}
             onContextMenu={(entry, position) => dialogs.openContextMenu({ entry, position })}

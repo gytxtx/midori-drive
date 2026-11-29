@@ -87,6 +87,7 @@
 |---|---|
 | `md-mode` | `light` / `dark` |
 | `md-view` / `md-sort` / `md-order` | 浏览视图与排序偏好 |
+| `md-folder-open` | 桌面文件夹打开方式（`double-click` / `single-click`），默认双击打开 |
 | `md-total-stats` | 公开区根统计缓存（10 分钟） |
 | `md-upload:*` / `md-private-upload:*` | 上传断点续传 |
 | `md-logout` | 跨标签页登出信号 |

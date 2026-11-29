@@ -3,7 +3,7 @@ import { Box, ButtonBase, Card, Checkbox, IconButton, List, ListItem, ListItemBu
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { mdRadius, mdSurface, motionAllowed } from '../theme';
-import type { Entry, Space } from '../types';
+import type { Entry, FolderOpenMode, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
 
@@ -14,10 +14,12 @@ interface Props {
   path: string;
   space: Space;
   view: ViewMode;
+  folderOpenMode: FolderOpenMode;
   selected: boolean;
   selectionMode: boolean;
   touchSelection?: boolean;
   onOpen: () => void;
+  onSelect: () => void;
   onToggleSelect: () => void;
   onOpenMenu: (anchorEl: HTMLElement) => void;
   onContextMenu: (position: { top: number; left: number }) => void;
@@ -41,10 +43,12 @@ export default function FileCard({
   path,
   space,
   view,
+  folderOpenMode,
   selected,
   selectionMode,
   touchSelection = false,
   onOpen,
+  onSelect,
   onToggleSelect,
   onOpenMenu,
   onContextMenu,
@@ -52,6 +56,7 @@ export default function FileCard({
   const accountId = useAccountScope();
   const [imageFailed, setImageFailed] = useState(false);
   const press = useRef<{ pointerId: number; x: number; y: number; timer: number } | null>(null);
+  const lastPointerType = useRef('');
   const suppressClick = useRef(false);
   const folder = entry.type === 'folder';
   const fileTile = view === 'grid' && !folder;
@@ -83,6 +88,7 @@ export default function FileCard({
 
   const startPress = (event: PointerEvent<HTMLButtonElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
+    lastPointerType.current = event.pointerType;
     suppressClick.current = false;
     if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
     const { pointerId, clientX: x, clientY: y } = event;
@@ -114,8 +120,23 @@ export default function FileCard({
       suppressClick.current = false;
       return;
     }
-    if (touchSelectionMode) onToggleSelect();
-    else onOpen();
+    if (touchSelectionMode) {
+      onToggleSelect();
+      return;
+    }
+
+    const mouseClick = event.detail > 0 && (lastPointerType.current ? lastPointerType.current === 'mouse' : !touchSelection);
+    if (folder && mouseClick) {
+      if (event.ctrlKey || event.metaKey) {
+        onToggleSelect();
+        return;
+      }
+      if (folderOpenMode === 'double-click' && event.detail !== 2) {
+        onSelect();
+        return;
+      }
+    }
+    onOpen();
   };
 
   const entryButtonProps = {

@@ -8,9 +8,10 @@ import type { Entry } from '@/types';
 function renderCard(
   entry: Entry,
   view: 'grid' | 'list',
-  selection?: Partial<Pick<ComponentProps<typeof FileCard>, 'selected' | 'selectionMode' | 'touchSelection'>>,
+  options?: Partial<Pick<ComponentProps<typeof FileCard>, 'selected' | 'selectionMode' | 'touchSelection' | 'folderOpenMode'>>,
 ) {
   const onOpen = vi.fn();
+  const onSelect = vi.fn();
   const onToggleSelect = vi.fn();
   const onOpenMenu = vi.fn();
   const onContextMenu = vi.fn();
@@ -20,16 +21,18 @@ function renderCard(
       path="docs"
       space="public"
       view={view}
+      folderOpenMode="double-click"
       selected={false}
       selectionMode={false}
       onOpen={onOpen}
+      onSelect={onSelect}
       onToggleSelect={onToggleSelect}
       onOpenMenu={onOpenMenu}
       onContextMenu={onContextMenu}
-      {...selection}
+      {...options}
     />,
   );
-  return { onOpen, onToggleSelect, onOpenMenu, onContextMenu };
+  return { onOpen, onSelect, onToggleSelect, onOpenMenu, onContextMenu };
 }
 
 const file: Entry = { type: 'file', name: 'report.txt', size: 12, modified: '2026-01-01T00:00:00Z', contentType: 'text/plain' };
@@ -73,6 +76,55 @@ describe.each(['grid', 'list'] as const)('FileCard in %s view', (view) => {
     screen.getByRole('button', { name: '打开文件 report.txt' }).focus();
     await user.keyboard('{Shift>}{F10}{/Shift}');
     expect(onContextMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects a folder on one click and opens it on a double-click or keyboard activation', async () => {
+    const user = userEvent.setup();
+    const { onOpen, onSelect, onToggleSelect } = renderCard(folder, view);
+    const open = screen.getByRole('button', { name: '打开文件夹 archive' });
+
+    await user.click(open);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onToggleSelect).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+
+    await user.dblClick(open);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    await user.keyboard('{Enter}');
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['double-click', 'single-click'] as const)('toggles folder selection with Ctrl and Command in %s mode', (folderOpenMode) => {
+    const { onOpen, onSelect, onToggleSelect } = renderCard(folder, view, { folderOpenMode });
+    const open = screen.getByRole('button', { name: '打开文件夹 archive' });
+
+    fireEvent.click(open, { detail: 1, ctrlKey: true });
+    fireEvent.click(open, { detail: 1, metaKey: true });
+
+    expect(onToggleSelect).toHaveBeenCalledTimes(2);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('opens a folder with one mouse click when configured', async () => {
+    const user = userEvent.setup();
+    const { onOpen, onSelect } = renderCard(folder, view, { folderOpenMode: 'single-click' });
+
+    await user.click(screen.getByRole('button', { name: '打开文件夹 archive' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('opens a folder with a touch tap even when the primary pointer is a mouse', () => {
+    const { onOpen, onSelect } = renderCard(folder, view);
+    const open = screen.getByRole('button', { name: '打开文件夹 archive' });
+
+    fireEvent.pointerDown(open, touch);
+    fireEvent.pointerUp(open, touch);
+    fireEvent.click(open, { detail: 1 });
+
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it.each([file, folder])('exposes a selected desktop entry without rendering a checkbox for $name', (entry) => {

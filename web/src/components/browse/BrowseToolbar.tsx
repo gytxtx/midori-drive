@@ -6,6 +6,7 @@ import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutl
 import DriveFolderUploadOutlinedIcon from '@mui/icons-material/DriveFolderUploadOutlined';
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import MouseOutlinedIcon from '@mui/icons-material/MouseOutlined';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
@@ -14,6 +15,7 @@ import { Box, Button, Divider, IconButton, Menu, MenuItem, ToggleButton, ToggleB
 import { useState } from 'react';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
 import { mdRadius, mdSurface } from '../../theme';
+import type { FolderOpenMode } from '../../types';
 import type { ViewMode } from '../FileCard';
 
 export const BROWSE_FILTERS: { key: FilterKey; label: string }[] = [
@@ -29,11 +31,17 @@ export const BROWSE_FILTERS: { key: FilterKey; label: string }[] = [
 export const SORT_LABELS: Record<SortKey, string> = { name: '名称', modified: '时间', size: '大小' };
 export const SORT_KEYS: SortKey[] = ['name', 'modified', 'size'];
 
+const folderOpenModes: { value: FolderOpenMode; label: string }[] = [
+  { value: 'double-click', label: '双击打开' },
+  { value: 'single-click', label: '单击打开' },
+];
+
 interface BrowseToolbarProps {
   filter: FilterKey;
   sort: SortKey;
   order: SortOrder;
   view: ViewMode;
+  folderOpenMode: FolderOpenMode;
   infoOpen: boolean;
   canUpload: boolean;
   canManage: boolean;
@@ -41,6 +49,7 @@ interface BrowseToolbarProps {
   onSortChange: (key: SortKey) => void;
   onToggleOrder: () => void;
   onViewChange: (view: ViewMode) => void;
+  onFolderOpenModeChange: (mode: FolderOpenMode) => void;
   onToggleInfo: () => void;
   onRefresh: () => void;
   onOpenMobileOptions: () => void;
@@ -49,12 +58,13 @@ interface BrowseToolbarProps {
   onOpenMkdir: () => void;
 }
 
-/** Directory filter chips, sort menu, view switcher, and mobile '+ 新建' action. */
+/** Directory filters and browsing controls. */
 export default function BrowseToolbar({
   filter,
   sort,
   order,
   view,
+  folderOpenMode,
   infoOpen,
   canUpload,
   canManage,
@@ -62,6 +72,7 @@ export default function BrowseToolbar({
   onSortChange,
   onToggleOrder,
   onViewChange,
+  onFolderOpenModeChange,
   onToggleInfo,
   onRefresh,
   onOpenMobileOptions,
@@ -70,6 +81,7 @@ export default function BrowseToolbar({
   onOpenMkdir,
 }: BrowseToolbarProps) {
   const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
+  const [folderOpenModeAnchor, setFolderOpenModeAnchor] = useState<HTMLElement | null>(null);
   const [mobileNewAnchor, setMobileNewAnchor] = useState<HTMLElement | null>(null);
 
   return (
@@ -208,6 +220,19 @@ export default function BrowseToolbar({
             </ToggleButton>
           </ToggleButtonGroup>
 
+          <Tooltip title="文件夹打开方式">
+            <IconButton
+              size="small"
+              aria-label="文件夹打开方式"
+              aria-haspopup="menu"
+              aria-expanded={Boolean(folderOpenModeAnchor)}
+              onClick={(event) => setFolderOpenModeAnchor(event.currentTarget)}
+              sx={{ '@media (pointer: coarse)': { display: 'none' } }}
+            >
+              <MouseOutlinedIcon sx={{ fontSize: 20 }} />
+            </IconButton>
+          </Tooltip>
+
           <Tooltip title="刷新">
             <IconButton onClick={onRefresh} aria-label="刷新" size="small">
               <RefreshRoundedIcon sx={{ fontSize: 20 }} />
@@ -265,6 +290,31 @@ export default function BrowseToolbar({
           <Box sx={{ flex: 1 }}>{order === 'asc' ? '改为降序' : '改为升序'}</Box>
           {order === 'asc' ? <ArrowDownwardRoundedIcon fontSize="small" /> : <ArrowUpwardRoundedIcon fontSize="small" />}
         </MenuItem>
+      </Menu>
+
+      <Menu
+        anchorEl={folderOpenModeAnchor}
+        open={Boolean(folderOpenModeAnchor)}
+        onClose={() => setFolderOpenModeAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ list: { 'aria-label': '文件夹打开方式' } }}
+      >
+        {folderOpenModes.map(({ value, label }) => (
+          <MenuItem
+            key={value}
+            role="menuitemradio"
+            aria-checked={folderOpenMode === value}
+            selected={folderOpenMode === value}
+            onClick={() => {
+              onFolderOpenModeChange(value);
+              setFolderOpenModeAnchor(null);
+            }}
+          >
+            <Box sx={{ flex: 1 }}>{label}</Box>
+            {folderOpenMode === value && <CheckRoundedIcon fontSize="small" />}
+          </MenuItem>
+        ))}
       </Menu>
 
       <Menu

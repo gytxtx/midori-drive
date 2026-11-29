@@ -9,6 +9,10 @@ export function useBrowseSelection({ entries, displayed }: { entries: Entry[]; d
   const selectedEntries = useMemo(() => entries.filter((entry) => selected.has(entryKey(entry))), [entries, selected]);
   const allDisplayedSelected = displayed.length > 0 && displayed.every((entry) => selected.has(entryKey(entry)));
 
+  const selectOnly = (key: string) => {
+    setSelected((current) => (current.size === 1 && current.has(key) ? current : new Set([key])));
+  };
+
   const toggleSelect = (key: string) => {
     setSelected((current) => {
       const next = new Set(current);
@@ -26,5 +30,5 @@ export function useBrowseSelection({ entries, displayed }: { entries: Entry[]; d
     }
   };
 
-  return { selected, setSelected, selectedEntries, allDisplayedSelected, toggleSelect, toggleSelectAll };
+  return { selected, setSelected, selectedEntries, allDisplayedSelected, selectOnly, toggleSelect, toggleSelectAll };
 }
