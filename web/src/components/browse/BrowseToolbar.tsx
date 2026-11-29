@@ -1,6 +1,4 @@
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
-import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
-import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
 import DriveFolderUploadOutlinedIcon from '@mui/icons-material/DriveFolderUploadOutlined';
@@ -11,12 +9,13 @@ import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded';
-import { Box, Button, Divider, IconButton, Menu, MenuItem, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material';
+import { Box, Button, IconButton, Menu, MenuItem, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material';
 import { useState } from 'react';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
 import { mdRadius, mdSurface } from '../../theme';
 import type { FolderOpenMode } from '../../types';
 import type { ViewMode } from '../FileCard';
+import BrowseSortMenu, { SORT_LABELS } from './BrowseSortMenu';
 
 export const BROWSE_FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: '全部' },
@@ -28,9 +27,6 @@ export const BROWSE_FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'archive', label: '压缩包' },
 ];
 
-export const SORT_LABELS: Record<SortKey, string> = { name: '名称', modified: '时间', size: '大小' };
-export const SORT_KEYS: SortKey[] = ['name', 'modified', 'size'];
-
 const folderOpenModes: { value: FolderOpenMode; label: string }[] = [
   { value: 'double-click', label: '双击打开' },
   { value: 'single-click', label: '单击打开' },
@@ -40,6 +36,7 @@ interface BrowseToolbarProps {
   filter: FilterKey;
   sort: SortKey;
   order: SortOrder;
+  showSort: boolean;
   view: ViewMode;
   folderOpenMode: FolderOpenMode;
   infoOpen: boolean;
@@ -47,7 +44,7 @@ interface BrowseToolbarProps {
   canManage: boolean;
   onFilterChange: (next: FilterKey) => void;
   onSortChange: (key: SortKey) => void;
-  onToggleOrder: () => void;
+  onOrderChange: (order: SortOrder) => void;
   onViewChange: (view: ViewMode) => void;
   onFolderOpenModeChange: (mode: FolderOpenMode) => void;
   onToggleInfo: () => void;
@@ -63,6 +60,7 @@ export default function BrowseToolbar({
   filter,
   sort,
   order,
+  showSort,
   view,
   folderOpenMode,
   infoOpen,
@@ -70,7 +68,7 @@ export default function BrowseToolbar({
   canManage,
   onFilterChange,
   onSortChange,
-  onToggleOrder,
+  onOrderChange,
   onViewChange,
   onFolderOpenModeChange,
   onToggleInfo,
@@ -80,7 +78,6 @@ export default function BrowseToolbar({
   onUploadFolder,
   onOpenMkdir,
 }: BrowseToolbarProps) {
-  const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
   const [folderOpenModeAnchor, setFolderOpenModeAnchor] = useState<HTMLElement | null>(null);
   const [mobileNewAnchor, setMobileNewAnchor] = useState<HTMLElement | null>(null);
 
@@ -169,26 +166,11 @@ export default function BrowseToolbar({
         </Box>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0, ml: 'auto' }}>
-          <Button
-            size="small"
-            variant="text"
-            onClick={(event) => setSortAnchor(event.currentTarget)}
-            aria-label={`排序：${SORT_LABELS[sort]}，${order === 'asc' ? '升序' : '降序'}`}
-            aria-haspopup="menu"
-            aria-expanded={Boolean(sortAnchor)}
-            endIcon={order === 'asc' ? <ArrowUpwardRoundedIcon /> : <ArrowDownwardRoundedIcon />}
-            sx={{
-              display: { xs: 'none', md: 'inline-flex' },
-              minHeight: 36,
-              '@media (pointer: coarse)': { minHeight: 44 },
-              px: 1.75,
-              color: 'text.secondary',
-              flexShrink: 0,
-              '& svg': { fontSize: 16 },
-            }}
-          >
-            {SORT_LABELS[sort]}
-          </Button>
+          {showSort && (
+            <Box sx={{ display: { xs: 'none', md: 'block' } }}>
+              <BrowseSortMenu sort={sort} order={order} onSortChange={onSortChange} onOrderChange={onOrderChange} />
+            </Box>
+          )}
 
           <ToggleButtonGroup
             exclusive
@@ -256,41 +238,6 @@ export default function BrowseToolbar({
           </Tooltip>
         </Box>
       </Box>
-
-      <Menu
-        anchorEl={sortAnchor}
-        open={Boolean(sortAnchor)}
-        onClose={() => setSortAnchor(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ list: { 'aria-label': '排序方式' } }}
-      >
-        {SORT_KEYS.map((key) => (
-          <MenuItem
-            key={key}
-            selected={sort === key}
-            onClick={() => {
-              onSortChange(key);
-              setSortAnchor(null);
-            }}
-          >
-            <Box sx={{ flex: 1 }}>{SORT_LABELS[key]}</Box>
-            {sort === key &&
-              (order === 'asc' ? <ArrowUpwardRoundedIcon fontSize="small" /> : <ArrowDownwardRoundedIcon fontSize="small" />)}
-            {sort !== key && <CheckRoundedIcon fontSize="small" sx={{ opacity: 0 }} />}
-          </MenuItem>
-        ))}
-        <Divider sx={{ my: 0.5 }} />
-        <MenuItem
-          onClick={() => {
-            onToggleOrder();
-            setSortAnchor(null);
-          }}
-        >
-          <Box sx={{ flex: 1 }}>{order === 'asc' ? '改为降序' : '改为升序'}</Box>
-          {order === 'asc' ? <ArrowDownwardRoundedIcon fontSize="small" /> : <ArrowUpwardRoundedIcon fontSize="small" />}
-        </MenuItem>
-      </Menu>
 
       <Menu
         anchorEl={folderOpenModeAnchor}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { SortKey, SortOrder } from '../../../../shared/browse';
+import type { FolderPlacement, SortKey, SortOrder } from '../../../../shared/browse';
 import type { ViewMode } from '../../components/FileCard';
 import type { FolderOpenMode } from '../../types';
 
@@ -24,6 +24,9 @@ function initialFolderOpenMode(): FolderOpenMode {
 export function useBrowsePreferences() {
   const [sort, setSort] = useState<SortKey>(initialSort);
   const [order, setOrder] = useState<SortOrder>(initialOrder);
+  const [folders, setFolders] = useState<FolderPlacement>(() =>
+    localStorage.getItem('md-folder-placement') === 'mixed' ? 'mixed' : 'first',
+  );
   const [view, setView] = useState<ViewMode>(initialView);
   const [folderOpenMode, setFolderOpenMode] = useState<FolderOpenMode>(initialFolderOpenMode);
 
@@ -34,11 +37,12 @@ export function useBrowsePreferences() {
   useEffect(() => {
     localStorage.setItem('md-sort', sort);
     localStorage.setItem('md-order', order);
-  }, [sort, order]);
+    localStorage.setItem('md-folder-placement', folders);
+  }, [sort, order, folders]);
 
   useEffect(() => {
     localStorage.setItem('md-folder-open', folderOpenMode);
   }, [folderOpenMode]);
 
-  return { sort, setSort, order, setOrder, view, setView, folderOpenMode, setFolderOpenMode };
+  return { sort, setSort, order, setOrder, folders, setFolders, view, setView, folderOpenMode, setFolderOpenMode };
 }

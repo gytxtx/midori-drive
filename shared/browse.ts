@@ -11,8 +11,9 @@ export type FileEntry = {
 export type FileKind = 'folder' | 'image' | 'video' | 'audio' | 'markdown' | 'text' | 'pdf' | 'archive' | 'apk' | 'other';
 export type SortKey = 'name' | 'modified' | 'size';
 export type SortOrder = 'asc' | 'desc';
+export type FolderPlacement = 'first' | 'mixed';
 export type FilterKey = 'all' | 'folder' | 'image' | 'video' | 'audio' | 'doc' | 'archive';
-export type BrowseOptions = { sort: SortKey; order: SortOrder; filter: FilterKey };
+export type BrowseOptions = { sort: SortKey; order: SortOrder; filter: FilterKey; folders?: FolderPlacement };
 export type EntryPosition = { type: Entry['type']; name: string; size?: number; modified?: string };
 
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
@@ -21,16 +22,17 @@ function compareNames(a: string, b: string): number {
   return collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-export function compareEntries(a: EntryPosition, b: EntryPosition, { sort, order }: BrowseOptions): number {
-  if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+export function compareEntries(a: EntryPosition, b: EntryPosition, { sort, order, folders }: BrowseOptions): number {
+  const byType = a.type === b.type ? 0 : a.type === 'folder' ? -1 : 1;
+  if (byType && folders !== 'mixed') return byType;
   const direction = order === 'asc' ? 1 : -1;
-  if (sort === 'name') return compareNames(a.name, b.name) * direction;
-  if (a.type === 'file') {
+  if (sort === 'name') return compareNames(a.name, b.name) * direction || byType;
+  if (a.type === 'file' || b.type === 'file') {
     const difference =
       sort === 'size' ? (a.size ?? 0) - (b.size ?? 0) : (Date.parse(a.modified ?? '') || 0) - (Date.parse(b.modified ?? '') || 0);
     if (difference) return difference * direction;
   }
-  return compareNames(a.name, b.name);
+  return compareNames(a.name, b.name) || byType;
 }
 
 export function fileKind(name: string, contentType?: string | null): FileKind {

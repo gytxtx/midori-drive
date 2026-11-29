@@ -25,9 +25,11 @@ export function browseOptions(params: URLSearchParams): BrowseOptions {
   const sort = params.get('sort') ?? 'name';
   const order = params.get('order') ?? 'asc';
   const filter = params.get('filter') ?? 'all';
+  const folders = params.get('folders') ?? 'first';
   if (
     (sort !== 'name' && sort !== 'modified' && sort !== 'size') ||
     (order !== 'asc' && order !== 'desc') ||
+    (folders !== 'first' && folders !== 'mixed') ||
     (filter !== 'all' &&
       filter !== 'folder' &&
       filter !== 'image' &&
@@ -38,7 +40,7 @@ export function browseOptions(params: URLSearchParams): BrowseOptions {
   ) {
     throw new HttpError(400, 'BAD_BROWSE_OPTIONS');
   }
-  return { sort, order, filter };
+  return { sort, order, filter, ...(folders === 'mixed' && { folders }) };
 }
 
 export async function readBrowseCursor<T>(env: Env, scope: string, raw: string | null): Promise<T | null> {

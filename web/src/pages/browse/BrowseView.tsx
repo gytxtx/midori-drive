@@ -113,7 +113,7 @@ export default function BrowseView({
   onShowMore,
   onExitForeign,
 }: BrowseViewProps) {
-  const { sort, order, view, folderOpenMode, setOrder, setSort, setView, setFolderOpenMode } = preferences;
+  const { sort, order, folders, view, folderOpenMode, setOrder, setSort, setFolders, setView, setFolderOpenMode } = preferences;
   const { selected, setSelected, selectedEntries, allDisplayedSelected, toggleSelectAll } = selection;
   const touchPointer = useMediaQuery('(pointer: coarse)', { noSsr: true });
   const filtered = filter !== 'all';
@@ -246,6 +246,7 @@ export default function BrowseView({
               filter={filter}
               sort={sort}
               order={order}
+              showSort={view === 'grid' || (!loading && displayed.length === 0)}
               view={view}
               folderOpenMode={folderOpenMode}
               infoOpen={dialogs.infoOpen}
@@ -253,7 +254,7 @@ export default function BrowseView({
               canManage={canManage}
               onFilterChange={setFilter}
               onSortChange={actions.chooseSort}
-              onToggleOrder={() => setOrder((current) => (current === 'asc' ? 'desc' : 'asc'))}
+              onOrderChange={setOrder}
               onViewChange={setView}
               onFolderOpenModeChange={setFolderOpenMode}
               onToggleInfo={dialogs.toggleInfo}
@@ -279,6 +280,9 @@ export default function BrowseView({
 
           <BrowseListing
             view={view}
+            sort={sort}
+            order={order}
+            folderPlacement={folders}
             folderOpenMode={folderOpenMode}
             touchPointer={touchPointer}
             entries={displayed}
@@ -305,16 +309,20 @@ export default function BrowseView({
             onOpenMenu={(entry, anchorEl) => dialogs.openContextMenu({ entry, anchorEl })}
             onContextMenu={(entry, position) => dialogs.openContextMenu({ entry, position })}
             onClearFilters={actions.clearFilters}
+            onSortChange={actions.chooseSort}
+            onOrderChange={setOrder}
+            onFolderPlacementChange={setFolders}
             onLoadMore={onShowMore}
           />
 
           {dialogs.mobileOptionsOpen && (
             <BrowseOptionsDialog
-              options={{ sort, order, filter }}
+              options={{ sort, order, filter, ...(view === 'list' && { folders }) }}
               onClose={dialogs.closeMobileOptions}
               onApply={(options) => {
                 setSort(options.sort);
                 setOrder(options.order);
+                if (options.folders) setFolders(options.folders);
                 setFilter(options.filter);
                 dialogs.closeMobileOptions();
               }}

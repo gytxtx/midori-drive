@@ -60,28 +60,37 @@ export function formatBytes(bytes: number | undefined): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
+const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' });
+const monthDayFormatter = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' });
+const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
 export function formatDate(iso: string | number | undefined): string {
   if (iso === undefined) return '—';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  return Number.isNaN(date.getTime()) ? '—' : dateTimeFormatter.format(date);
 }
 
 export function formatShortDate(iso: string | undefined): string {
   if (!iso) return '—';
   const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '—' : shortDateFormatter.format(date);
+}
+
+export function formatListDate(iso: string | undefined): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  }).format(date);
+  const today = new Date();
+  if (date.getFullYear() !== today.getFullYear()) return shortDateFormatter.format(date);
+  if (date.getMonth() === today.getMonth() && date.getDate() === today.getDate()) return timeFormatter.format(date);
+  return monthDayFormatter.format(date);
 }
 
 export function fileExtension(name: string): string {

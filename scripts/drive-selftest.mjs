@@ -1501,6 +1501,7 @@ test('drive authorization and background publishing', async (t) => {
       Array.from({ length: 35 }, (_, index) => `${120 + index}.txt`),
     );
     assert.equal(more.cursor, null);
+    assert.deepEqual((await browse(`${browseRoute}&folders=first${pageCursor}`)).entries, more.entries);
     await request(browseRoute + '&order=desc' + pageCursor, 400, { cookie: owner });
     const largestFirst = await browse(browseRoute + '&sort=size&order=desc');
     assert.equal(largestFirst.entries[0].name, `${batchSize - 1}.txt`);
@@ -1509,6 +1510,19 @@ test('drive authorization and background publishing', async (t) => {
       folders.entries.map(({ name }) => name),
       ['archive', 'new-folder'],
     );
+
+    await request('/api/private/mkdir', 200, options(owner, { path: 'restore/archive', name: '119' }));
+    const mixedRoute = '/api/private/list?path=restore/archive&browse=1';
+    const mixedPage = await browse(`${mixedRoute}&folders=mixed`);
+    assert.deepEqual(mixedPage.entries.at(-1), { type: 'folder', name: '119' });
+    const mixedCursor = `&cursor=${encodeURIComponent(mixedPage.cursor)}`;
+    const mixedMore = await browse(`${mixedRoute}&folders=mixed${mixedCursor}`);
+    assert.deepEqual(
+      mixedMore.entries.map(({ name }) => name),
+      Array.from({ length: batchSize - 119 }, (_, index) => `${119 + index}.txt`),
+    );
+    assert.equal(mixedMore.cursor, null);
+    await request(mixedRoute + mixedCursor, 400, { cookie: owner });
 
     const searchRoute = '/api/private/search?path=restore/archive&q=txt';
     const firstSearch = await browse(searchRoute);

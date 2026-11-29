@@ -15,7 +15,7 @@ function renderCard(
   const onToggleSelect = vi.fn();
   const onOpenMenu = vi.fn();
   const onContextMenu = vi.fn();
-  render(
+  const card = (
     <FileCard
       entry={entry}
       path="docs"
@@ -30,7 +30,16 @@ function renderCard(
       onOpenMenu={onOpenMenu}
       onContextMenu={onContextMenu}
       {...options}
-    />,
+    />
+  );
+  render(
+    view === 'list' ? (
+      <table>
+        <tbody>{card}</tbody>
+      </table>
+    ) : (
+      card
+    ),
   );
   return { onOpen, onSelect, onToggleSelect, onOpenMenu, onContextMenu };
 }

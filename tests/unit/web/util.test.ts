@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   browseUrl,
   driveApi,
@@ -7,6 +7,7 @@ import {
   fileUrl,
   formatBytes,
   formatDate,
+  formatListDate,
   formatShortDate,
   isPreviewable,
   joinPath,
@@ -119,6 +120,8 @@ describe('formatDate helpers', () => {
     expect(formatDate('not-a-date')).toBe('—');
     expect(formatShortDate(undefined)).toBe('—');
     expect(formatShortDate('not-a-date')).toBe('—');
+    expect(formatListDate(undefined)).toBe('—');
+    expect(formatListDate('not-a-date')).toBe('—');
   });
 
   it('formats valid dates with the zh-CN locale', () => {
@@ -126,6 +129,17 @@ describe('formatDate helpers', () => {
     expect(formatDate(0)).not.toBe('—');
     expect(formatShortDate('2024-01-02')).toContain('2024');
     expect(formatShortDate('2024-01-02')).not.toBe('—');
+  });
+
+  it('uses local time for today and includes the year only for dates outside this year', () => {
+    vi.setSystemTime(new Date(2026, 10, 29, 18));
+    try {
+      expect(formatListDate(new Date(2026, 10, 29, 13, 40).toISOString())).toBe('13:40');
+      expect(formatListDate(new Date(2026, 7, 11).toISOString())).toBe('8月11日');
+      expect(formatListDate(new Date(2025, 9, 14).toISOString())).toBe('2025年10月14日');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

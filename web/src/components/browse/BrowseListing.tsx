@@ -1,16 +1,27 @@
-import { Box, Button, Skeleton, Typography } from '@mui/material';
+import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
+import { Box, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import type { FolderPlacement, SortKey, SortOrder } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
-import { mdRadius, mdSurface } from '../../theme';
+import { mdRadius } from '../../theme';
 import type { Entry, FolderOpenMode, Space } from '../../types';
 import FileCard, { type ViewMode } from '../FileCard';
 import { BrowseEmptyState } from './BrowseEmptyState';
+import BrowseSortMenu, { SORT_LABELS } from './BrowseSortMenu';
 
 const folderColumns = { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(auto-fill, minmax(210px, 1fr))' };
 const fileColumns = { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(auto-fill, minmax(172px, 1fr))' };
+const listColumns = [
+  { key: 'name' },
+  { key: 'modified', className: 'browse-list-date' },
+  { key: 'size', className: 'browse-list-size' },
+] as const;
 
 interface BrowseListingProps {
   view: ViewMode;
+  sort: SortKey;
+  order: SortOrder;
+  folderPlacement: FolderPlacement;
   folderOpenMode: FolderOpenMode;
   touchPointer: boolean;
   entries: Entry[];
@@ -37,12 +48,18 @@ interface BrowseListingProps {
   onOpenMenu: (entry: Entry, anchorEl: HTMLElement) => void;
   onContextMenu: (entry: Entry, position: { top: number; left: number }) => void;
   onClearFilters: () => void;
+  onSortChange: (sort: SortKey) => void;
+  onOrderChange: (order: SortOrder) => void;
+  onFolderPlacementChange: (folders: FolderPlacement) => void;
   onLoadMore: () => void;
 }
 
 /** Directory contents: skeleton, empty state, list rows or grouped grid, paging, and README slot. */
 export default function BrowseListing({
   view,
+  sort,
+  order,
+  folderPlacement,
   folderOpenMode,
   touchPointer,
   entries,
@@ -69,19 +86,22 @@ export default function BrowseListing({
   onOpenMenu,
   onContextMenu,
   onClearFilters,
+  onSortChange,
+  onOrderChange,
+  onFolderPlacementChange,
   onLoadMore,
 }: BrowseListingProps) {
-  const folders = entries.filter((entry) => entry.type === 'folder');
-  const files = entries.filter((entry) => entry.type === 'file');
+  const folders = view === 'grid' ? entries.filter((entry) => entry.type === 'folder') : [];
+  const files = view === 'grid' ? entries.filter((entry) => entry.type === 'file') : [];
   const showMore = privateSpace ? Boolean(cursor) : matchedCount > displayLimit;
 
-  const card = (entry: Entry, cardView: ViewMode) => (
+  const card = (entry: Entry) => (
     <FileCard
       key={entryKey(entry)}
       entry={entry}
       path={path}
       space={space}
-      view={cardView}
+      view={view}
       folderOpenMode={folderOpenMode}
       selected={selected.has(entryKey(entry))}
       selectionMode={selected.size > 0}
@@ -96,22 +116,100 @@ export default function BrowseListing({
 
   return (
     <>
-      {loading ? (
+      {view === 'list' && (loading || (!error && entries.length > 0)) ? (
+        <Box sx={{ containerType: 'inline-size' }}>
+          <Table
+            aria-label="文件列表"
+            aria-busy={loading || loadingMore}
+            size="small"
+            sx={{
+              tableLayout: 'fixed',
+              '& .MuiTableCell-root': {
+                py: 0,
+                px: 1.5,
+                borderBottom: '1px solid var(--md-sys-color-outline-variant)',
+              },
+              '& .MuiTableCell-head': { height: 44, px: 0, color: 'text.secondary', fontSize: '0.875rem' },
+              '& .browse-list-date, & .browse-list-size': { display: 'none' },
+              '& .browse-list-actions': { width: 92, px: 0 },
+              '@container (min-width: 560px)': {
+                '& .browse-list-date': { display: 'table-cell', width: 168 },
+                '& .browse-list-size': { display: 'table-cell', width: 120 },
+                '& .browse-list-subtitle': { display: 'none' },
+              },
+            }}
+          >
+            <TableHead>
+              <TableRow>
+                {listColumns.map(({ key, ...column }) => (
+                  <TableCell key={key} {...column} sortDirection={sort === key ? order : false}>
+                    <TableSortLabel
+                      active={sort === key}
+                      direction={sort === key ? order : 'asc'}
+                      hideSortIcon
+                      IconComponent={ArrowDownwardRoundedIcon}
+                      onClick={() => onSortChange(key)}
+                      sx={{
+                        width: '100%',
+                        minHeight: 43,
+                        px: 1.5,
+                        '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } },
+                        '&.Mui-active .MuiTableSortLabel-icon': {
+                          ml: 0.5,
+                          mr: 0,
+                          color: 'var(--md-sys-color-on-primary-container)',
+                          bgcolor: 'var(--md-sys-color-primary-container)',
+                          borderRadius: '50%',
+                          p: '2px',
+                          fontSize: 20,
+                        },
+                        '&.Mui-focusVisible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: -2 },
+                      }}
+                    >
+                      {SORT_LABELS[key]}
+                    </TableSortLabel>
+                  </TableCell>
+                ))}
+                <TableCell className="browse-list-actions" aria-label="操作" align="center">
+                  <BrowseSortMenu
+                    sort={sort}
+                    order={order}
+                    folders={{ value: folderPlacement, onChange: onFolderPlacementChange }}
+                    onSortChange={onSortChange}
+                    onOrderChange={onOrderChange}
+                  />
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {loading
+                ? Array.from({ length: 5 }, (_, index) => (
+                    <TableRow key={index} aria-hidden="true">
+                      <TableCell colSpan={4} sx={{ height: 48 }}>
+                        <Skeleton width="min(45%, 240px)" />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                : entries.map(card)}
+            </TableBody>
+          </Table>
+        </Box>
+      ) : loading ? (
         <Box
           aria-hidden="true"
           sx={{
             display: 'grid',
             gap: 1.5,
-            gridTemplateColumns: view === 'grid' ? fileColumns : '1fr',
+            gridTemplateColumns: fileColumns,
           }}
         >
-          {Array.from({ length: view === 'grid' ? 8 : 5 }).map((_, index) => (
+          {Array.from({ length: 8 }).map((_, index) => (
             <Skeleton
               key={index}
               variant="rounded"
-              height={view === 'grid' ? 182 : 52}
+              height={182}
               sx={{
-                borderRadius: view === 'grid' ? mdRadius.tile : mdRadius.control,
+                borderRadius: mdRadius.tile,
                 bgcolor: 'var(--md-sys-color-surface-container-high)',
               }}
             />
@@ -127,29 +225,6 @@ export default function BrowseListing({
           canManageStorage={canManageStorage}
           onClearFilters={onClearFilters}
         />
-      ) : view === 'list' ? (
-        <Box>
-          <Box
-            sx={{
-              display: { xs: 'none', lg: 'grid' },
-              gridTemplateColumns: '1fr 156px 104px 40px',
-              gap: 1.5,
-              px: 1.25,
-              py: 1,
-              color: 'text.secondary',
-              typography: 'subtitle2',
-              borderRadius: mdRadius.badge,
-              bgcolor: mdSurface.card,
-              mb: 0.5,
-            }}
-          >
-            <Box component="span">名称</Box>
-            <Box component="span">修改时间</Box>
-            <Box component="span">大小</Box>
-            <Box component="span" />
-          </Box>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>{entries.map((entry) => card(entry, 'list'))}</Box>
-        </Box>
       ) : (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           {folders.length > 0 && (
@@ -162,9 +237,7 @@ export default function BrowseListing({
               >
                 文件夹
               </Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: folderColumns, gap: 1.5 }}>
-                {folders.map((entry) => card(entry, 'grid'))}
-              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: folderColumns, gap: 1.5 }}>{folders.map(card)}</Box>
             </Box>
           )}
 
@@ -178,7 +251,7 @@ export default function BrowseListing({
               >
                 文件
               </Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: fileColumns, gap: 1.5 }}>{files.map((entry) => card(entry, 'grid'))}</Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: fileColumns, gap: 1.5 }}>{files.map(card)}</Box>
             </Box>
           )}
         </Box>

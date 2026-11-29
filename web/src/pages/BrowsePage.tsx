@@ -82,9 +82,14 @@ export default function BrowsePage({ space }: { space: Space }) {
   const setFilter = (value: FilterKey) => setFilterState({ scope: directoryScope, value });
   const preferences = useBrowsePreferences();
   const { sort, order } = preferences;
+  const folders = preferences.view === 'list' ? preferences.folders : 'first';
   const [displayLimit, setDisplayLimit] = useState(DISPLAY_PAGE_SIZE);
 
-  const listParams = new URLSearchParams({ path, browse: '1', ...(privateSpace && { sort, order, filter }) });
+  const listParams = new URLSearchParams({
+    path,
+    browse: '1',
+    ...(privateSpace && { sort, order, filter, ...(folders === 'mixed' && { folders }) }),
+  });
   const listUrl = searching ? null : withAccount(`${driveApi(space, 'list')}?${listParams}`, accountId);
   const { entries, cursor, rootMount, error, loading, loadingMore, loadMore } = useBrowseDirectory(listUrl, reloadToken);
   const writable = !atRoot || rootMount?.writable === true;
@@ -98,9 +103,9 @@ export default function BrowsePage({ space }: { space: Space }) {
 
   const matched = useMemo(() => {
     if (privateSpace) return entries;
-    const options = { filter, sort, order };
+    const options = { filter, sort, order, folders };
     return entries.filter((entry) => matchesFilter(entry, filter)).sort((a, b) => compareEntries(a, b, options));
-  }, [entries, filter, order, privateSpace, sort]);
+  }, [entries, filter, folders, order, privateSpace, sort]);
   const displayed = privateSpace ? matched : matched.slice(0, displayLimit);
   const previewFiles = useMemo(() => matched.filter((entry): entry is FileEntry => entry.type === 'file'), [matched]);
   const folderCount = entries.filter((entry) => entry.type === 'folder').length;
@@ -125,7 +130,7 @@ export default function BrowsePage({ space }: { space: Space }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: paging intentionally resets on these listing inputs
   useEffect(() => {
     setDisplayLimit(DISPLAY_PAGE_SIZE);
-  }, [directoryScope, filter, sort, order, reloadToken]);
+  }, [directoryScope, filter, folders, sort, order, reloadToken]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: upload target registration intentionally follows these inputs only
   useEffect(() => {

@@ -24,11 +24,20 @@ const file = (name: string, size?: number, modified?: string): EntryPosition => 
 });
 
 describe('compareEntries', () => {
-  it('always sorts folders before files', () => {
+  it('sorts folders before files by default', () => {
     expect(compareEntries(folder('z'), file('a'), asc('name'))).toBeLessThan(0);
     expect(compareEntries(file('a'), folder('z'), asc('name'))).toBeGreaterThan(0);
     expect(compareEntries(folder('z'), file('a'), asc('size'))).toBeLessThan(0);
     expect(compareEntries(folder('z'), file('a'), asc('modified', 'desc'))).toBeLessThan(0);
+  });
+
+  it('interleaves folders by the selected sort and breaks identical names by type', () => {
+    const mixed = { ...asc('name'), folders: 'mixed' } as const;
+    expect(compareEntries(folder('item10'), file('item2'), mixed)).toBeGreaterThan(0);
+    expect(compareEntries(folder('item10'), file('item2'), { ...mixed, order: 'desc' })).toBeLessThan(0);
+    expect(compareEntries(folder('same'), file('same'), mixed)).toBeLessThan(0);
+    expect(compareEntries(file('same'), folder('same'), mixed)).toBeGreaterThan(0);
+    expect(compareEntries(folder('a'), file('b', 1), { ...mixed, sort: 'size', order: 'desc' })).toBeGreaterThan(0);
   });
 
   it('sorts names naturally, honours direction and breaks collator ties by code unit', () => {

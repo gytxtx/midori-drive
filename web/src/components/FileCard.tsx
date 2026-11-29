@@ -1,10 +1,10 @@
 import MoreVertRoundedIcon from '@mui/icons-material/MoreVert';
-import { Box, ButtonBase, Card, Checkbox, IconButton, List, ListItem, ListItemButton, Typography } from '@mui/material';
+import { Box, ButtonBase, Card, Checkbox, IconButton, TableCell, TableRow, Typography } from '@mui/material';
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { mdRadius, mdSurface, motionAllowed } from '../theme';
 import type { Entry, FolderOpenMode, Space } from '../types';
-import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
+import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, formatListDate, formatShortDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
 
 export type ViewMode = 'grid' | 'list';
@@ -64,8 +64,7 @@ export default function FileCard({
   const kind = folder ? 'folder' : fileKind(entry.name, entry.contentType);
   const showImage = !folder && kind === 'image' && !['heic', 'heif'].includes(fileExtension(entry.name)) && !imageFailed;
   const size = folder ? '—' : formatBytes(entry.size);
-  const modified = folder ? '—' : formatShortDate(entry.modified);
-  const subtitle = folder ? '文件夹' : `${size}，${modified}`;
+  const modified = folder ? '—' : view === 'list' ? formatListDate(entry.modified) : formatShortDate(entry.modified);
   const openLabel = `${folder ? '打开文件夹' : '打开文件'} ${entry.name}`;
   const touchSelectionMode = touchSelection && selectionMode;
 
@@ -212,6 +211,7 @@ export default function FileCard({
         color: 'inherit',
         opacity: 0.75,
         '&:hover': { opacity: 1 },
+        ...(view === 'list' && { width: 44, height: 44 }),
         ...(folderTile && { position: { xs: 'absolute', sm: 'static' }, top: 2, right: 4 }),
       }}
     >
@@ -220,68 +220,55 @@ export default function FileCard({
   );
 
   if (view === 'list') {
-    const entryColumns = touchSelectionMode ? '44px minmax(0, 1fr)' : 'minmax(0, 1fr)';
     return (
-      <List disablePadding>
-        <ListItem
-          disableGutters
-          onContextMenu={handleRightClick}
-          sx={{
-            ...commonSx,
-            display: 'grid',
-            gridTemplateColumns: { xs: `${entryColumns} auto`, lg: `${entryColumns} 156px 104px minmax(40px, max-content)` },
-            alignItems: 'center',
-            gap: 1.5,
-            pl: { xs: 0.5, md: 1 },
-            pr: 0.5,
-            py: 1,
-          }}
-        >
-          {checkbox}
-          <ListItemButton
-            component="button"
-            type="button"
-            disableGutters
-            {...entryButtonProps}
-            sx={{ ...openButtonSx, display: 'flex', alignItems: 'center', gap: { xs: 1, md: 1.25 }, minHeight: 44, py: 0.5 }}
-          >
-            <EntryIcon kind={kind} size={24} />
-            <Box sx={{ minWidth: 0 }}>
-              <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ display: 'block', fontWeight: 500 }}>
-                {entry.name}
-              </Typography>
-              <Typography
-                component="span"
-                variant="caption"
-                noWrap
-                className="md-tabular"
-                sx={{ display: { xs: 'block', lg: 'none' }, opacity: 0.72 }}
-              >
-                {subtitle}
-              </Typography>
-            </Box>
-          </ListItemButton>
+      <TableRow onContextMenu={handleRightClick} sx={{ ...commonSx, '& > td': { color: 'inherit' } }}>
+        <TableCell>
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            {checkbox}
+            <ButtonBase
+              type="button"
+              {...entryButtonProps}
+              sx={{ ...openButtonSx, flex: 1, justifyContent: 'flex-start', gap: 1.5, minHeight: 47, py: 0.5 }}
+            >
+              <EntryIcon kind={kind} size={22} />
+              <Box component="span" sx={{ minWidth: 0 }}>
+                <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ display: 'block', fontWeight: 500 }}>
+                  {entry.name}
+                </Typography>
+                <Typography
+                  component="span"
+                  variant="caption"
+                  noWrap
+                  className="browse-list-subtitle md-tabular"
+                  sx={{ display: 'block', color: 'text.secondary' }}
+                >
+                  {folder ? '文件夹' : `${size} · ${modified}`}
+                </Typography>
+              </Box>
+            </ButtonBase>
+          </Box>
+        </TableCell>
+        <TableCell className="browse-list-date">
           <Typography
             component="span"
             variant="body2"
             className="md-tabular"
-            sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.72, fontSize: '0.8125rem' }}
+            color="text.secondary"
             noWrap
+            title={folder ? undefined : formatDate(entry.modified)}
           >
             {modified}
           </Typography>
-          <Typography
-            component="span"
-            variant="body2"
-            className="md-tabular"
-            sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.72, fontSize: '0.8125rem' }}
-            noWrap
-          >
+        </TableCell>
+        <TableCell className="browse-list-size">
+          <Typography component="span" variant="body2" className="md-tabular" color="text.secondary" noWrap>
             {size}
           </Typography>
+        </TableCell>
+        <TableCell className="browse-list-actions" align="center">
           {moreButton}
-        </ListItem>
-      </List>
+        </TableCell>
+      </TableRow>
     );
   }
 

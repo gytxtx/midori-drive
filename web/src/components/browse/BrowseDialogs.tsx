@@ -1,10 +1,11 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from '@mui/material';
 import { useState } from 'react';
-import type { BrowseOptions, FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
+import type { BrowseOptions, FilterKey, FolderPlacement, SortKey, SortOrder } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
 import type { Entry } from '../../types';
 import ConfirmDialog from '../ui/ConfirmDialog';
-import { BROWSE_FILTERS, SORT_KEYS, SORT_LABELS } from './BrowseToolbar';
+import { FOLDER_PLACEMENT_LABELS, SORT_KEYS, SORT_LABELS } from './BrowseSortMenu';
+import { BROWSE_FILTERS } from './BrowseToolbar';
 
 export function BrowseOptionsDialog({
   options,
@@ -58,6 +59,18 @@ export function BrowseOptionsDialog({
             <MenuItem value="desc">降序</MenuItem>
           </TextField>
         </Box>
+        {draft.folders && (
+          <TextField
+            select
+            fullWidth
+            label="文件夹顺序"
+            value={draft.folders}
+            onChange={(event) => setDraft({ ...draft, folders: event.target.value as FolderPlacement })}
+          >
+            <MenuItem value="first">{FOLDER_PLACEMENT_LABELS.first}</MenuItem>
+            <MenuItem value="mixed">{FOLDER_PLACEMENT_LABELS.mixed}</MenuItem>
+          </TextField>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>取消</Button>
