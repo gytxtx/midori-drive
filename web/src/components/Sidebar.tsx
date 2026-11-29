@@ -90,8 +90,54 @@ function SectionLabel({ children }: { children: string }) {
   );
 }
 
-/** Primary desktop sidebar and mobile drawer with '+ 新建' action, categorized nav, and usage summary. */
-export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Props) {
+function StorageUsageCard({ label, usage, quotaBytes = null }: { label: string; usage: Stats | null; quotaBytes?: number | null }) {
+  const usageBytes = usage?.bytes ?? 0;
+  const hasQuota = quotaBytes !== null;
+  const usageRatio = hasQuota ? (quotaBytes <= 0 ? (usageBytes > 0 ? 1 : 0) : Math.min(1, usageBytes / quotaBytes)) : 0;
+  const quotaWarning = usageRatio >= 0.9;
+  const quotaText = hasQuota ? formatBytes(quotaBytes) : null;
+  const usageText = usage ? `已使用 ${formatBytes(usageBytes)}` : '正在统计用量…';
+  const usageSummary = usageText + (quotaText ? (usage ? ` / ${quotaText}` : `（限额 ${quotaText}）`) : '');
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 0.5,
+        px: 2,
+        py: 1.5,
+        borderRadius: '18px',
+        bgcolor: 'var(--md-sys-color-surface-container)',
+      }}
+    >
+      <Typography component="p" variant="body2" sx={{ fontWeight: 700 }}>
+        {label}
+      </Typography>
+      {hasQuota && usage && (
+        <LinearProgress
+          variant="determinate"
+          value={usageRatio * 100}
+          aria-label={`${label}容量使用`}
+          aria-valuetext={usageSummary}
+          sx={{
+            height: 10,
+            bgcolor: 'var(--md-sys-color-surface-container-highest)',
+            '& .MuiLinearProgress-bar': {
+              bgcolor: quotaWarning ? 'var(--md-sys-color-error)' : 'var(--md-sys-color-primary)',
+            },
+          }}
+        />
+      )}
+      <Typography component="p" variant="body2" color={quotaWarning ? 'error' : 'text.secondary'} className="md-tabular">
+        {usageSummary}
+      </Typography>
+    </Box>
+  );
+}
+
+/** Primary desktop sidebar and mobile drawer with '+ 新建' action, categorized nav, and usage summaries. */
+export default function Sidebar({ total, privateTotal = null, onNavigate, onClose }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -136,16 +182,6 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
   const uploadDestination = activeTarget
     ? { space: activeTarget.space, path: activeTarget.path, accountId: activeTarget.accountId }
     : { space: 'private' as const, path: '' };
-
-  const usage = session.authenticated ? privateTotal : total;
-  const usageLabel = session.authenticated ? '我的空间' : '公开区存储';
-  const usageBytes = usage?.bytes ?? 0;
-  const quotaBytes = session.authenticated ? (session.quotaBytes ?? null) : null;
-  const hasQuota = quotaBytes !== null;
-  const usageRatio = hasQuota ? (quotaBytes <= 0 ? (usageBytes > 0 ? 1 : 0) : Math.min(1, usageBytes / quotaBytes)) : 0;
-  const usagePercent = hasQuota && usage ? Math.round(usageRatio * 100) : null;
-  const usagePercentLabel = usagePercent === null ? null : usagePercent === 0 && usageBytes > 0 ? '<1%' : `${usagePercent}%`;
-  const quotaWarning = usageRatio >= 0.9;
 
   const closeMenu = () => setNewAnchor(null);
 
@@ -414,47 +450,9 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         )}
       </Box>
 
-      <Box sx={{ mt: 'auto', pt: 2, pb: 0.5 }}>
-        <Box
-          sx={{
-            px: 2,
-            py: 1.5,
-            borderRadius: '18px',
-            bgcolor: 'var(--md-sys-color-surface-container)',
-          }}
-        >
-          {hasQuota && (
-            <LinearProgress
-              variant="determinate"
-              value={usagePercent ?? 0}
-              aria-label={`${usageLabel}容量使用`}
-              aria-valuetext={
-                usage ? `已用 ${formatBytes(usageBytes)}，限额 ${formatBytes(quotaBytes)}` : `限额 ${formatBytes(quotaBytes)}，正在统计用量`
-              }
-              sx={{
-                height: 6,
-                borderRadius: 999,
-                bgcolor: 'var(--md-sys-color-surface-container-high)',
-                '& .MuiLinearProgress-bar': {
-                  borderRadius: 999,
-                  bgcolor: quotaWarning ? 'var(--md-sys-color-error)' : 'var(--md-sys-color-primary)',
-                },
-              }}
-            />
-          )}
-          <Typography
-            component="p"
-            variant="caption"
-            color={quotaWarning ? 'error' : 'text.secondary'}
-            className="md-tabular"
-            noWrap
-            sx={{ display: 'block', mt: hasQuota ? 0.75 : 0, fontWeight: 600 }}
-          >
-            {usageLabel} {usage ? formatBytes(usage.bytes) : '统计中…'}
-            {hasQuota ? ` / ${formatBytes(quotaBytes)}` : ''}
-            {usagePercentLabel ? ` · ${usagePercentLabel}` : ''}
-          </Typography>
-        </Box>
+      <Box sx={{ display: 'grid', gap: 1, mt: 'auto', pt: 2, pb: 0.5 }}>
+        <StorageUsageCard label="公开区" usage={total} />
+        {session.authenticated && <StorageUsageCard label="我的空间" usage={privateTotal} quotaBytes={session.quotaBytes} />}
       </Box>
     </Box>
   );
