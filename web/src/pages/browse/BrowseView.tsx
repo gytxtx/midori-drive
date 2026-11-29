@@ -134,7 +134,7 @@ export default function BrowseView({
   const canDeleteSelection = canManage && selectedEntries.length > 0 && selectedEntries.every((entry) => !isMountEntry(entry));
 
   return (
-    <Box sx={{ px: { xs: 0, md: 2 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 2.5 } }}>
+    <Box sx={{ px: { xs: 0, md: 3 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 2.5 } }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
         <Box
           component="section"
@@ -149,7 +149,6 @@ export default function BrowseView({
             minWidth: 0,
             bgcolor: mdSurface.pane,
             borderRadius: { xs: 0, md: mdRadius.panel },
-            border: { md: '1px solid var(--md-sys-color-outline-variant)' },
             p: { xs: 2, sm: 3 },
             minHeight: { xs: 'calc(100dvh - 148px)', md: 'calc(100dvh - 96px)' },
           }}

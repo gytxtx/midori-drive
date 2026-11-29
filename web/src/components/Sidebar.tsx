@@ -146,7 +146,6 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
   const usagePercent = hasQuota && usage ? Math.round(usageRatio * 100) : null;
   const usagePercentLabel = usagePercent === null ? null : usagePercent === 0 && usageBytes > 0 ? '<1%' : `${usagePercent}%`;
   const quotaWarning = usageRatio >= 0.9;
-  const quotaCaption = hasQuota ? `限额 ${formatBytes(quotaBytes)}` : session.authenticated ? '未设置容量限额' : '公开区不限额';
 
   const closeMenu = () => setNewAnchor(null);
 
@@ -418,41 +417,13 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
       <Box sx={{ mt: 'auto', pt: 2, pb: 0.5 }}>
         <Box
           sx={{
-            p: 2,
-            borderRadius: '22px',
+            px: 2,
+            py: 1.5,
+            borderRadius: '18px',
             bgcolor: 'var(--md-sys-color-surface-container)',
             border: '1px solid var(--md-sys-color-outline-variant)',
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-              <CloudQueueRoundedIcon sx={{ fontSize: 17, color: 'var(--md-sys-color-primary)' }} />
-              <Typography component="span" variant="caption" sx={{ fontWeight: 600, lineHeight: 1.2 }}>
-                {usageLabel}
-              </Typography>
-            </Box>
-            <Typography component="span" variant="caption" color="text.secondary" sx={{ lineHeight: 1.2 }}>
-              {session.authenticated ? '私有' : '公开'}
-            </Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
-            <Typography
-              component="p"
-              className="md-tabular"
-              sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.2, wordBreak: 'break-word' }}
-            >
-              {usage ? formatBytes(usage.bytes) : '统计中…'}
-            </Typography>
-            <Typography
-              component="span"
-              variant="caption"
-              color={quotaWarning ? 'error' : 'text.secondary'}
-              className="md-tabular"
-              sx={{ fontWeight: 600, flexShrink: 0 }}
-            >
-              {usagePercentLabel ?? ''}
-            </Typography>
-          </Box>
           {hasQuota && (
             <LinearProgress
               variant="determinate"
@@ -462,10 +433,11 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
                 usage ? `已用 ${formatBytes(usageBytes)}，限额 ${formatBytes(quotaBytes)}` : `限额 ${formatBytes(quotaBytes)}，正在统计用量`
               }
               sx={{
-                mt: 1,
-                height: 8,
+                height: 6,
+                borderRadius: 999,
                 bgcolor: 'var(--md-sys-color-surface-container-high)',
                 '& .MuiLinearProgress-bar': {
+                  borderRadius: 999,
                   bgcolor: quotaWarning ? 'var(--md-sys-color-error)' : 'var(--md-sys-color-primary)',
                 },
               }}
@@ -476,12 +448,12 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
             variant="caption"
             color={quotaWarning ? 'error' : 'text.secondary'}
             className="md-tabular"
-            sx={{ display: 'block', mt: 0.75, fontWeight: 600 }}
+            noWrap
+            sx={{ display: 'block', mt: hasQuota ? 0.75 : 0, fontWeight: 600 }}
           >
-            {quotaCaption}
-          </Typography>
-          <Typography component="p" variant="caption" color="text.secondary" className="md-tabular" sx={{ display: 'block', mt: 0.25 }}>
-            {usage ? `${usage.files} 个文件，${usage.folders} 个文件夹${usage.complete ? '' : '（部分）'}` : '正在读取存储用量'}
+            {usageLabel} {usage ? formatBytes(usage.bytes) : '统计中…'}
+            {hasQuota ? ` / ${formatBytes(quotaBytes)}` : ''}
+            {usagePercentLabel ? ` · ${usagePercentLabel}` : ''}
           </Typography>
         </Box>
       </Box>
