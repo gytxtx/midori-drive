@@ -173,13 +173,15 @@ export default function BrowseListing({
                   </TableCell>
                 ))}
                 <TableCell className="browse-list-actions" aria-label="操作" align="right">
-                  <BrowseSortMenu
-                    sort={sort}
-                    order={order}
-                    folders={{ value: folderPlacement, onChange: onFolderPlacementChange }}
-                    onSortChange={onSortChange}
-                    onOrderChange={onOrderChange}
-                  />
+                  <Box sx={{ display: { xs: 'none', md: 'block' } }}>
+                    <BrowseSortMenu
+                      sort={sort}
+                      order={order}
+                      folders={{ value: folderPlacement, onChange: onFolderPlacementChange }}
+                      onSortChange={onSortChange}
+                      onOrderChange={onOrderChange}
+                    />
+                  </Box>
                 </TableCell>
               </TableRow>
             </TableHead>
