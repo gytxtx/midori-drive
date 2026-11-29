@@ -76,11 +76,10 @@ export async function searchFilePage(storage: StorageRef, folder: string, matche
   const result = await storage.backend.list({ prefix, cursor, limit: 1_000 });
   const files: Array<FileEntry & { path: string }> = [];
   for (const object of result.objects) {
-    if (object.key.endsWith('/')) continue;
+    if (!object.key.startsWith(prefix) || object.key.endsWith('/')) continue;
     const path = object.key.slice(storage.prefix.length);
-    if (!matches(baseName(path))) continue;
     try {
-      if (normalizeRel(path) !== path) continue;
+      if (normalizeRel(path) !== path || !matches(baseName(path))) continue;
     } catch (error) {
       if (error instanceof HttpError) continue;
       throw error;

@@ -18,8 +18,8 @@ import { abortMultipart, deleteEntry, makeFolder, uploadPart } from '../r2';
 import { readJson, requireMethod } from '../request';
 import { backendForMount } from '../storage-runtime';
 import { requireUnreservedPath, requireWritablePath, resolvePrivateOwner, resolveTarget } from '../targets';
-import { initUpload } from '../upload';
-import { requireUploadToken } from '../upload-token';
+import { initUpload, uploadSessionView } from '../upload';
+import { isUploadSessionId, requireUploadToken } from '../upload-token';
 import type { RouteContext } from './context';
 
 export async function handleTransferRoutes(c: RouteContext): Promise<Response | null> {
@@ -32,11 +32,19 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
     return initUpload(c, account);
   }
 
+  if (pathname === '/api/upload/session') {
+    requireMethod(request, ['GET']);
+    const account = await requirePermission(request, env, `${space}:upload`);
+    const { session } = await requireUploadToken(url, env, space, account.id);
+    if (!session) throw new HttpError(404, 'NOT_FOUND');
+    return json(await uploadSessionView(env, session));
+  }
+
   if (pathname === '/api/upload/part') {
     requireMethod(request, ['PUT']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, `${space}:upload`);
-    const { token, mount } = await requireUploadToken(url, env, space, account.id);
+    const { token, mount, session } = await requireUploadToken(url, env, space, account.id);
     const partNumber = Number(url.searchParams.get('part'));
     if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) {
       throw new HttpError(400, 'BAD_PART');
@@ -44,16 +52,33 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
     const declared = Number(request.headers.get('content-length') ?? '0');
     if (!declared || declared > PART_SIZE + 4096) throw new HttpError(413, 'PART_TOO_LARGE');
     if (!request.body) throw new HttpError(400, 'BAD_PART');
-    let data = request.body;
-    const size = token.privateUpload?.size;
+    const body = request.body;
+    const size = session?.size ?? token.privateUpload?.size;
     if (size !== undefined) {
       const expected = Math.min(PART_SIZE, size - (partNumber - 1) * PART_SIZE);
       if (expected <= 0 || declared !== expected) {
         throw new HttpError(400, 'BAD_PART_SIZE', '分片大小与上传时声明的文件大小不符。');
       }
-      data = data.pipeThrough(new FixedLengthStream(expected));
     }
-    const part = await uploadPart(await backendForMount(env, mount), token.k, token.u, partNumber, data, declared);
+    const state = driveState(env);
+    const claim = session && (await state.claimUploadWork(session.id, partNumber));
+    if (claim?.status === 'part') return json(claim.part);
+    if (claim?.status === 'missing') throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
+    if (claim && claim.status !== 'claimed') throw new HttpError(409, 'UPLOAD_BUSY', '上传正在处理，请稍后重试。');
+    let part: Awaited<ReturnType<typeof uploadPart>>;
+    try {
+      const backend = await backendForMount(env, mount);
+      const data = size === undefined ? body : body.pipeThrough(new FixedLengthStream(declared));
+      part = await uploadPart(backend, token.k, token.u, partNumber, data, declared);
+    } catch (error) {
+      if (session && claim?.status === 'claimed') {
+        await state.releaseUploadWork(session.id, partNumber, claim.claimId).catch(() => undefined);
+      }
+      throw error;
+    }
+    if (session && claim?.status === 'claimed' && !(await state.releaseUploadWork(session.id, partNumber, claim.claimId, part))) {
+      throw new HttpError(409, 'UPLOAD_BUSY', '上传正在处理，请稍后重试。');
+    }
     return json(part);
   }
 
@@ -61,68 +86,79 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, `${space}:upload`);
-    const { token, mount } = await requireUploadToken(url, env, space, account.id);
-    const body = await readJson<{ parts?: Array<{ partNumber?: number; etag?: string }> }>(request);
-    const parts = body.parts ?? [];
-    if (!Array.isArray(parts) || parts.length === 0 || parts.length > MAX_PARTS) {
-      throw new HttpError(400, 'BAD_PARTS');
-    }
-    const normalized = parts.map((part) => {
-      const partNumber = Number(part?.partNumber);
-      const etag = String(part?.etag ?? '');
-      if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS || !etag) {
-        throw new HttpError(400, 'BAD_PARTS');
-      }
-      return { partNumber, etag };
-    });
-    const backend = await backendForMount(env, mount);
+    const { token, mount, session } = await requireUploadToken(url, env, space, account.id);
+    const state = driveState(env);
     const privateUpload = space === 'private' ? token.privateUpload : undefined;
-    if (privateUpload?.size !== undefined) {
-      const count = Math.ceil(privateUpload.size / PART_SIZE);
-      const numbers = new Set(normalized.map(({ partNumber }) => partNumber));
-      if (normalized.length !== count || numbers.size !== count || normalized.some(({ partNumber }) => partNumber > count)) {
-        throw new HttpError(400, 'BAD_PARTS', '提交的分片与上传时声明的文件大小不符。');
+    const path = privateUpload
+      ? logicalCatalogPath(privateUpload.path)
+      : logicalMountPath(mount.name, token.k.slice(mountKeyPrefix(mount).length));
+    const claim = session && (await state.claimUploadWork(session.id, 0));
+    if (claim?.status === 'completed') return json({ ok: true, path });
+    if (claim?.status === 'missing') throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
+    if (claim && claim.status !== 'claimed') throw new HttpError(409, 'UPLOAD_BUSY', '上传正在处理，请稍后重试。');
+    let terminal: 'completed' | 'aborted' | 'canceling' | undefined;
+    try {
+      const supplied = await readUploadParts(request, !session);
+      const parts = session ? await state.uploadParts(session.id) : (supplied ?? []);
+      if (session && supplied) {
+        const confirmed = new Map(parts.map(({ partNumber, etag }) => [partNumber, etag]));
+        if (
+          supplied.length !== parts.length ||
+          new Set(supplied.map(({ partNumber }) => partNumber)).size !== parts.length ||
+          supplied.some(({ partNumber, etag }) => confirmed.get(partNumber) !== etag)
+        ) {
+          throw new HttpError(400, 'BAD_PARTS', '提交的分片与服务器已确认的分片不符。');
+        }
       }
-    }
-    let completed: boolean;
-    if (privateUpload) {
-      const result = await driveState(env).completePrivateUpload(
-        { ...privateUpload, objectKey: token.k },
-        token.u,
-        normalized,
-        mount.prefixRevision,
-      );
+      const size = session?.size ?? privateUpload?.size;
+      if (size !== undefined) {
+        const count = Math.ceil(size / PART_SIZE);
+        const numbers = new Set(parts.map(({ partNumber }) => partNumber));
+        if (parts.length !== count || numbers.size !== count || parts.some(({ partNumber }) => partNumber > count)) {
+          throw new HttpError(400, 'BAD_PARTS', '提交的分片与上传时声明的文件大小不符。');
+        }
+      }
+      const result = privateUpload
+        ? await state.completePrivateUpload({ ...privateUpload, objectKey: token.k }, token.u, parts, mount.prefixRevision)
+        : (await publishQueue(env).completeUpload(
+              mount.id,
+              token.k,
+              token.u,
+              parts,
+              mount.prefixRevision,
+              token.expectedVersion,
+              token.writeId,
+            ))
+          ? 'OK'
+          : 'DESTINATION_CHANGED';
       if (result === 'QUOTA_EXCEEDED') throw quotaExceeded();
-      if (result === 'BAD_UPLOAD_TOKEN') {
-        await abortMultipart(backend, token.k, token.u).catch(() => undefined);
-        throw new HttpError(401, 'BAD_UPLOAD_TOKEN', '该上传需重新开始。');
+      if (result !== 'OK') {
+        try {
+          await abortMultipart(await backendForMount(env, mount), token.k, token.u);
+          terminal = 'aborted';
+        } catch {
+          terminal = 'canceling';
+        }
+        if (result === 'BAD_UPLOAD_TOKEN') throw new HttpError(401, result, '该上传需重新开始。');
+        throw new HttpError(409, 'DESTINATION_CHANGED', '目标文件已变更。请重新上传并确认。');
       }
-      completed = result === 'OK';
-    } else {
-      completed = await publishQueue(env).completeUpload(
-        mount.id,
-        token.k,
-        token.u,
-        normalized,
-        mount.prefixRevision,
-        token.expectedVersion,
-        token.writeId,
-      );
+      terminal = 'completed';
+      return json({ ok: true, path });
+    } finally {
+      if (session && claim?.status === 'claimed') await state.releaseUploadWork(session.id, 0, claim.claimId, terminal);
     }
-    if (!completed) {
-      await abortMultipart(backend, token.k, token.u).catch(() => undefined);
-      throw new HttpError(409, 'DESTINATION_CHANGED', '目标文件已变更。请重新上传并确认。');
-    }
-    const ownerAccount = privateUpload ? await driveState(env).getAccount(privateUpload.ownerId) : null;
-    if (privateUpload && !ownerAccount) throw new HttpError(404, 'ACCOUNT_NOT_FOUND', '账号不存在。');
-    const rel = token.k.slice(mountKeyPrefix(mount, space === 'private' ? ownerAccount!.username : undefined).length);
-    return json({ ok: true, path: privateUpload ? logicalCatalogPath(privateUpload.path) : logicalMountPath(mount.name, rel) });
   }
 
   if (pathname === '/api/upload/abort') {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, `${space}:upload`);
+    const id = url.searchParams.get('token');
+    if (isUploadSessionId(id)) {
+      const result = await driveState(env).abortUploadSession(id, space, account.id);
+      if (result === 'missing') throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
+      return json({ ok: true }, { status: result === 'busy' ? 202 : 200 });
+    }
     const { token, mount } = await requireUploadToken(url, env, space, account.id, true, true);
     await abortMultipart(await backendForMount(env, mount), token.k, token.u);
     return json({ ok: true });
@@ -237,4 +273,17 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
   }
 
   return null;
+}
+
+async function readUploadParts(request: Request, required: boolean) {
+  const body = await readJson<{ parts?: Array<{ partNumber?: number; etag?: string }> }>(request, { allowEmpty: !required });
+  if (!required && body.parts === undefined) return null;
+  const parts = body.parts ?? [];
+  if (!Array.isArray(parts) || parts.length === 0 || parts.length > MAX_PARTS) throw new HttpError(400, 'BAD_PARTS');
+  return parts.map((part) => {
+    const partNumber = Number(part?.partNumber);
+    const etag = String(part?.etag ?? '');
+    if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS || !etag) throw new HttpError(400, 'BAD_PARTS');
+    return { partNumber, etag };
+  });
 }

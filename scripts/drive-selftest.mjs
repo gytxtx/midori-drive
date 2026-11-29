@@ -214,10 +214,12 @@ test('drive authorization and background publishing', async (t) => {
   }
   async function uploadPrivate(cookie, username, path, name, data, overwrite = false) {
     const prepared = await prepareUpload(cookie, path, name, data, overwrite);
-    assert.equal(decodeToken(prepared.token).k, `uploads/${username}/${path ? path + '/' : ''}${name}`);
+    const key = `uploads/${username}/${path ? path + '/' : ''}${name}`;
     const { path: returned } = await (await finishUpload(cookie, prepared)).json();
     assert.equal(returned, mountPath(path ? `${path}/${name}` : name));
-    return privateBucket.head(decodeToken(prepared.token).k);
+    const object = await privateBucket.head(key);
+    assert.ok(object, `uploaded object missing at ${key}`);
+    return object;
   }
   async function uploadPrivateAt(cookie, mount, path, name, data, overwrite = false) {
     const bytes = Buffer.from(data);
@@ -244,7 +246,12 @@ test('drive authorization and background publishing', async (t) => {
       parts.push(await uploaded.json());
     }
     await finishUpload(cookie, { token, parts });
-    return decodeToken(token).k;
+    const { mounts } = await storageSnapshot();
+    const target = mounts.find((item) => item.space === 'private' && item.name === (mount || '/'));
+    assert.ok(target);
+    const key = `${target.rootPrefix}admin/${path ? path + '/' : ''}${name}`;
+    assert.ok(await privateBucket.head(key), `uploaded object missing at ${key}`);
+    return key;
   }
 
   const storageSnapshot = async () => (await request('/api/admin/storage', 200, { cookie: owner })).json();
@@ -596,11 +603,24 @@ test('drive authorization and background publishing', async (t) => {
     assert.deepEqual((await detail()).usage, { bytes: 10, files: 3 });
 
     await setQuota(null);
-    const inFlight = await prepareUpload(member, '', 'unlimited.txt', 'unlimited');
-    const legacy = decodeToken(inFlight.token);
-    delete legacy.privateUpload.size;
+    const legacyKey = `uploads/${account.username}/unlimited.txt`;
+    const writeId = 'old-client-upload';
+    const legacyUpload = await privateBucket.createMultipartUpload(legacyKey, { customMetadata: { midoriUploadId: writeId } });
+    const legacyPart = await legacyUpload.uploadPart(1, 'unlimited');
+    const legacy = {
+      typ: 'upload',
+      k: legacyKey,
+      u: legacyUpload.uploadId,
+      m: mount.id,
+      prefixRevision: mount.prefixRevision,
+      space: 'private',
+      accountId: account.id,
+      ownerId: account.id,
+      exp: Math.floor(Date.now() / 1000) + 60,
+      privateUpload: { ownerId: account.id, path: mountPath('unlimited.txt'), expectedVersion: null, writeId, mountId: mount.id },
+    };
     await setQuota(10);
-    const restart = await finishUpload(member, { ...inFlight, token: signToken(legacy) }, 401);
+    const restart = await finishUpload(member, { parts: [legacyPart], token: signToken(legacy) }, 401);
     assert.equal((await restart.json()).error, 'BAD_UPLOAD_TOKEN');
     await setQuota(null);
     await uploadPrivate(member, account.username, '', 'unlimited.txt', 'unlimited');
@@ -968,7 +988,6 @@ test('drive authorization and background publishing', async (t) => {
         }),
       )
     ).json();
-    assert.equal(decodeToken(init.token).k, 'm2/admin/m2.txt');
     const part = await request('/api/private/upload/part?part=1&token=' + init.token, 200, options(owner, bytes, 'PUT'));
     const completed = await request(
       '/api/private/upload/complete?token=' + init.token,
@@ -978,6 +997,7 @@ test('drive authorization and background publishing', async (t) => {
       }),
     );
     assert.equal((await completed.json()).path, 'm2/m2.txt');
+    assert.ok(await privateBucket.head('m2/admin/m2.txt'));
     assert.equal(await (await request('/api/private/file/m2/m2.txt', 200, { cookie: owner })).text(), 'm2 content');
     const m2List = await (await request('/api/private/list?path=m2', 200, { cookie: owner })).json();
     const m2Version = m2List.entries.find(({ name }) => name === 'm2.txt').version;
@@ -1539,9 +1559,6 @@ test('drive authorization and background publishing', async (t) => {
         }),
       )
     ).json();
-    const decoded = decodeToken(token);
-    assert.equal(decoded.accountId, 'owner');
-    assert.equal(decoded.ownerId, 'owner');
     const abortPath = uploadPath + '/abort?token=';
     const forbidden = await request(abortPath + token, 401, options(otherCookie));
     assert.equal((await forbidden.json()).error, 'BAD_UPLOAD_TOKEN');
@@ -1551,10 +1568,8 @@ test('drive authorization and background publishing', async (t) => {
     const path = mountPath(`${folder}/${name}`);
     const ownerUpload = await prepareUpload(owner, folder, name, 'first account');
     const otherUpload = await prepareUpload(otherCookie, folder, name, 'second account');
-    const ownerKey = decodeToken(ownerUpload.token).k;
-    const otherKey = decodeToken(otherUpload.token).k;
-    assert.equal(ownerKey, `uploads/admin/${folder}/${name}`);
-    assert.equal(otherKey, `uploads/other/${folder}/${name}`);
+    const ownerKey = `uploads/admin/${folder}/${name}`;
+    const otherKey = `uploads/other/${folder}/${name}`;
     await finishUpload(owner, ownerUpload);
     await finishUpload(otherCookie, otherUpload);
     const ownerHead = await privateBucket.head(ownerKey);
@@ -1709,8 +1724,8 @@ test('drive authorization and background publishing', async (t) => {
     await request('/api/private/file/' + path, 404, { cookie: owner });
     await finishUpload(owner, inflight, 409);
     const reusedPath = await prepareUpload(owner, 'move-origin', 'item.txt', 'new file at the old path');
-    assert.notEqual(decodeToken(reusedPath.token).k, before.key);
     await finishUpload(owner, reusedPath);
+    assert.equal((await privateBucket.head(before.key)).version, before.version);
     assert.equal(await (await request('/api/private/file/' + path, 200, { cookie: owner })).text(), 'new file at the old path');
     assert.equal(
       await (await request('/api/private/file/' + mountPath('move-target/second.txt'), 200, { cookie: owner })).text(),

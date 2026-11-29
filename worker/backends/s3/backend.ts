@@ -10,7 +10,7 @@ import {
   type UploadedPart,
   WRITE_ID_METADATA,
 } from '../types';
-import type { S3Client } from './client';
+import { type S3Client, S3Error } from './client';
 
 const WRITE_ID_KEY = WRITE_ID_METADATA.toLowerCase();
 const META_PREFIX = 'x-amz-meta-';
@@ -150,7 +150,11 @@ export class S3Backend implements StorageBackend {
   }
 
   async abortMultipart(key: string, uploadId: string): Promise<void> {
-    await this.client.abortMultipartUpload(key, uploadId);
+    try {
+      await this.client.abortMultipartUpload(key, uploadId);
+    } catch (error) {
+      if (!(error instanceof S3Error && error.code === 'NoSuchUpload')) throw error;
+    }
   }
 
   async copy(sourceKey: string, destinationKey: string, options?: PutOptions): Promise<ObjectMeta> {

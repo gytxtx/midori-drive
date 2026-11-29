@@ -194,7 +194,7 @@ const pathname = space === 'private'
 |---|---|---|---|---|
 | `/api/config` | GET | 无 | 无 | 站点名、默认管理员名、最大上传大小、分片大小；前端 `ConfigProvider` 消费 |
 | `/api/list` | GET | 公开 / `private:read` | list 60/min/IP | 公开 R2 列目录或私有索引分页 |
-| `/api/search` | GET | 公开 | search 20/min/IP | 公开区递归文件名搜索（最多 5 页 / 150 条） |
+| `/api/search` | GET | 公开 | search 20/min/IP | 公开区递归文件名搜索，每次最多扫描 5 页、返回 150 条，可用签名游标续扫 |
 | `/api/size` | GET | 公开 / `private:read` | size 60/min/IP | 公开 R2 递归统计（Cache API 10 分钟）或私有 SQL 统计 |
 | `/api/readme` | GET | 公开 / `private:read` | list 60/min/IP | 读取当前目录 `README.md`（≤64 KB） |
 | `/file/*` | GET/HEAD | 公开 | download 20/min 或 range 120/min | 公开 R2 文件流、Range、ETag、CSP |
@@ -213,7 +213,8 @@ const pathname = space === 'private'
 | `/api/private/mkdir` | POST | `private:manage` + 同源 | 无 | 创建显式目录（自动补隐式父目录） |
 | `/api/private/move` | POST | `private:manage` + 同源 | 无 | 批量移动/重命名（≤100），同步分享路径 |
 | `/api/private/file` | DELETE | `private:manage` + 同源 | 无 | 删除文件或空目录 |
-| `/api/private/upload/init` | POST | `private:upload` + 同源 | upload 60/min/IP | 计算对象键、检查覆盖、创建 multipart、签上传 token |
+| `/api/private/upload/init` | POST | `private:upload` + 同源 | upload 60/min/IP | 恢复匹配的上传会话，或检查覆盖并创建 multipart |
+| `/api/private/upload/session` | GET | 会话 ID + `private:upload` | 无 | 查询已确认分片及完成状态 |
 | `/api/private/upload/part` | PUT | upload token + `private:upload` + 同源 | 无（token 保护） | 上传 25 MiB 分片 |
 | `/api/private/upload/complete` | POST | upload token + `private:upload` + 同源 | 无 | 完成 multipart，写入私有目录索引 |
 | `/api/private/upload/abort` | POST | upload token（允许过期）+ `private:upload` + 同源 | 无 | 中止 multipart |
@@ -280,6 +281,9 @@ backends(id PK, kind, name, config, createdAt)
 mounts(id PK, space, name, backendId, rootPrefix, writable, enabled, sortOrder, createdAt,
        UNIQUE(space, name), UNIQUE(backendId, rootPrefix))
 backend_secrets(backendId PK, ciphertext, keyVersion, updatedAt)
+upload_sessions(id PK, backendId, path, size, target, resumeKey, expiresAt, retryAt, status)
+upload_parts(sessionId, partNumber, etag, PRIMARY KEY(sessionId, partNumber))
+upload_claims(sessionId, partNumber, claimId, expiresAt, PRIMARY KEY(sessionId, partNumber))
 
 private_entries(path, type, parent, name, explicit, objectKey,
                 version, size, modified, contentType, mountId,
@@ -327,9 +331,9 @@ parts(jobId, partNumber, etag, PRIMARY KEY(jobId, partNumber))
 | `md_session` | 登录会话 | `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=7d` |
 | `md_chal` | WebAuthn challenge | 同上，`Max-Age=300` |
 | `md_share_<id>` | 分享密码通过凭证 | `HttpOnly; Secure; SameSite=Lax; Path=/api/share/<id>` |
-| URL `token` | 上传会话 | HMAC 签名 JSON：`typ/k/u/space/accountId/expectedVersion/writeId/privateUpload/exp`，6 小时 |
+| URL `token` | 上传会话 | 应用会话 UUID，绑定账号、空间和上传目标，6 小时 |
 
-会话 token 同时绑定服务端 `sessions.id` 与账号 ID；服务端可吊销。分享 Cookie 绑定分享 ID 与过期时间；上传 token 无服务端状态，靠签名与过期时间保护。
+登录会话 token 绑定服务端 `sessions.id` 和账号 ID，可由服务端吊销。分享 Cookie 绑定分享 ID 与过期时间。上传会话的存储端 ID 和对象键由 Durable Object 保存，升级前签发的上传 token 仍可使用到期。
 
 ### 5.7 关键不变量
 
@@ -418,8 +422,9 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 
 ```text
 1. init
-   前端 → POST /api/upload/init { path, name, size, contentType, overwrite }
+   前端 → POST /api/upload/init { path, name, size, lastModified, contentType, overwrite }
    服务端：
+     - 按操作者、目标账号、挂载及其前缀修订、路径、大小和修改时间查找现有会话
      - 校验大小 (0, 244 GiB]、对象名、父路径
      - 公开：key = mount.rootPrefix + path/name
        私有：key = mount.rootPrefix + accountSegment(account) + path/name
@@ -427,16 +432,17 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
      - 公开：head/list 检查文件、文件夹、父级文件冲突
        私有：查 private_entries 当前文件/文件夹/父级文件 + objectOwner(key)
      - 若目标键属于“其他逻辑路径”，改用 mount.rootPrefix + accountSegment(account)/.versions/<uuid>
-     - R2.createMultipartUpload，写入 midoriUploadId=<writeId> 元数据
-     - 签发 upload token（绑定 space/account/key/uploadId/expectedVersion/writeId）
+     - 在存储端初始化 multipart，写入 midoriUploadId=<writeId> 元数据
+     - 持久化上传会话，返回应用会话 ID 和已确认分片
 
 2. part
    前端 → PUT /api/upload/part?token=...&part=N
-   服务端：校验 token、账号、分片号、Content-Length/大小上限
-        → R2.resumeMultipartUpload(...).uploadPart
+   服务端：校验会话、账号、分片号和预期分片长度
+        → 获取分片有期限的独占权 → 流式上传 → 持久化存储端确认的 ETag
 
 3. complete
-   前端 → POST /api/upload/complete?token=... { parts }
+   前端 → POST /api/upload/complete?token=...
+   服务端：排除在途分片和取消操作，读取并校验服务端确认的完整分片列表
    公开：PublishQueue.completeUpload(key, uploadId, parts, expectedVersion, writeId)
         → 串行化 + 重新检查目标版本
         → 版本已变但元数据 writeId 匹配时视为“上次成功、响应丢失” → 幂等成功
@@ -446,6 +452,8 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 
 4. abort
    前端取消 → POST /api/upload/abort?token=...
+   如仍有分片或完成操作在途，标记为待清理
+   Cron 分批终止过期或待清理的 multipart，失败的记录留待下次执行
 ```
 
 私有完成的事务细节：
@@ -458,10 +466,9 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 前端断点续传：
 
 - 分片 25 MiB，最多 10,000 片；每文件 2 个并发分片，全局 2 个文件并发。
-- 公开上传的进度保存到 `localStorage`，私有上传保存到 `sessionStorage`；登出/会话失效时两者都会清理。
-- 组件卸载/离开页面时会尽力调用 `/api/upload/abort`；浏览器直接关闭仍需 R2 生命周期规则兜底。
-- 保存内容：token、partSize、已完成分片列表、文件名/大小、`savedAt`（5 小时有效）。
-- 重新选择同一个文件（大小、修改时间一致）即可继续；浏览器无法静默重读磁盘文件。
+- 前端缓存会话 ID，用于查询进度、重试和取消。公开上传使用 `localStorage`，私有上传使用 `sessionStorage`。
+- 刷新或关闭页面后，在原目录重新选择同一个文件即可继续。浏览器需重新取得本地文件访问权限，服务端返回已确认分片。
+- Cron 使用会话创建时的后端和对象键清理 multipart，即使挂载后来被卸载或切换了前缀。
 
 ### 6.4 私有目录管理
 
@@ -620,6 +627,7 @@ alarm()
 - 私有列表从目录索引获取已排序、筛选的分页结果。公开列表按批扫描对象存储，前端对已扫描条目排序、筛选，达到上限时可手动继续扫描。
 - 排序字段、排序方向和网格/列表视图持久化到 `localStorage`，类型筛选随目录切换重置。
 - `q` 非空时切换为 `DirectorySearch`。公开区通过对象列表扫描文件名，私有区基于账号目录索引搜索，从空间根目录搜索时包含可访问的挂载。
+- 公开搜索的签名游标绑定关键词、目录和挂载配置，并保留各挂载的扫描进度。若一页对象只返回了部分匹配，续扫时按最后一个返回的对象键继续。搜索实时读取存储，若在已扫过的位置新增文件，需要重新搜索才能看到。
 - 统计：摘要分别显示“本级”计数与“含子目录”的全量统计，避免口径混淆。
 - 刷新：`reload()` 只对下一次统计请求使用 `fresh=1`，之后恢复边缘缓存。
 - 选择：`Set<"type:name">`，选中后出现工具栏（打开/下载/详情/移动/删除）。
@@ -767,10 +775,10 @@ npm run build
 
 ### 9.5 运维注意
 
-- **SESSION_SECRET 轮换**会使所有会话、分享解锁 Cookie、上传 token、WebAuthn challenge 失效；通行密钥不受影响。
+- **SESSION_SECRET 轮换**会使登录会话、分享解锁 Cookie、旧版签名上传 token 和 WebAuthn challenge 失效。重新登录后可恢复仍有效的服务端上传会话。
 - **ADMIN_PASSWORD_HASH 修改**会在下一次请求时清空全部既有会话（`settings.credentialVersion`）。
 - **DO schema 在构造函数中自建/ALTER**；新增字段需要兼容旧实例。
-- **R2 未完成 multipart 上传**：前端卸载时会尽力 abort；浏览器直接关闭仍需为两个桶配置生命周期规则。
+- **未完成 multipart 上传**：现有 Cron 分批终止过期会话。桶生命周期规则为升级前签发的上传和跨存储写入中断兜底。
 - 回滚：`npx wrangler deployments list` → `npx wrangler rollback <id>`。
 - 日志：`npx wrangler tail`。
 
@@ -784,7 +792,7 @@ npm run build
 | 私有区服务端搜索 | 在账号目录索引内按文件名匹配并分页 | 目录索引量级增大时可评估全文索引 |
 | 目录分享 | 只支持单文件 | 分享记录增加 `type`/目录根，访问时做前缀校验 |
 | 目录移动/重命名 | 只支持文件 | 在事务内批量更新子路径、分享路径、隐式父目录 |
-| 定时清理 | 每日 03:00 UTC Cron 清理过期会话/分享、30 天前发布任务、空收藏、过期 challenge | 可继续增加未完成上传记录清理 |
+| 定时清理 | 每日 03:00 UTC Cron 清理过期登录会话、过期分享、旧发布任务、空收藏、过期 challenge 及未完成 multipart | 存储端暂时不可用时保留上传记录，下次继续清理 |
 | 大目录排序/筛选 | 私有区服务端分页，公开区有上限地扫描并可手动继续 | 通过公开文件索引减少大目录扫描 |
 | 多管理员并发写 | 单 DO 串行 | 按账号/路径分片 DO，或引入 D1/队列 |
 | 缩略图 | 原图直出 | R2 + Images/外部缩略图服务；或客户端生成 |

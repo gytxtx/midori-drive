@@ -3,8 +3,9 @@ import { DOWNLOAD_LIMIT, RANGE_LIMIT } from './limits';
 import { enforceLimit } from './ratelimit';
 import type { Env } from './types';
 
-export async function readJson<T>(req: Request): Promise<T> {
+export async function readJson<T>(req: Request, { allowEmpty = false } = {}): Promise<T> {
   const text = await req.text();
+  if (allowEmpty && !text) return {} as T;
   if (text.length > 1_000_000) throw new HttpError(413, 'BODY_TOO_LARGE');
   try {
     const value: unknown = JSON.parse(text);

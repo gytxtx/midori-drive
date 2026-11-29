@@ -192,7 +192,7 @@ export async function handleAdminRoutes(c: RouteContext): Promise<Response | nul
       if (request.method === 'DELETE') {
         const result = await driveState(env).deleteBackend(id);
         if (result === 'NOT_FOUND') throw new HttpError(404, 'BACKEND_NOT_FOUND', '存储后端不存在。');
-        if (result === 'IN_USE') throw new HttpError(409, 'BACKEND_IN_USE', '仍有挂载使用该后端，无法删除。');
+        if (result === 'IN_USE') throw new HttpError(409, 'BACKEND_IN_USE', '该后端仍有启用的挂载或未完成上传，无法删除。');
         clearStorageRuntimeCache(id);
         return json({ ok: true });
       }

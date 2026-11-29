@@ -109,8 +109,8 @@ export default function DirectorySearch({
 
         {result && !result.complete && space === 'public' && (
           <Alert severity="info">
-            {result.unavailable ? '部分挂载暂时无法搜索，结果可能不完整。' : '已达到搜索上限，结果可能不完整。'}
-            可进入较小的目录重新搜索。
+            {result.unavailable ? '部分挂载暂时无法搜索，结果可能不完整。' : '已显示本批扫描结果。'}
+            {result.cursor ? '加载更多结果可继续扫描。' : '可进入较小的目录重新搜索。'}
           </Alert>
         )}
 

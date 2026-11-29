@@ -98,7 +98,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
     if (!query || query.length > 120) throw new HttpError(400, 'BAD_QUERY');
     const folder = normalizeRel(url.searchParams.get('path') ?? '');
     await enforceLimit(env, { binding: env.RL_LIST, key: `search:${space}:${c.ip}`, limit: 20, windowMs: 60_000 });
-    if (!privateOwner) return json(await publicSearch(env, folder, query));
+    if (!privateOwner) return json(await publicSearch(env, folder, query, url.searchParams.get('cursor')));
     const scope = JSON.stringify(['private-search', privateOwner.id, folder, query]);
     const after = await readBrowseCursor<string>(env, scope, url.searchParams.get('cursor'));
     const result = await driveState(env).searchPrivate(privateOwner.id, folder, query, after ?? '');

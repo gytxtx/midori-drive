@@ -36,6 +36,7 @@ import {
   s3Credentials,
 } from './storage-validation';
 import type { Env } from './types';
+import { type NewUploadSession, type UploadSession, UploadSessions, type UploadWorkResult } from './upload-sessions';
 
 export type ShareRecord = {
   id: string;
@@ -111,6 +112,7 @@ type MountRow = {
 
 export class DriveState extends DurableObject<Env> {
   private readonly files: PrivateCatalog;
+  private readonly uploads: UploadSessions;
   private backendWrites: Promise<unknown> = Promise.resolve();
 
   private get sql() {
@@ -119,6 +121,7 @@ export class DriveState extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.uploads = new UploadSessions(ctx.storage);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS accounts (
       id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE,
       role TEXT NOT NULL CHECK (role IN ('administrator', 'member'))
@@ -216,6 +219,59 @@ export class DriveState extends DurableObject<Env> {
     this.rebuildCleanupTable();
     // Existing mounts are authoritative, including the formerly seeded R2 mounts.
     this.ctx.blockConcurrencyWhile(() => this.files.recover());
+  }
+
+  findUploadSession(resumeKey: string) {
+    return this.uploads.find(resumeKey, Date.now());
+  }
+
+  createUploadSession(input: NewUploadSession, mountName: string) {
+    const mount = this.mountById(input.target.m);
+    if (
+      !mount?.enabled ||
+      !mount.writable ||
+      mount.backendId !== input.backendId ||
+      mount.name !== mountName ||
+      mount.prefixRevision !== input.target.prefixRevision
+    )
+      return null;
+    return this.uploads.create(input);
+  }
+
+  getUploadSession(id: string) {
+    return this.uploads.get(id);
+  }
+
+  uploadParts(id: string) {
+    return this.uploads.parts(id);
+  }
+
+  uploadProgress(id: string) {
+    const session = this.uploads.get(id);
+    if (!session || session.status === 'canceling' || session.target.exp * 1000 <= Date.now()) return null;
+    return { status: session.status, parts: session.status === 'active' ? this.uploads.parts(id) : [] };
+  }
+
+  claimUploadWork(id: string, partNumber: number, allowExpired = false) {
+    return this.uploads.claim(id, partNumber, allowExpired);
+  }
+
+  releaseUploadWork(id: string, partNumber: number, claimId: string, result?: UploadWorkResult) {
+    return this.uploads.release(id, partNumber, claimId, result);
+  }
+
+  abortUploadSession(id: string, space: MountRecord['space'], accountId: string) {
+    const session = this.uploads.get(id);
+    if (session?.target.space !== space || session.target.accountId !== accountId) return 'missing' as const;
+    return this.uploads.abort(session, (input) => this.abortStoredUpload(input));
+  }
+
+  private async abortStoredUpload(session: UploadSession): Promise<void> {
+    // Use the original backend and key even if the mount was removed or switched prefixes.
+    const backend = this.backendView(session.backendId);
+    if (!backend) throw new HttpError(503, 'BACKEND_UNAVAILABLE');
+    const credentials = backend.kind === 's3' ? ((await this.backendCredentials(backend.id)) ?? undefined) : undefined;
+    await backendFor(this.env, backend, credentials).abortMultipart(session.target.k, session.target.u);
   }
 
   private rebuildCleanupTable(): void {
@@ -620,6 +676,12 @@ export class DriveState extends DurableObject<Env> {
           ? await encryptBackendSecret(this.env.STORAGE_SECRET, id, s3Credentials(input.credentials))
           : null;
         this.ctx.storage.transactionSync(() => {
+          if (
+            this.uploads.hasActiveForBackend(id) &&
+            (input.credentials === null || backendConnectionChanged(existing.kind, existing.config, config))
+          ) {
+            throw new HttpError(409, 'BACKEND_IN_USE', '该后端仍有未完成的上传。');
+          }
           this.sql.exec('UPDATE backends SET name = ?, config = ? WHERE id = ?', name, JSON.stringify(config), id);
           if (input.credentials === null) {
             this.sql.exec('DELETE FROM backend_secrets WHERE backendId = ?', id);
@@ -648,7 +710,7 @@ export class DriveState extends DurableObject<Env> {
             id,
           )
           .toArray();
-        if (mounts.some((mount) => mount.enabled)) return 'IN_USE';
+        if (mounts.some((mount) => mount.enabled) || this.uploads.hasActiveForBackend(id)) return 'IN_USE';
         for (const mount of mounts) this.deleteMountRecord(mount.id, mount);
         this.deleteBackendRecord(id);
         return 'OK';
@@ -1291,7 +1353,10 @@ export class DriveState extends DurableObject<Env> {
       this.sql.exec('DELETE FROM shares WHERE expiresAt <= ? OR (revoked = 1 AND createdAt <= ?)', retentionCutoff, retentionCutoff);
       this.sql.exec('DELETE FROM folder_shortcuts WHERE starredAt IS NULL AND visitedAt IS NULL');
     });
-    await this.files.runExclusive(() => this.files.cleanup());
+    await Promise.all([
+      this.files.runExclusive(() => this.files.cleanup()),
+      this.uploads.cleanup(now, (session) => this.abortStoredUpload(session)),
+    ]);
   }
 
   createShare(

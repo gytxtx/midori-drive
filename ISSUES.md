@@ -36,7 +36,6 @@
 
 **部分修复**
 
-- P2-4：卸载页面前端会尽力 abort；浏览器直接关闭仍依赖 R2 生命周期规则（README 已补说明）。
 - P2-6：新增邀请制账号、成员登录、每账号独立私有空间与管理员参数化访问；成员仍不能发布或管理存储。
 - P2-11：`/api/admin/session` 已加 60/min/IP 限流；未登录响应不再读取 KV 或暴露通行密钥数量。
 - P2-12：Vitest（unit 230 + integration 37）、Biome lint/format、CI 门禁已落地；R2/S3/WebAuthn 契约已迁移，drive 已拆分 auth/accounts/catalog；UI 测试与剩余 drive 域待补。
@@ -64,6 +63,7 @@
 
 **架构 / 界面 / 测试规范化（2026-11-29）**
 
+- P2-4 已修复。Durable Object 持久化上传会话和已确认分片。重新选择原文件可续传，现有 Cron 会终止过期 multipart。
 - `worker/index.ts` 从 1322 行降到 96 行：路由拆到 `worker/routes/*`，helper 拆到 `request`/`cursors`/`targets`/`upload-token`/`public-query`/`storage-validation`，上传编排抽到 `upload.ts`。
 - 前端删除死代码 `Uploader.tsx`；新增 `PageContainer`/`LoadingState`/`ErrorAlert`/`SectionCard`/`CopyField` 与 `useCopyToClipboard`；Storage/AdminUsers/Activity/Browse 页面全部改为容器 + 子组件/hooks。
 - 引入 Vitest + Biome；新增 220 个纯函数单测、47 个契约/集成用例；CI 增加 lint/format/test:unit/test:integration。

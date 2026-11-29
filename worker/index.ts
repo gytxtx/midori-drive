@@ -31,6 +31,7 @@ const privateWriteRoutes = new Set([
   '/api/file',
   '/api/move',
   '/api/upload/init',
+  '/api/upload/session',
   '/api/upload/part',
   '/api/upload/complete',
   '/api/upload/abort',
@@ -89,8 +90,8 @@ export default {
     }
   },
 
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const now = Date.now();
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const now = Math.max(Date.now(), controller.scheduledTime);
     ctx.waitUntil(Promise.all([env.DRIVE_STATE.getByName('owner').cleanup(now), env.PUBLISH_QUEUE.getByName('public').cleanup(now)]));
   },
 } satisfies ExportedHandler<Env>;

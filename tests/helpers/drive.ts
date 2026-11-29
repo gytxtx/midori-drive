@@ -39,6 +39,18 @@ export default {
       await env.DRIVE_STATE.getByName('owner').restart().catch(() => undefined);
       return new Response(null, { status: 204 });
     }
+    if (pathname === '/__test/cron') {
+      const { scheduledTime } = await request.json();
+      const work = [];
+      await worker.scheduled({ scheduledTime, cron: '0 3 * * *' }, env, { waitUntil: (promise) => work.push(promise) });
+      await Promise.all(work);
+      return new Response(null, { status: 204 });
+    }
+    if (pathname === '/__test/upload-provider-id') {
+      const id = new URL(request.url).searchParams.get('id');
+      const session = await env.DRIVE_STATE.getByName('owner').getUploadSession(id);
+      return Response.json({ uploadId: session?.target.u });
+    }
     if (pathname === '/__test/backend-secret') {
       const id = new URL(request.url).searchParams.get('id') ?? '';
       const ciphertext = await env.DRIVE_STATE.getByName('owner').rawBackendSecret(id);
@@ -430,10 +442,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     overwrite = false,
   ): Promise<R2Object | null> {
     const prepared = await prepareUpload(cookie, path, name, data, overwrite);
-    const key = decodeToken(prepared.token).k;
-    if (key !== `uploads/${username}/${path ? path + '/' : ''}${name}`) {
-      throw new Error(`unexpected private object key: ${key}`);
-    }
+    const key = `uploads/${username}/${path ? path + '/' : ''}${name}`;
     const response = await finishUpload(cookie, prepared);
     const { path: returned } = (await response.json()) as { path: string };
     if (returned !== mountPath(path ? `${path}/${name}` : name)) {
@@ -474,7 +483,12 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
       parts.push((await uploaded.json()) as UploadPart);
     }
     await finishUpload(cookie, { token, parts });
-    return decodeToken(token).k;
+    const { mounts } = await storageSnapshot(cookie);
+    const target = mounts.find((item) => item.space === 'private' && item.name === (mount || '/'));
+    if (!target) throw new Error('upload target mount was not found');
+    const key = `${target.rootPrefix}admin/${path ? path + '/' : ''}${name}`;
+    if (!(await privateBucket.head(key))) throw new Error(`uploaded object missing at ${key}`);
+    return key;
   }
 
   async function waitForJob(cookie: string, id: string) {

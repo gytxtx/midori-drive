@@ -5,7 +5,7 @@ const messages: Record<string, string> = {
   BAD_CURSOR: '分页游标无效，请刷新后重试。',
   BAD_BROWSE_OPTIONS: '排序或筛选条件无效。',
   BACKEND_UNAVAILABLE: '存储后端暂时不可用。',
-  BACKEND_IN_USE: '仍有挂载使用该后端，无法修改连接配置或删除。',
+  BACKEND_IN_USE: '该后端仍有挂载或未完成上传，无法修改连接配置或删除。',
   BACKEND_NOT_FOUND: '存储后端不存在。',
   BACKEND_UNREACHABLE: '无法连接该存储后端。',
   BACKEND_SECRET_INVALID: '存储凭证无法解密，请重新录入。',
@@ -56,6 +56,7 @@ const messages: Record<string, string> = {
   SOURCE_CHANGED: '源文件已变更，请刷新目录后重试。',
   STORAGE_SECRET_MISSING: 'STORAGE_SECRET 未配置，无法保存或读取存储凭证。',
   UNAUTHORIZED: '登录状态已失效，请重新登录。',
+  UPLOAD_BUSY: '上传正在处理，请稍后重试。',
   WRONG_SHARE_PASSWORD: '分享密码不正确。',
 };
 

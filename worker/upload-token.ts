@@ -6,6 +6,7 @@ import type { ResolvedMount } from './mounts';
 import type { PrivateUpload } from './private-catalog';
 import type { Space } from './r2';
 import type { Env } from './types';
+import type { UploadSession } from './upload-sessions';
 
 export type UploadToken = {
   typ: 'upload';
@@ -22,6 +23,10 @@ export type UploadToken = {
   privateUpload?: Omit<PrivateUpload, 'objectKey'>;
 };
 
+export function isUploadSessionId(value: string | null): value is string {
+  return value !== null && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(value);
+}
+
 export async function requireUploadToken(
   url: URL,
   env: Env,
@@ -29,10 +34,15 @@ export async function requireUploadToken(
   accountId: string,
   allowExpired = false,
   allowInactive = false,
-): Promise<{ token: UploadToken; mount: ResolvedMount }> {
-  const token = await verifyJson<UploadToken>(env.SESSION_SECRET, url.searchParams.get('token'));
+): Promise<{ token: UploadToken; mount: ResolvedMount; session: UploadSession | null }> {
+  const id = url.searchParams.get('token');
+  const managed = isUploadSessionId(id);
+  const state = driveState(env);
+  const session = managed ? await state.getUploadSession(id) : null;
+  const token = managed ? session?.target : await verifyJson<UploadToken>(env.SESSION_SECRET, id);
   if (
     token?.typ !== 'upload' ||
+    session?.status === 'canceling' ||
     (token.space ?? 'public') !== space ||
     (token.accountId ?? ADMIN_ACCOUNT_ID) !== accountId ||
     (!allowExpired && token.exp <= Math.floor(Date.now() / 1000)) ||
@@ -43,7 +53,7 @@ export async function requireUploadToken(
   if (space === 'private' && (!token.ownerId || !token.privateUpload || token.privateUpload.ownerId !== token.ownerId)) {
     throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
   }
-  const mount = await driveState(env).mountById(token.m);
+  const mount = await state.mountById(token.m);
   if (!mount || mount.space !== space || (space === 'private' && token.privateUpload?.mountId !== mount.id)) {
     throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
   }
@@ -57,5 +67,5 @@ export async function requireUploadToken(
       throw new HttpError(409, 'SOURCE_CHANGED', '存储位置已重命名，请重新上传。');
     }
   }
-  return { token, mount };
+  return { token, mount, session };
 }

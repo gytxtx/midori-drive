@@ -311,6 +311,12 @@ describe('S3Backend against a fake S3 endpoint', () => {
     expect(fake.calls('DELETE').at(-1)!.url).toContain('uploadId=upload%2Fid');
   });
 
+  it('treats a provider-expired multipart upload as already aborted', async () => {
+    fake.reset(() => s3Xml('<Error><Code>NoSuchUpload</Code><Message>Expired</Message></Error>', 404));
+    await expect(backend().abortMultipart('old.bin', 'expired-upload')).resolves.toBeUndefined();
+    expect(fake.calls('DELETE')).toHaveLength(1);
+  });
+
   it('deletes one key with DELETE and arrays with a checksummed DeleteObjects', async () => {
     fake.reset(() => new Response(null, { status: 204 }));
     await backend().delete('one.txt');
