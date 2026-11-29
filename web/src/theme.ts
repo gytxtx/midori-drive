@@ -46,6 +46,16 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "PingFang SC
 
 export const motionAllowed = '@media (prefers-reduced-motion: no-preference)';
 
+export const mdSafeArea = {
+  top: 'env(safe-area-inset-top, 0px)',
+  right: 'env(safe-area-inset-right, 0px)',
+  bottom: 'env(safe-area-inset-bottom, 0px)',
+  left: 'env(safe-area-inset-left, 0px)',
+} as const;
+
+export const mdMobileNavOffset = `calc(88px + ${mdSafeArea.bottom})`;
+export const mdPageBottomOffset = `calc(88px + ${mdSafeArea.bottom})`;
+
 /** CSS lengths for use in sx, where numeric radii are scaled by theme.shape.borderRadius. */
 export const mdRadius = {
   panel: '28px',

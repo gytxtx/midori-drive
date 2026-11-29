@@ -134,7 +134,16 @@ export default function BrowseToolbar({
           })}
         </ToggleButtonGroup>
 
-        <Box sx={{ display: { xs: 'flex', md: 'none' }, flex: '1 1 130px', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Box
+          sx={{
+            display: { xs: 'flex', md: 'none' },
+            flex: '1 1 100%',
+            minWidth: 0,
+            alignItems: 'center',
+            gap: 1,
+            '& > .MuiButton-root': { flex: 1, minWidth: 0, px: { xs: 1.5, sm: 2 } },
+          }}
+        >
           {(canUpload || canManage) && (
             <Button
               size="small"
@@ -148,6 +157,8 @@ export default function BrowseToolbar({
                   bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container))',
                 },
                 '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
+                minHeight: 44,
+                whiteSpace: 'nowrap',
               }}
             >
               新建
@@ -161,11 +172,23 @@ export default function BrowseToolbar({
             onClick={onOpenMobileOptions}
             sx={{ minHeight: 44 }}
           >
-            {BROWSE_FILTERS.find(({ key }) => key === filter)?.label} / {SORT_LABELS[sort]}
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {BROWSE_FILTERS.find(({ key }) => key === filter)?.label} / {SORT_LABELS[sort]}
+            </Box>
           </Button>
         </Box>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0, ml: 'auto' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: { xs: 0.5, sm: 0.75 },
+            flexShrink: 0,
+            ml: 'auto',
+            width: { xs: '100%', md: 'auto' },
+            justifyContent: { xs: 'flex-end', md: 'flex-start' },
+          }}
+        >
           {showSort && (
             <Box sx={{ display: { xs: 'none', md: 'block' } }}>
               <BrowseSortMenu sort={sort} order={order} onSortChange={onSortChange} onOrderChange={onOrderChange} />
@@ -216,7 +239,7 @@ export default function BrowseToolbar({
           </Tooltip>
 
           <Tooltip title="刷新">
-            <IconButton onClick={onRefresh} aria-label="刷新" size="small">
+            <IconButton onClick={onRefresh} aria-label="刷新" size="small" sx={{ minHeight: { xs: 44, md: 36 } }}>
               <RefreshRoundedIcon sx={{ fontSize: 20 }} />
             </IconButton>
           </Tooltip>

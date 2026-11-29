@@ -243,7 +243,11 @@ export default function FileCard({
         opacity: 0.75,
         '&:hover': { opacity: 1 },
         ...(view === 'list' && { width: 44, height: 44 }),
-        ...(folderTile && { position: { xs: 'absolute', sm: 'static' }, top: 2, right: 4 }),
+        ...(view === 'grid' && {
+          width: 44,
+          height: 44,
+          ...(folder ? { position: { xs: 'absolute', sm: 'static' }, top: 2, right: 4 } : {}),
+        }),
       }}
     >
       <MoreVertRoundedIcon fontSize="small" />

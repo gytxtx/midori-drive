@@ -47,8 +47,16 @@ describe('directory selection', () => {
 
     act(() => result.current.toggleSelect(e, true));
     const previousReplace = result.current.replaceSelection;
+    const previousToggle = result.current.toggleSelect;
+    const previousRange = result.current.selectRange;
+    const previousToggleAll = result.current.toggleSelectAll;
     rerender({ scope: 'second' });
-    act(() => previousReplace([e]));
+    act(() => {
+      previousReplace([e]);
+      previousToggle(e, true);
+      previousRange(b, false);
+      previousToggleAll();
+    });
     expect(result.current.selectedEntries).toEqual([]);
     expect(result.current.touch).toBe(false);
 

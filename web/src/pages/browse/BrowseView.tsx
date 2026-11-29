@@ -13,7 +13,7 @@ import DragDropOverlay from '../../components/browse/DragDropOverlay';
 import SelectionBar from '../../components/browse/SelectionBar';
 import FavoriteFolderButton from '../../components/FavoriteFolderButton';
 import ErrorAlert from '../../components/ui/ErrorAlert';
-import { mdRadius, mdSurface } from '../../theme';
+import { mdPageBottomOffset, mdRadius, mdSurface } from '../../theme';
 import type { Entry, FileEntry, Space, Stats } from '../../types';
 import { MAX_BULK_ACTIONS } from './limits';
 import type { useBrowseActions } from './useBrowseActions';
@@ -119,7 +119,7 @@ export default function BrowseView({
   const touchPointer = useMediaQuery('(pointer: coarse)', { noSsr: true });
   // Single touch criterion: the selection exists and was built by touch (see `useBrowseSelection`).
   const touchSelectionMode = selection.touch;
-  const stickySelection = touchPointer && touchSelectionMode;
+  const stickySelection = touchSelectionMode;
   const filtered = filter !== 'all';
   const publicPartial = !privateSpace && cursor !== null;
   const previewIndex = dialogs.preview ? previewFiles.findIndex((file) => file.name === dialogs.preview?.name) : -1;
@@ -182,7 +182,14 @@ export default function BrowseView({
   );
 
   return (
-    <Box sx={{ px: { xs: 0, md: 3 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 2.5 } }}>
+    <Box
+      sx={{
+        px: { xs: 0, md: 3 },
+        pt: { xs: 0, md: 1.5 },
+        // The two-row touch selection bar is 104px tall with a 4px gap above the page offset.
+        pb: stickySelection ? { xs: `calc(${mdPageBottomOffset} + 108px)`, md: 2.5 } : { xs: mdPageBottomOffset, md: 2.5 },
+      }}
+    >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
         <Box
           component="section"

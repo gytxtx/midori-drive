@@ -9,7 +9,7 @@ import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { hasPermission, useSession } from '../session';
-import { mdLayer, mdRadius, mdSurface, motionAllowed } from '../theme';
+import { mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea, mdSurface, motionAllowed } from '../theme';
 import type { Stats } from '../types';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
@@ -166,7 +166,8 @@ export default function Layout() {
           top: 0,
           height: '100dvh',
           px: 1.5,
-          py: 1.5,
+          pt: `calc(12px + ${mdSafeArea.top})`,
+          pb: `calc(12px + ${mdSafeArea.bottom})`,
           overflowY: 'auto',
         }}
       >
@@ -193,10 +194,12 @@ export default function Layout() {
           left: 0,
           right: 0,
           bottom: 0,
-          height: 'auto',
+          height: mdMobileNavOffset,
           zIndex: mdLayer.bottomNav,
           bgcolor: mdSurface.elevated,
-          pb: 'env(safe-area-inset-bottom)',
+          pl: mdSafeArea.left,
+          pr: mdSafeArea.right,
+          pb: mdSafeArea.bottom,
         }}
       >
         <BottomNavigationAction
@@ -251,6 +254,10 @@ export default function Layout() {
               width: 288,
               maxWidth: '86vw',
               p: 1.5,
+              pt: `calc(12px + ${mdSafeArea.top})`,
+              pr: `calc(12px + ${mdSafeArea.right})`,
+              pb: `calc(12px + ${mdSafeArea.bottom})`,
+              pl: `calc(12px + ${mdSafeArea.left})`,
               bgcolor: mdSurface.card,
               borderRadius: `0 ${mdRadius.panel} ${mdRadius.panel} 0`,
             },

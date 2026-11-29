@@ -1,5 +1,6 @@
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import { Box, Link, Breadcrumbs as MuiBreadcrumbs } from '@mui/material';
+import { useEffect, useRef } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { motionAllowed } from '../theme';
 import type { Space } from '../types';
@@ -26,10 +27,19 @@ const currentCrumbSx = {
   ...crumbSx,
   color: 'text.primary',
   '&:hover': { bgcolor: 'transparent' },
+  '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
 } as const;
 
 export default function Breadcrumbs({ path, space, accountId }: { path: string; space: Space; accountId?: string }) {
   const label = space === 'private' ? '我的空间' : '公开区';
+  const scope = JSON.stringify([space, accountId, path]);
+  const currentCrumb = useRef<HTMLSpanElement>(null);
+  const previousScope = useRef(scope);
+  useEffect(() => {
+    if (previousScope.current === scope) return;
+    previousScope.current = scope;
+    currentCrumb.current?.focus();
+  }, [scope]);
   const parts = path ? path.split('/').filter(Boolean) : [];
   // Pull the first crumb into the nav's reserved gutter so its label lines up with the content below.
   const firstCrumbSx = { ...crumbSx, ml: -1.5 } as const;
@@ -59,7 +69,7 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
       }}
     >
       {parts.length === 0 ? (
-        <Box component="span" aria-current="page" sx={{ ...currentCrumbSx, ml: -1.5 }}>
+        <Box ref={currentCrumb} component="span" aria-current="page" tabIndex={-1} sx={{ ...currentCrumbSx, ml: -1.5 }}>
           {label}
         </Box>
       ) : (
@@ -72,7 +82,7 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
         const last = index === parts.length - 1;
 
         return last ? (
-          <Box key={target} component="span" aria-current="page" sx={currentCrumbSx} title={part}>
+          <Box ref={currentCrumb} key={target} component="span" aria-current="page" tabIndex={-1} sx={currentCrumbSx} title={part}>
             {part}
           </Box>
         ) : (

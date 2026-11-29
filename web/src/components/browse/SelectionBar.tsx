@@ -6,7 +6,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import SelectAllRoundedIcon from '@mui/icons-material/SelectAllRounded';
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
-import { mdLayer } from '../../theme';
+import { mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea } from '../../theme';
 import type { Entry } from '../../types';
 
 interface SelectionBarProps {
@@ -50,86 +50,108 @@ export default function SelectionBar({
       aria-label="已选项目操作"
       className="md-fade-in"
       sx={{
-        position: sticky ? 'sticky' : 'static',
-        top: { xs: 70, md: 76 },
+        position: sticky ? 'fixed' : 'static',
+        ...(sticky && {
+          left: { xs: 12, sm: 24 },
+          right: { xs: 12, sm: 24 },
+          bottom: { xs: mdMobileNavOffset, md: 24 },
+          mx: 'auto',
+          maxWidth: 720,
+        }),
+        top: sticky ? undefined : { xs: `calc(70px + ${mdSafeArea.top})`, md: `calc(76px + ${mdSafeArea.top})` },
         zIndex: mdLayer.selectionBar,
         display: 'flex',
+        flexDirection: sticky ? { xs: 'column', sm: 'row' } : 'row',
         alignItems: 'center',
-        gap: 0.5,
+        gap: { xs: 0, sm: 0.5 },
         minHeight: 48,
         px: { xs: 0.75, sm: 1.5 },
-        py: 0.5,
-        mb: sticky ? 2 : 0,
-        borderRadius: 999,
+        py: { xs: 0.5, sm: 0.5 },
+        mb: sticky ? 0 : 2,
+        borderRadius: { xs: mdRadius.control, sm: 999 },
         bgcolor: 'var(--md-sys-color-secondary-container)',
         color: 'var(--md-sys-color-on-secondary-container)',
         boxShadow: '0 4px 16px rgba(0, 0, 0, 0.08)',
       }}
     >
-      <Tooltip title="取消选择">
-        <IconButton onClick={onClear} aria-label="取消选择" size="small" sx={{ color: 'inherit' }}>
-          <CloseRoundedIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
-
-      <Typography className="md-tabular" sx={{ fontSize: '0.875rem', fontWeight: 600, px: 0.5, whiteSpace: 'nowrap' }}>
-        {selectedEntries.length} 项已选
-      </Typography>
-
-      <Button
-        size="small"
-        startIcon={<SelectAllRoundedIcon sx={{ fontSize: 16 }} />}
-        onClick={onToggleSelectAll}
-        sx={{ color: 'inherit', ml: 0.5, display: { xs: 'none', sm: 'inline-flex' } }}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.5,
+          width: sticky ? { xs: '100%', sm: 'auto' } : 'auto',
+          minWidth: 0,
+        }}
       >
-        {selectAllLabel}
-      </Button>
-      <Tooltip title={selectAllLabel}>
-        <IconButton
-          onClick={onToggleSelectAll}
-          aria-label={selectAllLabel}
-          size="small"
-          sx={{ color: 'inherit', display: { sm: 'none' }, width: 44, height: 44 }}
+        <Tooltip title="取消选择">
+          <IconButton onClick={onClear} aria-label="取消选择" size="small" sx={{ color: 'inherit', width: 44, height: 44 }}>
+            <CloseRoundedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+
+        <Typography
+          role="status"
+          aria-live="polite"
+          className="md-tabular"
+          sx={{ fontSize: '0.875rem', fontWeight: 600, px: 0.5, whiteSpace: 'nowrap' }}
         >
-          <SelectAllRoundedIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
+          {selectedEntries.length} 项已选
+        </Typography>
 
-      <Box sx={{ flex: 1 }} />
+        <Button
+          size="small"
+          startIcon={<SelectAllRoundedIcon sx={{ fontSize: 16 }} />}
+          onClick={onToggleSelectAll}
+          sx={{ color: 'inherit', ml: sticky ? 'auto' : 0.5, minHeight: 44, whiteSpace: 'nowrap' }}
+        >
+          {selectAllLabel}
+        </Button>
+      </Box>
 
-      {single && (
-        <Tooltip title={openLabel}>
-          <IconButton onClick={() => onOpen(single)} aria-label={openLabel} size="small" sx={{ color: 'inherit' }}>
-            <OpenInNewRoundedIcon fontSize="small" />
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-around',
+          width: sticky ? { xs: '100%', sm: 'auto' } : 'auto',
+          flex: sticky ? { sm: 1 } : undefined,
+          '& .MuiIconButton-root': { width: 44, height: 44 },
+        }}
+      >
+        {single && (
+          <Tooltip title={openLabel}>
+            <IconButton onClick={() => onOpen(single)} aria-label={openLabel} size="small" sx={{ color: 'inherit' }}>
+              <OpenInNewRoundedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+        {single && single.type === 'file' && (
+          <Tooltip title="下载">
+            <IconButton onClick={() => onDownload(single)} aria-label="下载" size="small" sx={{ color: 'inherit' }}>
+              <DownloadRoundedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+        <Tooltip title="详情">
+          <IconButton onClick={onInfo} aria-label="查看详情" size="small" sx={{ color: 'inherit' }}>
+            <InfoOutlinedIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-      )}
-      {single && single.type === 'file' && (
-        <Tooltip title="下载">
-          <IconButton onClick={() => onDownload(single)} aria-label="下载" size="small" sx={{ color: 'inherit' }}>
-            <DownloadRoundedIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      )}
-      <Tooltip title="详情">
-        <IconButton onClick={onInfo} aria-label="查看详情" size="small" sx={{ color: 'inherit' }}>
-          <InfoOutlinedIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
-      {canMove && (
-        <Tooltip title="移动所选">
-          <IconButton aria-label="移动所选" onClick={onMove} size="small" sx={{ color: 'inherit' }}>
-            <DriveFileMoveOutlinedIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      )}
-      {canDelete && (
-        <Tooltip title="删除">
-          <IconButton onClick={onDelete} aria-label="删除所选" size="small" sx={{ color: 'var(--md-sys-color-error)' }}>
-            <DeleteOutlineRoundedIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      )}
+        {canMove && (
+          <Tooltip title="移动所选">
+            <IconButton aria-label="移动所选" onClick={onMove} size="small" sx={{ color: 'inherit' }}>
+              <DriveFileMoveOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+        {canDelete && (
+          <Tooltip title="删除">
+            <IconButton onClick={onDelete} aria-label="删除所选" size="small" sx={{ color: 'var(--md-sys-color-error)' }}>
+              <DeleteOutlineRoundedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Box>
     </Box>
   );
 }

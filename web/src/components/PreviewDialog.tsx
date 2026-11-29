@@ -29,7 +29,7 @@ import { ApiError } from '../api';
 import { errorMessage } from '../errors';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { csvPreview, readPreviewText } from '../preview-text';
-import { mdRadius } from '../theme';
+import { mdRadius, mdSafeArea } from '../theme';
 import type { FileEntry, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
@@ -161,7 +161,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           sx={{
             display: 'block',
             maxWidth: '100%',
-            maxHeight: fullScreen ? 'calc(100dvh - 120px)' : 'calc(90dvh - 130px)',
+            maxHeight: fullScreen ? '100%' : 'calc(90dvh - 130px)',
             objectFit: 'contain',
             mx: 'auto',
             borderRadius: 2,
@@ -180,7 +180,8 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           sx={{
             display: 'block',
             width: '100%',
-            maxHeight: fullScreen ? 'calc(100dvh - 120px)' : 'calc(90dvh - 130px)',
+            maxHeight: fullScreen ? '100%' : 'calc(90dvh - 130px)',
+            objectFit: 'contain',
             bgcolor: 'black',
             borderRadius: 2,
           }}
@@ -206,7 +207,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           title={file.name}
           sx={{
             width: '100%',
-            height: fullScreen ? 'calc(100dvh - 110px)' : 'calc(90dvh - 120px)',
+            height: fullScreen ? '100%' : 'calc(90dvh - 120px)',
             border: 0,
             borderRadius: 2,
             bgcolor: '#fff',
@@ -223,20 +224,35 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
         return (
           <Box
             className="md-body"
-            sx={{ maxWidth: 840, mx: 'auto', px: { xs: 1, sm: 2 }, py: 1 }}
+            sx={{
+              maxWidth: 840,
+              width: '100%',
+              minWidth: 0,
+              mx: 'auto',
+              px: { xs: 1, sm: 2 },
+              py: 1,
+              ...(fullScreen && { flex: 1, minHeight: 0, overflowY: 'auto' }),
+              '& table': { display: 'block', maxWidth: '100%', overflowX: 'auto' },
+              '& pre': { width: '100%', maxWidth: '100%', overflowX: 'auto' },
+            }}
             dangerouslySetInnerHTML={{ __html: markdownHtml }}
           />
         );
       }
       if (table) {
         return (
-          <Box sx={{ width: '100%' }}>
+          <Box sx={{ width: '100%', minWidth: 0, ...(fullScreen && { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }) }}>
             {!table.complete && (
               <Alert severity="info" sx={{ mb: 1.5 }}>
                 表格预览最多显示 200 行、30 列。
               </Alert>
             )}
-            <TableContainer sx={{ maxHeight: fullScreen ? 'calc(100dvh - 150px)' : 'calc(90dvh - 160px)', overflow: 'auto' }}>
+            <TableContainer
+              sx={{
+                ...(fullScreen ? { flex: 1, minHeight: 0, minWidth: 0, maxHeight: 'none' } : { maxHeight: 'calc(90dvh - 160px)' }),
+                overflow: 'auto',
+              }}
+            >
               <Table
                 aria-label="CSV 表格"
                 sx={{
@@ -285,7 +301,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
             typography: 'body2',
             lineHeight: 1.65,
             overflow: 'auto',
-            maxHeight: fullScreen ? 'calc(100dvh - 130px)' : 'calc(90dvh - 140px)',
+            maxHeight: fullScreen ? '100%' : 'calc(90dvh - 140px)',
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
           }}
@@ -345,13 +361,16 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           alignItems: 'center',
           gap: 1.5,
           px: { xs: 1.5, sm: 2.5 },
-          py: 1.5,
+          ...(fullScreen && { pl: `calc(12px + ${mdSafeArea.left})`, pr: `calc(12px + ${mdSafeArea.right})` }),
+          pt: fullScreen ? `calc(12px + ${mdSafeArea.top})` : 1.5,
+          pb: 1.5,
           bgcolor: 'var(--md-sys-color-surface-container)',
           flexWrap: 'wrap',
+          flexShrink: 0,
         }}
       >
         <EntryIcon kind={kind} size={30} />
-        <Box sx={{ flex: 1, minWidth: 160 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography id="preview-title" component="h2" variant="subtitle1" noWrap title={file?.name} sx={{ fontWeight: 600 }}>
             {file?.name}
           </Typography>
@@ -361,7 +380,18 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           </Typography>
         </Box>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+        <Box
+          role="toolbar"
+          aria-label="预览操作"
+          className="md-hscroll"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.75,
+            ...(fullScreen ? { order: 3, flexBasis: '100%', flexWrap: 'nowrap', overflowX: 'auto', pb: 0.5 } : { flexWrap: 'wrap' }),
+            '& .MuiButton-root': { flexShrink: 0, ...(fullScreen && { minHeight: 44 }) },
+          }}
+        >
           {isCsv && text !== null && (
             <Button size="small" startIcon={<TableChartOutlinedIcon />} onClick={() => setTableView((current) => !current)}>
               {tableView ? '原文' : '表格'}
@@ -378,12 +408,12 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
               下载
             </Button>
           )}
-          <Tooltip title="关闭 (Esc)">
-            <IconButton onClick={onClose} aria-label="关闭预览" size="small">
-              <CloseRoundedIcon />
-            </IconButton>
-          </Tooltip>
         </Box>
+        <Tooltip title="关闭 (Esc)">
+          <IconButton onClick={onClose} aria-label="关闭预览" size="small" sx={{ ...(fullScreen && { order: 2, width: 44, height: 44 }) }}>
+            <CloseRoundedIcon />
+          </IconButton>
+        </Tooltip>
       </Box>
 
       <DialogContent
@@ -393,24 +423,51 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           display: 'flex',
           alignItems: kind === 'text' || kind === 'markdown' || kind === 'pdf' ? 'flex-start' : 'center',
           justifyContent: 'center',
-          overflowY: 'auto',
+          overflowY: fullScreen ? 'hidden' : 'auto',
           p: { xs: 1.5, sm: 2.5 },
+          ...(fullScreen && {
+            pl: `calc(12px + ${mdSafeArea.left})`,
+            pr: `calc(12px + ${mdSafeArea.right})`,
+            pb: `calc(12px + ${mdSafeArea.bottom})`,
+          }),
           bgcolor: 'var(--md-sys-color-surface-container-lowest)',
         }}
       >
         {navigation?.previous && (
           <Tooltip title="上一项 (←)">
-            <IconButton onClick={navigation.previous} aria-label="上一项" sx={{ ...edgeBtnSx, left: 12 }}>
+            <IconButton
+              onClick={navigation.previous}
+              aria-label="上一项"
+              sx={{ ...edgeBtnSx, left: fullScreen ? `calc(12px + ${mdSafeArea.left})` : 12 }}
+            >
               <ChevronLeftRoundedIcon />
             </IconButton>
           </Tooltip>
         )}
 
-        <Box sx={{ width: '100%' }}>{body}</Box>
+        <Box
+          sx={{
+            width: '100%',
+            ...(fullScreen && {
+              height: '100%',
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: kind === 'text' || kind === 'markdown' || kind === 'pdf' ? 'flex-start' : 'center',
+              overflowY: 'auto',
+            }),
+          }}
+        >
+          {body}
+        </Box>
 
         {navigation?.next && (
           <Tooltip title="下一项 (→)">
-            <IconButton onClick={navigation.next} aria-label="下一项" sx={{ ...edgeBtnSx, right: 12 }}>
+            <IconButton
+              onClick={navigation.next}
+              aria-label="下一项"
+              sx={{ ...edgeBtnSx, right: fullScreen ? `calc(12px + ${mdSafeArea.right})` : 12 }}
+            >
               <ChevronRightRoundedIcon />
             </IconButton>
           </Tooltip>

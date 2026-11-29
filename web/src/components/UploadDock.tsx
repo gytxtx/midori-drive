@@ -6,7 +6,7 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import { Alert, Box, Button, Collapse, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
 import { useEffect, useId, useState } from 'react';
-import { mdLayer, mdRadius, mdSurface } from '../theme';
+import { mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea, mdSurface } from '../theme';
 import { type UploadItem, useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
 
@@ -68,10 +68,10 @@ export default function UploadDock() {
       className="md-fade-in"
       sx={{
         position: 'fixed',
-        right: { xs: 12, sm: 24 },
-        bottom: { xs: 'calc(84px + env(safe-area-inset-bottom))', md: 20 },
-        width: { xs: 'calc(100vw - 24px)', sm: 380 },
-        maxWidth: 'calc(100vw - 24px)',
+        right: { xs: `calc(12px + ${mdSafeArea.right})`, sm: 24 },
+        bottom: { xs: mdMobileNavOffset, md: 20 },
+        width: { xs: `calc(100vw - 24px - ${mdSafeArea.left} - ${mdSafeArea.right})`, sm: 380 },
+        maxWidth: `calc(100vw - 24px - ${mdSafeArea.left} - ${mdSafeArea.right})`,
         zIndex: mdLayer.uploadDock,
         borderRadius: mdRadius.card,
         overflow: 'hidden',

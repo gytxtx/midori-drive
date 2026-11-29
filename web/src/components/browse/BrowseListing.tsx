@@ -260,8 +260,14 @@ export default function BrowseListing({
       )}
 
       {showMore && (
-        <Box sx={{ display: 'grid', placeItems: 'center', py: 3.5 }}>
-          <Button variant="outlined" disabled={loadingMore} onClick={onLoadMore}>
+        <Box sx={{ display: 'grid', placeItems: 'center', py: 3.5 }} role="status" aria-live="polite">
+          <Button
+            variant="outlined"
+            disabled={loadingMore}
+            aria-busy={loadingMore}
+            onClick={onLoadMore}
+            sx={{ minHeight: { xs: 44, sm: 40 }, px: 3 }}
+          >
             {loadingMore ? '正在加载…' : '加载更多'}
           </Button>
         </Box>

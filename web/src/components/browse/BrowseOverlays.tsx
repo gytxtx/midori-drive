@@ -1,6 +1,7 @@
 import { Alert, Button, Snackbar } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { entryKey } from '../../browse-directory';
+import { mdMobileNavOffset } from '../../theme';
 import type { Entry, FileEntry, Space } from '../../types';
 import MoveDialog from '../MoveDialog';
 import PreviewDialog from '../PreviewDialog';
@@ -181,7 +182,7 @@ export default function BrowseOverlays({
         autoHideDuration={4000}
         onClose={onCloseSnack}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        sx={{ bottom: { xs: 'calc(84px + env(safe-area-inset-bottom))', md: 24 } }}
+        sx={{ bottom: { xs: mdMobileNavOffset, md: 24 }, maxWidth: 'calc(100vw - 24px)' }}
       >
         <Alert
           severity={snack?.severity ?? 'info'}

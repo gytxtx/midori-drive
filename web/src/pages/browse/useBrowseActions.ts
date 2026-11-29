@@ -1,7 +1,7 @@
 import { type Dispatch, type SetStateAction, useEffect } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
-import { deleteJson, postJson } from '../../api';
+import { ApiError, deleteJson, postJson } from '../../api';
 import { entryKey } from '../../browse-directory';
 import { errorMessage } from '../../errors';
 import type { Entry, FileEntry, Space } from '../../types';
@@ -57,7 +57,12 @@ export function useBrowseActions({
     try {
       await loadMore();
     } catch (err) {
-      setSnack({ message: errorMessage(err, '加载失败'), severity: 'error' });
+      if (err instanceof ApiError && err.code === 'BAD_CURSOR') {
+        setSnack({ message: '目录已更新，已重新加载。', severity: 'success' });
+        reload();
+      } else {
+        setSnack({ message: errorMessage(err, '加载失败'), severity: 'error' });
+      }
     }
   };
 

@@ -32,7 +32,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { postJson } from '../api';
 import { useConfig } from '../config';
 import { announceLogout, hasPermission, useSession } from '../session';
-import { mdLayer, mdSurface, motionAllowed, type ThemePreference, useThemeMode } from '../theme';
+import { mdLayer, mdSafeArea, mdSurface, motionAllowed, type ThemePreference, useThemeMode } from '../theme';
 
 interface Props {
   onOpenNav: () => void;
@@ -119,7 +119,7 @@ export default function TopBar({ onOpenNav }: Props) {
         sx={{
           top: 0,
           zIndex: mdLayer.topBar,
-          height: { xs: 64, md: 70 },
+          height: { xs: `calc(64px + ${mdSafeArea.top})`, md: `calc(70px + ${mdSafeArea.top})` },
           bgcolor: mdSurface.canvas,
           flexShrink: 0,
         }}
@@ -131,7 +131,10 @@ export default function TopBar({ onOpenNav }: Props) {
             gap: { xs: 1, md: 2 },
             height: '100%',
             minHeight: 0,
-            px: { xs: 2, sm: 3, md: 3 },
+            pt: mdSafeArea.top,
+            pr: `max(16px, ${mdSafeArea.right})`,
+            pb: 0,
+            pl: `max(16px, ${mdSafeArea.left})`,
           }}
         >
           <IconButton onClick={onOpenNav} aria-label="打开导航" sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: -1, flexShrink: 0 }}>
@@ -144,9 +147,9 @@ export default function TopBar({ onOpenNav }: Props) {
               sx={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 1.5,
+                gap: { xs: 1, sm: 1.5 },
                 height: { xs: 46, md: 50 },
-                px: 2,
+                px: { xs: 1.5, sm: 2 },
                 flex: 1,
                 minWidth: 0,
                 maxWidth: 720,
@@ -173,7 +176,7 @@ export default function TopBar({ onOpenNav }: Props) {
                 sx={{
                   flex: 1,
                   minWidth: 0,
-                  fontSize: { xs: '0.9375rem', md: '0.96875rem' },
+                  fontSize: { xs: '1rem', md: '0.96875rem' },
                   color: 'var(--md-sys-color-on-surface)',
                   '& input::placeholder': { color: 'var(--md-sys-color-on-surface-variant)', opacity: 1 },
                   '& input::-webkit-search-cancel-button': { display: 'none' },
@@ -225,7 +228,9 @@ export default function TopBar({ onOpenNav }: Props) {
               onClose={() => setMenuAnchor(null)}
               anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
               transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-              slotProps={{ paper: { sx: { width: 272, mt: 0.75 } } }}
+              slotProps={{
+                paper: { sx: { width: 272, maxWidth: `calc(100vw - 24px - ${mdSafeArea.left} - ${mdSafeArea.right})`, mt: 0.75 } },
+              }}
             >
               <Box sx={{ px: 2, py: 1.25 }}>
                 {session.authenticated ? (
@@ -342,10 +347,10 @@ export default function TopBar({ onOpenNav }: Props) {
           }
           sx={{
             position: 'fixed',
-            top: { xs: 72, md: 78 },
-            right: { xs: 12, sm: 24 },
+            top: { xs: `calc(72px + ${mdSafeArea.top})`, md: `calc(78px + ${mdSafeArea.top})` },
+            right: { xs: `calc(12px + ${mdSafeArea.right})`, sm: 24 },
             zIndex: mdLayer.uploadDock,
-            maxWidth: 'calc(100vw - 24px)',
+            maxWidth: `calc(100vw - 24px - ${mdSafeArea.left} - ${mdSafeArea.right})`,
           }}
         >
           未能确认退出，当前会话可能仍然有效。请重试。

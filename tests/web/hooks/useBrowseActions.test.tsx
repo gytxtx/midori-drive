@@ -1,5 +1,6 @@
 import { act, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/api';
 import { useBrowseActions } from '@/pages/browse/useBrowseActions';
 import { useBrowseDialogs } from '@/pages/browse/useBrowseDialogs';
 import type { Entry } from '@/types';
@@ -16,7 +17,15 @@ vi.mock('@/api', async (importOriginal) => {
 
 let latest: { dialogs: ReturnType<typeof useBrowseDialogs>; actions: ReturnType<typeof useBrowseActions> } | undefined;
 
-function Harness({ path }: { path: string }) {
+function Harness({
+  path,
+  loadMore = async () => undefined,
+  reload = vi.fn(),
+}: {
+  path: string;
+  loadMore?: () => Promise<void>;
+  reload?: () => void;
+}) {
   const dialogs = useBrowseDialogs();
   const actions = useBrowseActions({
     space: 'private',
@@ -31,8 +40,8 @@ function Harness({ path }: { path: string }) {
     replaceSelection: vi.fn(),
     copy: async () => true,
     setSnack: dialogs.setSnack,
-    reload: vi.fn(),
-    loadMore: async () => undefined,
+    reload,
+    loadMore,
     loading: false,
     remoteSearch: '',
     canUseShortcuts: false,
@@ -89,5 +98,27 @@ describe('confirmDelete directory snapshot', () => {
     expect(mocks.deleteJson).not.toHaveBeenCalled();
     expect(latest?.dialogs.snack).toEqual({ message: '一次最多删除 100 项，请分批删除。', severity: 'error' });
     expect(latest?.dialogs.pendingDelete).not.toBeNull();
+  });
+});
+
+describe('advanceDirectory recovery', () => {
+  it('restarts the listing when its pagination cursor has expired', async () => {
+    const reload = vi.fn();
+    render(<Harness path="A" reload={reload} loadMore={async () => Promise.reject(new ApiError(400, 'BAD_CURSOR'))} />);
+
+    await act(async () => latest?.actions.advanceDirectory());
+
+    expect(reload).toHaveBeenCalledOnce();
+    expect(latest?.dialogs.snack).toEqual({ message: '目录已更新，已重新加载。', severity: 'success' });
+  });
+
+  it('reports other pagination failures without discarding the current listing', async () => {
+    const reload = vi.fn();
+    render(<Harness path="A" reload={reload} loadMore={async () => Promise.reject(new ApiError(500, 'INTERNAL'))} />);
+
+    await act(async () => latest?.actions.advanceDirectory());
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(latest?.dialogs.snack).toEqual({ message: '加载失败', severity: 'error' });
   });
 });

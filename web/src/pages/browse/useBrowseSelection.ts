@@ -43,6 +43,7 @@ export function useBrowseSelection({ scope, entries, displayed }: { scope: strin
 
   const toggleSelect = (key: string, touch = false) => {
     setSelection((current) => {
+      if (current.scope !== scope) return current;
       const keys = new Set(current.keys);
       if (keys.has(key)) keys.delete(key);
       else keys.add(key);
@@ -55,6 +56,7 @@ export function useBrowseSelection({ scope, entries, displayed }: { scope: strin
     const end = displayedKeys.indexOf(key);
     if (end === -1) return;
     setSelection((current) => {
+      if (current.scope !== scope) return current;
       const anchor = current.anchor === null ? -1 : displayedKeys.indexOf(current.anchor);
       const start = anchor === -1 ? end : anchor;
       // A range started after 全选 merges (like Ctrl/⌘) so a Shift click cannot shrink the page.
@@ -69,6 +71,7 @@ export function useBrowseSelection({ scope, entries, displayed }: { scope: strin
     const displayedKeys = displayed.map(entryKey);
     if (!displayedKeys.length) return;
     setSelection((current) => {
+      if (current.scope !== scope) return current;
       const keys = new Set(current.keys);
       const remove = displayedKeys.every((key) => keys.has(key));
       for (const key of displayedKeys) {

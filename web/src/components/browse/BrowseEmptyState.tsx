@@ -33,9 +33,7 @@ export function BrowseEmptyState({
               ? '此空间还没有挂载存储'
               : '这个目录是空的'
       }
-      description={
-        canUpload && !filtered && (hasRootMount || !atRoot) ? '拖拽文件或文件夹到此处，或点击左侧「+ 新建」开始上传。' : undefined
-      }
+      description={canUpload && !filtered && (hasRootMount || !atRoot) ? '拖拽文件或文件夹到此处，或点击「+ 新建」开始上传。' : undefined}
       actions={
         <>
           {filtered && (

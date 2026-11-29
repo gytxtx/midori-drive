@@ -62,6 +62,7 @@ describe.each(['grid', 'list'] as const)('FileCard in %s view', (view) => {
     expect(onToggleSelect).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'report.txt 更多操作' }));
+    expect(screen.getByRole('button', { name: 'report.txt 更多操作' })).toHaveStyle({ width: '44px', height: '44px' });
     expect(onOpenMenu).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledTimes(1);
   });

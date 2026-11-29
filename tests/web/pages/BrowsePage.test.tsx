@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, type NavigateFunction, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,6 +142,32 @@ describe('BrowsePage directory-scoped dialogs', () => {
     expect(await screen.findByRole('button', { name: '打开文件 same.txt' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('location-search').textContent).toBe(''));
     expect(mocks.urls.some((url) => url?.includes('account='))).toBe(false);
+  });
+
+  it('keeps a touch-built selection sticky even when the primary pointer is fine', () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <MemoryRouter initialEntries={['/private/A']}>
+          <TestApp />
+        </MemoryRouter>,
+      );
+
+      fireEvent.pointerDown(screen.getByRole('button', { name: '打开文件 same.txt' }), {
+        pointerId: 1,
+        pointerType: 'touch',
+        isPrimary: true,
+        button: 0,
+        clientX: 20,
+        clientY: 20,
+      });
+      act(() => vi.advanceTimersByTime(500));
+
+      expect(screen.getByRole('checkbox', { name: '取消选择 same.txt' })).toBeInTheDocument();
+      expect(screen.getByRole('toolbar', { name: '已选项目操作' })).toHaveStyle({ position: 'fixed' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses to open the delete dialog for more than 100 selected entries', async () => {
