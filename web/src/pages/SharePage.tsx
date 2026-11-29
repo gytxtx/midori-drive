@@ -71,8 +71,12 @@ function ShareContent({ id }: { id: string }) {
   const download = `${endpoint}/file`;
 
   return (
-    <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2.5, bgcolor: 'var(--md-app-bg)' }}>
-      <Card sx={{ width: '100%', maxWidth: 496, borderRadius: mdRadius.panel, bgcolor: 'var(--md-sys-color-surface-container-low)' }}>
+    <Box
+      component="main"
+      id="main-content"
+      sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2.5, bgcolor: 'var(--md-app-bg)' }}
+    >
+      <Card sx={{ width: '100%', maxWidth: 496, borderRadius: mdRadius.panel }}>
         <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
           <Stack spacing={2.5}>
             <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>

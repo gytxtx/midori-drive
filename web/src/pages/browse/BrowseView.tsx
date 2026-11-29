@@ -1,4 +1,4 @@
-import { Alert, Box, Button } from '@mui/material';
+import { Alert, Box, Button, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import type { FilterKey } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
@@ -13,7 +13,7 @@ import DragDropOverlay from '../../components/browse/DragDropOverlay';
 import SelectionBar from '../../components/browse/SelectionBar';
 import FavoriteFolderButton from '../../components/FavoriteFolderButton';
 import ErrorAlert from '../../components/ui/ErrorAlert';
-import { mdRadius } from '../../theme';
+import { mdRadius, mdSurface } from '../../theme';
 import type { Entry, FileEntry, Space, Stats } from '../../types';
 import type { useBrowseActions } from './useBrowseActions';
 import type { useBrowseDialogs } from './useBrowseDialogs';
@@ -147,7 +147,7 @@ export default function BrowseView({
             position: 'relative',
             flex: 1,
             minWidth: 0,
-            bgcolor: 'var(--md-sys-color-surface-container-low)',
+            bgcolor: mdSurface.pane,
             borderRadius: { xs: 0, md: mdRadius.panel },
             border: { md: '1px solid var(--md-sys-color-outline-variant)' },
             p: { xs: 2, sm: 3 },
@@ -157,6 +157,9 @@ export default function BrowseView({
           <DragDropOverlay active={drag.draggingOver} targetLabel={folderName} />
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            <Typography component="h1" className="visually-hidden">
+              {folderName}
+            </Typography>
             <Breadcrumbs path={path} space={space} accountId={accountId} />
             {canUseShortcuts && (
               <FavoriteFolderButton space={space} path={path} onError={(message) => dialogs.setSnack({ message, severity: 'error' })} />

@@ -26,6 +26,8 @@ const crumbSx = {
 export default function Breadcrumbs({ path, space, accountId }: { path: string; space: Space; accountId?: string }) {
   const label = space === 'private' ? '我的空间' : '公开区';
   const parts = path ? path.split('/').filter(Boolean) : [];
+  // Pull the first crumb into the nav's reserved gutter so its label lines up with the content below.
+  const firstCrumbSx = { ...crumbSx, ml: -1.5 } as const;
 
   return (
     <Box
@@ -43,11 +45,11 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
       }}
     >
       {parts.length === 0 ? (
-        <Box component="span" aria-current="page" sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }}>
+        <Box component="span" aria-current="page" sx={{ ...firstCrumbSx, color: 'text.primary', fontWeight: 500 }}>
           {label}
         </Box>
       ) : (
-        <Link component={RouterLink} to={browseUrl('', space, accountId)} sx={crumbSx} title={label}>
+        <Link component={RouterLink} to={browseUrl('', space, accountId)} sx={firstCrumbSx} title={label}>
           {label}
         </Link>
       )}

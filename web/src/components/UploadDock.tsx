@@ -6,7 +6,7 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import { Alert, Box, Button, Collapse, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
-import { mdRadius } from '../theme';
+import { mdLayer, mdRadius, mdSurface } from '../theme';
 import { type UploadItem, useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
 
@@ -63,10 +63,10 @@ export default function UploadDock() {
         bottom: { xs: 'calc(76px + env(safe-area-inset-bottom))', md: 20 },
         width: { xs: 'calc(100vw - 24px)', sm: 380 },
         maxWidth: 'calc(100vw - 24px)',
-        zIndex: 50,
+        zIndex: mdLayer.uploadDock,
         borderRadius: mdRadius.card,
         overflow: 'hidden',
-        bgcolor: 'var(--md-sys-color-surface-container-high)',
+        bgcolor: mdSurface.elevated,
         border: '1px solid var(--md-sys-color-outline-variant)',
         boxShadow: '0 12px 32px rgba(0, 0, 0, 0.2)',
       }}
@@ -78,7 +78,7 @@ export default function UploadDock() {
           gap: 1,
           px: 2,
           py: 1.25,
-          bgcolor: 'var(--md-sys-color-surface-container-highest)',
+          bgcolor: mdSurface.highest,
         }}
       >
         <CloudUploadRoundedIcon sx={{ fontSize: 20, color: 'var(--md-sys-color-primary)', flexShrink: 0 }} />

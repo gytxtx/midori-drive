@@ -91,6 +91,8 @@ export default function LoginPage() {
 
   return (
     <Box
+      component="main"
+      id="main-content"
       sx={{
         minHeight: '100dvh',
         display: 'grid',
@@ -105,7 +107,7 @@ export default function LoginPage() {
           返回公开区
         </Button>
 
-        <Card sx={{ borderRadius: mdRadius.panel, bgcolor: 'var(--md-sys-color-surface-container-low)' }}>
+        <Card sx={{ borderRadius: mdRadius.panel }}>
           <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
             <Stack
               component="form"

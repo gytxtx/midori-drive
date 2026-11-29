@@ -3,7 +3,7 @@ import { Box, Paper, Stack, Typography } from '@mui/material';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { useMemo } from 'react';
-import { mdRadius } from '../theme';
+import { mdRadius, mdSurface } from '../theme';
 
 /** Directory README.md card rendered below file listings. */
 export default function ReadmePanel({ content, title }: { content: string; title: string }) {
@@ -14,11 +14,13 @@ export default function ReadmePanel({ content, title }: { content: string; title
 
   return (
     <Paper
+      component="section"
+      aria-label={title}
       sx={{
         mt: 3,
         p: { xs: 2, sm: 3 },
         borderRadius: mdRadius.card,
-        bgcolor: 'var(--md-sys-color-surface-container)',
+        bgcolor: mdSurface.card,
         border: '1px solid var(--md-sys-color-outline-variant)',
       }}
     >

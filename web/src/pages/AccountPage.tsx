@@ -4,7 +4,7 @@ import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
 import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
-import { Alert, Box, Button, Card, CardContent, Divider, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Divider, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { deleteJson, postJson, putJson } from '../api';
@@ -235,68 +235,63 @@ export default function AccountPage() {
         </SectionCard>
       </Box>
 
-      <Card component="section">
-        <CardContent sx={{ p: 3 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <FingerprintRoundedIcon color="primary" />
-            <Typography component="h2" variant="h6" sx={{ flex: 1 }}>
-              通行密钥
-            </Typography>
-            <StatusChip label={`${passkeys.length} 把`} tone={passkeys.length > 0 ? 'primary' : 'neutral'} />
-          </Box>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            使用系统指纹、面容、PIN 或硬件安全密钥登录。密码始终保留，作为恢复手段。
-          </Typography>
-          {passkeys.length === 0 ? (
-            <Alert severity="info" sx={{ mt: 2 }}>
-              还没有注册通行密钥。建议在手机或电脑上添加一把。
-            </Alert>
-          ) : (
-            <Stack divider={<Divider flexItem />} sx={{ mt: 2 }}>
-              {passkeys.map((item) => (
-                <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
-                  <FingerprintRoundedIcon color="primary" fontSize="small" />
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
-                      {item.label}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" className="md-tabular">
-                      添加于 {formatDate(item.createdAt)}
-                    </Typography>
-                  </Box>
-                  <Tooltip title="删除">
-                    <IconButton onClick={() => setPendingPasskey(item)} aria-label={`删除通行密钥 ${item.label}`}>
-                      <DeleteOutlineRoundedIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
+      <SectionCard
+        title="通行密钥"
+        icon={<FingerprintRoundedIcon color="primary" />}
+        actions={<StatusChip label={`${passkeys.length} 把`} tone={passkeys.length > 0 ? 'primary' : 'neutral'} />}
+      >
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          使用系统指纹、面容、PIN 或硬件安全密钥登录。密码始终保留，作为恢复手段。
+        </Typography>
+        {passkeys.length === 0 ? (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            还没有注册通行密钥。建议在手机或电脑上添加一把。
+          </Alert>
+        ) : (
+          <Stack divider={<Divider flexItem />} sx={{ mt: 2 }}>
+            {passkeys.map((item) => (
+              <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
+                <FingerprintRoundedIcon color="primary" fontSize="small" />
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+                    {item.label}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" className="md-tabular">
+                    添加于 {formatDate(item.createdAt)}
+                  </Typography>
                 </Box>
-              ))}
-            </Stack>
-          )}
-          <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-            <TextField
-              size="small"
-              label="名称（可选）"
-              value={passkeyLabel}
-              onChange={(event) => setPasskeyLabel(event.target.value)}
-              sx={{ flex: '1 1 200px', maxWidth: 320 }}
-            />
-            <Button
-              variant="contained"
-              startIcon={<FingerprintRoundedIcon />}
-              onClick={() => void addPasskey()}
-              disabled={busy !== null || !passkeysSupported()}
-            >
-              {busy === 'passkey-add' ? '等待验证…' : '添加通行密钥'}
-            </Button>
-          </Box>
-          {!passkeysSupported() && (
-            <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
-              当前浏览器不支持 WebAuthn（需要 HTTPS 与支持的浏览器）
-            </Typography>
-          )}
-        </CardContent>
-      </Card>
+                <Tooltip title="删除">
+                  <IconButton onClick={() => setPendingPasskey(item)} aria-label={`删除通行密钥 ${item.label}`}>
+                    <DeleteOutlineRoundedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            ))}
+          </Stack>
+        )}
+        <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+          <TextField
+            size="small"
+            label="名称（可选）"
+            value={passkeyLabel}
+            onChange={(event) => setPasskeyLabel(event.target.value)}
+            sx={{ flex: '1 1 200px', maxWidth: 320 }}
+          />
+          <Button
+            variant="contained"
+            startIcon={<FingerprintRoundedIcon />}
+            onClick={() => void addPasskey()}
+            disabled={busy !== null || !passkeysSupported()}
+          >
+            {busy === 'passkey-add' ? '等待验证…' : '添加通行密钥'}
+          </Button>
+        </Box>
+        {!passkeysSupported() && (
+          <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
+            当前浏览器不支持 WebAuthn（需要 HTTPS 与支持的浏览器）
+          </Typography>
+        )}
+      </SectionCard>
 
       <SectionCard title="设备会话" icon={<DevicesRoundedIcon color="primary" />}>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>

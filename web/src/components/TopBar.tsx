@@ -28,7 +28,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { postJson } from '../api';
 import { useConfig } from '../config';
 import { announceLogout, hasPermission, useSession } from '../session';
-import { motionAllowed, type ThemePreference, useThemeMode } from '../theme';
+import { mdLayer, mdSurface, motionAllowed, type ThemePreference, useThemeMode } from '../theme';
 
 interface Props {
   onOpenNav: () => void;
@@ -107,13 +107,13 @@ export default function TopBar({ onOpenNav }: Props) {
       sx={{
         position: 'sticky',
         top: 0,
-        zIndex: 30,
+        zIndex: mdLayer.topBar,
         display: 'flex',
         alignItems: 'center',
         gap: { xs: 1, md: 2 },
         height: { xs: 64, md: 70 },
         px: { xs: 2, sm: 3, md: 3 },
-        bgcolor: 'var(--md-app-bg)',
+        bgcolor: mdSurface.canvas,
         flexShrink: 0,
       }}
     >

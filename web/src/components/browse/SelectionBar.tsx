@@ -6,6 +6,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import SelectAllRoundedIcon from '@mui/icons-material/SelectAllRounded';
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
+import { mdLayer } from '../../theme';
 import type { Entry } from '../../types';
 
 interface SelectionBarProps {
@@ -47,7 +48,7 @@ export default function SelectionBar({
       sx={{
         position: 'sticky',
         top: { xs: 70, md: 76 },
-        zIndex: 20,
+        zIndex: mdLayer.selectionBar,
         display: 'flex',
         alignItems: 'center',
         gap: 0.5,

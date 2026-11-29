@@ -9,7 +9,7 @@ import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { hasPermission, useSession } from '../session';
-import { mdRadius, motionAllowed } from '../theme';
+import { mdLayer, mdRadius, mdSurface, motionAllowed } from '../theme';
 import type { Stats } from '../types';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
@@ -171,8 +171,8 @@ export default function Layout() {
           left: 0,
           right: 0,
           bottom: 0,
-          zIndex: 40,
-          bgcolor: 'var(--md-sys-color-surface-container)',
+          zIndex: mdLayer.bottomNav,
+          bgcolor: mdSurface.card,
           borderTop: '1px solid var(--md-sys-color-outline-variant)',
           pb: 'env(safe-area-inset-bottom)',
         }}
@@ -219,7 +219,7 @@ export default function Layout() {
               width: 288,
               maxWidth: '86vw',
               p: 1.5,
-              bgcolor: 'var(--md-sys-color-surface-container)',
+              bgcolor: mdSurface.card,
               borderRadius: `0 ${mdRadius.panel} ${mdRadius.panel} 0`,
             },
           },

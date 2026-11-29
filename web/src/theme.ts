@@ -50,6 +50,32 @@ export const mdRadius = {
   pill: '999px',
 } as const;
 
+/**
+ * M3 surface elevation hierarchy (Levels 0–4):
+ * - Level 0 (canvas): `--md-app-bg` (`surface` in light, `surfaceContainerLowest` in dark)
+ * - Level 1 (workspace pane / section card): `surfaceContainerLow`
+ * - Level 2 (nested card / tile / bar / drawer): `surfaceContainer`
+ * - Level 3 (dialog / menu / floating dock / interactive well): `surfaceContainerHigh`
+ * - Level 4 (highest emphasis header / active search / code block): `surfaceContainerHighest`
+ */
+export const mdSurface = {
+  canvas: 'var(--md-app-bg)',
+  pane: 'var(--md-sys-color-surface-container-low)',
+  card: 'var(--md-sys-color-surface-container)',
+  elevated: 'var(--md-sys-color-surface-container-high)',
+  highest: 'var(--md-sys-color-surface-container-highest)',
+} as const;
+
+/** Page z-index layers to prevent overlap between sticky bars, floating docks, drawers, and modals. */
+export const mdLayer = {
+  selectionBar: 20,
+  dragOverlay: 28,
+  topBar: 30,
+  bottomNav: 40,
+  uploadDock: 50,
+  skipLink: 60,
+} as const;
+
 function kebab(value: string): string {
   return value.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
 }

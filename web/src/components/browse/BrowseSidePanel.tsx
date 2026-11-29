@@ -1,5 +1,5 @@
 import { Box, Dialog } from '@mui/material';
-import { mdRadius } from '../../theme';
+import { mdRadius, mdSurface } from '../../theme';
 import type { Entry, FileEntry, Space, Stats } from '../../types';
 import DetailsPanel from '../DetailsPanel';
 
@@ -44,7 +44,7 @@ export default function BrowseSidePanel({ open, stacked, ...details }: BrowseSid
             borderRadius: mdRadius.panel,
             border: '1px solid var(--md-sys-color-outline-variant)',
             scrollbarWidth: 'none',
-            bgcolor: 'var(--md-sys-color-surface-container-low)',
+            bgcolor: mdSurface.pane,
           }}
         >
           {panel}

@@ -150,7 +150,7 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind="other" />
-        <Typography component="h2" className="md-tabular" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.5 }}>
+        <Typography component="h3" className="md-tabular" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.5 }}>
           已选择 {selected.length} 项
         </Typography>
         <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
@@ -191,7 +191,7 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind={kind} imageUrl={imageUrl} />
-        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 1.5, wordBreak: 'break-word' }}>
+        <Typography component="h3" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 1.5, wordBreak: 'break-word' }}>
           {single.name}
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2.5 }}>
@@ -256,7 +256,7 @@ export default function DetailsPanel({
     body = (
       <>
         <PreviewBox kind="folder" />
-        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.75 }}>
+        <Typography component="h3" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 0.75 }}>
           {folderName}
         </Typography>
         <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
@@ -282,9 +282,11 @@ export default function DetailsPanel({
   return (
     <Box sx={{ p: 2.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-        <Typography component="h2" id="details-panel-title" sx={{ flex: 1, fontSize: '1rem', fontWeight: 600 }}>
-          详情
-        </Typography>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography id="details-panel-title" component="h2" sx={{ fontSize: '1rem', fontWeight: 600 }}>
+            详情
+          </Typography>
+        </Box>
         <IconButton size="small" onClick={onClose} aria-label="关闭详情">
           <CloseRoundedIcon fontSize="small" />
         </IconButton>
