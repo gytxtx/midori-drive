@@ -142,6 +142,9 @@ export default function Layout() {
 
   return (
     <Box sx={{ minHeight: '100dvh', display: 'flex', bgcolor: 'var(--md-app-bg)' }}>
+      <Box component="a" href="#main-content" className="skip-link">
+        跳到主要内容
+      </Box>
       <Box
         component="aside"
         aria-label="侧边栏"

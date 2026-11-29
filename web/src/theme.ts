@@ -181,6 +181,14 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           },
         },
       },
+      MuiSvgIcon: {
+        styleOverrides: {
+          root: {
+            display: 'block',
+            flexShrink: 0,
+          },
+        },
+      },
       MuiButton: {
         defaultProps: { disableElevation: true },
         styleOverrides: {
@@ -188,6 +196,9 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
             borderRadius: 999,
             paddingInline: 18,
             minHeight: 38,
+            '@media (pointer: coarse)': { minHeight: 44 },
+            gap: 8,
+            lineHeight: 1.25,
             [motionAllowed]: {
               transition: 'background-color 160ms ease, transform 140ms ease, border-color 160ms ease',
               '&:active': { transform: 'scale(0.98)' },
@@ -195,8 +206,20 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           },
           sizeSmall: {
             minHeight: 32,
+            '@media (pointer: coarse)': { minHeight: 44 },
             paddingInline: 12,
+            gap: 6,
             fontSize: '0.8125rem',
+          },
+          startIcon: {
+            margin: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+          },
+          endIcon: {
+            margin: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
           },
           contained: {
             boxShadow: 'none',
@@ -222,11 +245,13 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           root: {
             width: 40,
             height: 40,
+            '@media (pointer: coarse)': { width: 44, height: 44 },
             color: c.onSurfaceVariant,
           },
           sizeSmall: {
             width: 34,
             height: 34,
+            '@media (pointer: coarse)': { width: 44, height: 44 },
           },
         },
       },
@@ -300,6 +325,13 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
             minHeight: 40,
             gap: 10,
             fontSize: '0.875rem',
+            lineHeight: 1.25,
+            '& .MuiListItemIcon-root': {
+              minWidth: 'auto',
+              color: 'inherit',
+              display: 'inline-flex',
+              alignItems: 'center',
+            },
             '&.Mui-selected': {
               backgroundColor: c.secondaryContainer,
               color: c.onSecondaryContainer,
@@ -312,7 +344,13 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiChip: {
         styleOverrides: {
-          root: { borderRadius: 999, fontWeight: 500 },
+          root: {
+            borderRadius: 999,
+            fontWeight: 500,
+          },
+          label: {
+            lineHeight: 1.2,
+          },
           filled: {
             '&.MuiChip-colorDefault': {
               backgroundColor: c.surfaceContainerHigh,
@@ -349,10 +387,16 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         styleOverrides: {
           root: {
             minHeight: 44,
+            minWidth: 'auto',
+            gap: 8,
+            lineHeight: 1.25,
             textTransform: 'none',
             fontWeight: 500,
             fontSize: '0.875rem',
             borderRadius: '12px 12px 0 0',
+            '& .MuiTab-iconWrapper': {
+              margin: 0,
+            },
           },
         },
       },
@@ -377,7 +421,23 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiAlert: {
         styleOverrides: {
-          root: { borderRadius: 16 },
+          root: {
+            borderRadius: 16,
+            alignItems: 'center',
+          },
+          icon: {
+            padding: 0,
+            marginRight: 12,
+            alignSelf: 'center',
+          },
+          message: {
+            padding: '4px 0',
+          },
+          action: {
+            paddingTop: 0,
+            marginRight: 0,
+            alignItems: 'center',
+          },
         },
       },
       MuiToggleButton: {
@@ -385,6 +445,8 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           root: {
             minWidth: 44,
             minHeight: 38,
+            gap: 6,
+            lineHeight: 1.25,
             borderRadius: mdRadius.pill,
             borderColor: c.outlineVariant,
             color: c.onSurfaceVariant,

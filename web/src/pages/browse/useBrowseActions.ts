@@ -2,6 +2,7 @@ import { type Dispatch, type SetStateAction, useEffect } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
 import { deleteJson, postJson } from '../../api';
+import { entryKey } from '../../browse-directory';
 import { errorMessage } from '../../errors';
 import type { Entry, FileEntry, Space } from '../../types';
 import { browseUrl, driveApi, fileUrl, joinPath, withAccount } from '../../util';
@@ -124,12 +125,13 @@ export function useBrowseActions({
           }),
         ),
       );
-      const failed = results.filter((result) => result.status === 'rejected').length;
+      const failedEntries = items.filter((_, index) => results[index].status === 'rejected');
+      const failed = failedEntries.length;
       if (failed === 0) setSnack({ message: items.length > 1 ? `已删除 ${items.length} 项` : '已删除', severity: 'success' });
-      else if (failed === items.length) setSnack({ message: '删除失败', severity: 'error' });
-      else setSnack({ message: `有 ${failed} 项删除失败`, severity: 'error' });
+      else if (failed === items.length) setSnack({ message: '删除失败，已保留所选项目，请重试。', severity: 'error' });
+      else setSnack({ message: `有 ${failed} 项删除失败，已保留未删除项目。`, severity: 'error' });
       dialogs.closeDelete();
-      setSelected(new Set());
+      setSelected(new Set(failedEntries.map((entry) => entryKey(entry))));
       if (failed !== items.length) reload();
     } catch (err) {
       setSnack({ message: errorMessage(err, '删除失败'), severity: 'error' });

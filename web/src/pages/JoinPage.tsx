@@ -35,13 +35,17 @@ export default function JoinPage() {
   const [confirm, setConfirm] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
     if (password !== confirm) {
-      setError('两次输入的密码不一致。');
+      setConfirmError(true);
+      setError(null);
+      document.getElementById('join-confirm')?.focus();
       return;
     }
+    setConfirmError(false);
     setBusy(true);
     setError(null);
     try {
@@ -154,11 +158,17 @@ export default function JoinPage() {
                 fullWidth
               />
               <TextField
+                id="join-confirm"
                 label="确认密码"
                 type={passwordVisible ? 'text' : 'password'}
                 value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
+                onChange={(event) => {
+                  setConfirm(event.target.value);
+                  if (confirmError) setConfirmError(false);
+                }}
                 autoComplete="new-password"
+                error={confirmError}
+                helperText={confirmError ? '两次输入的密码不一致。' : ' '}
                 fullWidth
               />
 

@@ -6,8 +6,8 @@ import type { Entry, Space } from '../../types';
 import FileCard, { type ViewMode } from '../FileCard';
 import { BrowseEmptyState } from './BrowseEmptyState';
 
-const folderColumns = { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(210px, 1fr))' };
-const fileColumns = { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(172px, 1fr))' };
+const folderColumns = { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(auto-fill, minmax(210px, 1fr))' };
+const fileColumns = { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(auto-fill, minmax(172px, 1fr))' };
 
 interface BrowseListingProps {
   view: ViewMode;

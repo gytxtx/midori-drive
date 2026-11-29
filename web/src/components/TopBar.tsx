@@ -9,8 +9,10 @@ import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import {
+  Alert,
   Avatar,
   Box,
+  Button,
   Chip,
   Divider,
   IconButton,
@@ -55,10 +57,13 @@ export default function TopBar({ onOpenNav }: Props) {
   const [params, setParams] = useSearchParams();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   const privateSpace = pathname === '/private' || pathname.startsWith('/private/');
   const onBrowse = pathname === '/' || pathname.startsWith('/browse') || privateSpace;
-  const canManage = hasPermission(session, 'accounts:manage') || hasPermission(session, 'storage:manage');
+  const canManageAccounts = hasPermission(session, 'accounts:manage');
+  const canManageStorage = hasPermission(session, 'storage:manage');
+  const adminPath = canManageAccounts ? '/admin' : '/admin/storage';
   const query = params.get('q') ?? '';
 
   let folder = '';
@@ -87,12 +92,15 @@ export default function TopBar({ onOpenNav }: Props) {
 
   const handleLogout = async () => {
     setLoggingOut(true);
+    setLogoutError(false);
     setMenuAnchor(null);
     try {
       await postJson('/api/admin/logout');
       announceLogout();
       await refresh();
       navigate('/login', { replace: true });
+    } catch {
+      setLogoutError(true);
     } finally {
       setLoggingOut(false);
     }
@@ -102,218 +110,238 @@ export default function TopBar({ onOpenNav }: Props) {
   const avatarText = session.authenticated ? displayTitle.slice(0, 1).toUpperCase() : '';
 
   return (
-    <Box
-      component="header"
-      sx={{
-        position: 'sticky',
-        top: 0,
-        zIndex: mdLayer.topBar,
-        display: 'flex',
-        alignItems: 'center',
-        gap: { xs: 1, md: 2 },
-        height: { xs: 64, md: 70 },
-        px: { xs: 2, sm: 3, md: 3 },
-        bgcolor: mdSurface.canvas,
-        flexShrink: 0,
-      }}
-    >
-      <Box component="a" href="#main-content" className="skip-link">
-        跳到主要内容
-      </Box>
+    <>
+      <Box
+        component="header"
+        sx={{
+          position: 'sticky',
+          top: 0,
+          zIndex: mdLayer.topBar,
+          display: 'flex',
+          alignItems: 'center',
+          gap: { xs: 1, md: 2 },
+          height: { xs: 64, md: 70 },
+          px: { xs: 2, sm: 3, md: 3 },
+          bgcolor: mdSurface.canvas,
+          flexShrink: 0,
+        }}
+      >
+        <IconButton onClick={onOpenNav} aria-label="打开导航" sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: -1, flexShrink: 0 }}>
+          <MenuRoundedIcon />
+        </IconButton>
 
-      <IconButton onClick={onOpenNav} aria-label="打开导航" sx={{ display: { xs: 'inline-flex', md: 'none' }, ml: -1, flexShrink: 0 }}>
-        <MenuRoundedIcon />
-      </IconButton>
-
-      {onBrowse ? (
-        <Box
-          component="label"
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1.5,
-            height: { xs: 46, md: 50 },
-            px: 2,
-            flex: 1,
-            minWidth: 0,
-            maxWidth: 720,
-            borderRadius: 999,
-            bgcolor: 'var(--md-sys-color-surface-container-high)',
-            color: 'var(--md-sys-color-on-surface-variant)',
-            cursor: 'text',
-            border: '1px solid transparent',
-            [motionAllowed]: { transition: 'background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease' },
-            '&:focus-within': {
-              bgcolor: 'var(--md-sys-color-surface-container-highest)',
-              borderColor: 'var(--md-sys-color-primary)',
-            },
-          }}
-        >
-          <SearchRoundedIcon sx={{ flexShrink: 0, fontSize: 21 }} />
-          <InputBase
-            id="global-search"
-            type="search"
-            value={query}
-            onChange={(event) => updateQuery(event.target.value)}
-            placeholder={folder ? `在「${folder}」中搜索…` : searchLabel}
-            inputProps={{ 'aria-label': searchLabel, autoComplete: 'off', maxLength: 120 }}
+        {onBrowse ? (
+          <Box
+            component="label"
             sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1.5,
+              height: { xs: 46, md: 50 },
+              px: 2,
               flex: 1,
               minWidth: 0,
-              fontSize: { xs: '0.9375rem', md: '0.96875rem' },
-              color: 'var(--md-sys-color-on-surface)',
-              '& input::placeholder': { color: 'var(--md-sys-color-on-surface-variant)', opacity: 1 },
-              '& input::-webkit-search-cancel-button': { display: 'none' },
+              maxWidth: 720,
+              borderRadius: 999,
+              bgcolor: 'var(--md-sys-color-surface-container-high)',
+              color: 'var(--md-sys-color-on-surface-variant)',
+              cursor: 'text',
+              border: '1px solid transparent',
+              [motionAllowed]: { transition: 'background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease' },
+              '&:focus-within': {
+                bgcolor: 'var(--md-sys-color-surface-container-highest)',
+                borderColor: 'var(--md-sys-color-primary)',
+              },
             }}
-          />
-          {query && (
-            <IconButton onClick={clearSearch} aria-label="清除搜索" size="small" sx={{ mr: -0.75 }}>
-              <CloseRoundedIcon sx={{ fontSize: 18 }} />
-            </IconButton>
-          )}
-        </Box>
-      ) : (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: 1, minWidth: 0, pl: { xs: 0.5, md: 1 } }}>
-          <Typography component="span" variant="h6" sx={{ fontSize: { xs: '1.05rem', md: '1.15rem' }, fontWeight: 600 }} noWrap>
-            {pageHeading(pathname, siteName)}
-          </Typography>
-        </Box>
-      )}
-
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto', flexShrink: 0 }}>
-        <Tooltip title={session.authenticated ? `${displayTitle}：菜单与外观` : '菜单与外观'}>
-          <IconButton
-            onClick={(event) => setMenuAnchor(event.currentTarget)}
-            aria-label="用户与外观菜单"
-            aria-haspopup="menu"
-            aria-expanded={Boolean(menuAnchor)}
-            sx={{ p: 0.25, width: 42, height: 42 }}
           >
-            <Avatar
+            <SearchRoundedIcon sx={{ flexShrink: 0, fontSize: 21 }} />
+            <InputBase
+              id="global-search"
+              type="search"
+              value={query}
+              onChange={(event) => updateQuery(event.target.value)}
+              placeholder={folder ? `在「${folder}」中搜索…` : searchLabel}
+              inputProps={{ 'aria-label': searchLabel, autoComplete: 'off', maxLength: 120 }}
               sx={{
-                width: 36,
-                height: 36,
-                fontSize: '0.9375rem',
-                fontWeight: 600,
-                bgcolor: session.authenticated ? 'var(--md-sys-color-primary-container)' : 'var(--md-sys-color-surface-container-highest)',
-                color: session.authenticated ? 'var(--md-sys-color-on-primary-container)' : 'var(--md-sys-color-on-surface-variant)',
+                flex: 1,
+                minWidth: 0,
+                fontSize: { xs: '0.9375rem', md: '0.96875rem' },
+                color: 'var(--md-sys-color-on-surface)',
+                '& input::placeholder': { color: 'var(--md-sys-color-on-surface-variant)', opacity: 1 },
+                '& input::-webkit-search-cancel-button': { display: 'none' },
               }}
-            >
-              {session.authenticated ? avatarText : <PersonOutlineRoundedIcon sx={{ fontSize: 20 }} />}
-            </Avatar>
-          </IconButton>
-        </Tooltip>
-
-        <Menu
-          anchorEl={menuAnchor}
-          open={Boolean(menuAnchor)}
-          onClose={() => setMenuAnchor(null)}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-          transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-          slotProps={{ paper: { sx: { width: 272, mt: 0.75 } } }}
-        >
-          <Box sx={{ px: 2, py: 1.25 }}>
-            {session.authenticated ? (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                <Avatar
-                  sx={{
-                    width: 38,
-                    height: 38,
-                    fontSize: '0.95rem',
-                    fontWeight: 600,
-                    bgcolor: 'var(--md-sys-color-primary-container)',
-                    color: 'var(--md-sys-color-on-primary-container)',
-                  }}
-                >
-                  {avatarText}
-                </Avatar>
-                <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography variant="subtitle2" noWrap>
-                    {displayTitle}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
-                    @{session.username}
-                  </Typography>
-                </Box>
-                <Chip
-                  size="small"
-                  label={session.role === 'administrator' ? '管理员' : '成员'}
-                  color={session.role === 'administrator' ? 'primary' : 'default'}
-                />
-              </Box>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                未登录，正在以访客身份浏览公开区
-              </Typography>
+            />
+            {query && (
+              <IconButton onClick={clearSearch} aria-label="清除搜索" size="small" sx={{ mr: -0.75 }}>
+                <CloseRoundedIcon sx={{ fontSize: 18 }} />
+              </IconButton>
             )}
           </Box>
-
-          <Divider sx={{ my: 0.75 }} />
-
-          <Box sx={{ px: 2, py: 1 }}>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600 }}>
-              外观主题
+        ) : (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: 1, minWidth: 0, pl: { xs: 0.5, md: 1 } }}>
+            <Typography component="span" variant="h6" sx={{ fontSize: { xs: '1.05rem', md: '1.15rem' }, fontWeight: 600 }} noWrap>
+              {pageHeading(pathname, siteName)}
             </Typography>
-            <ToggleButtonGroup
-              exclusive
-              fullWidth
-              size="small"
-              value={preference}
-              onChange={(_event, next: ThemePreference | null) => {
-                if (next) setPreference(next);
-              }}
-              aria-label="选择外观主题"
-            >
-              <ToggleButton value="light" aria-label="浅色模式" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
-                <LightModeOutlinedIcon sx={{ fontSize: 16 }} />
-                浅色
-              </ToggleButton>
-              <ToggleButton value="dark" aria-label="深色模式" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
-                <DarkModeOutlinedIcon sx={{ fontSize: 16 }} />
-                深色
-              </ToggleButton>
-              <ToggleButton value="system" aria-label="跟随系统" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
-                <ContrastRoundedIcon sx={{ fontSize: 16 }} />
-                系统
-              </ToggleButton>
-            </ToggleButtonGroup>
           </Box>
+        )}
 
-          <Divider sx={{ my: 0.75 }} />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto', flexShrink: 0 }}>
+          <Tooltip title={session.authenticated ? `${displayTitle}：菜单与外观` : '菜单与外观'}>
+            <IconButton
+              onClick={(event) => setMenuAnchor(event.currentTarget)}
+              aria-label="用户与外观菜单"
+              aria-haspopup="menu"
+              aria-expanded={Boolean(menuAnchor)}
+              sx={{ p: 0.25, width: { xs: 44, md: 42 }, height: { xs: 44, md: 42 } }}
+            >
+              <Avatar
+                sx={{
+                  width: 36,
+                  height: 36,
+                  fontSize: '0.9375rem',
+                  fontWeight: 600,
+                  bgcolor: session.authenticated
+                    ? 'var(--md-sys-color-primary-container)'
+                    : 'var(--md-sys-color-surface-container-highest)',
+                  color: session.authenticated ? 'var(--md-sys-color-on-primary-container)' : 'var(--md-sys-color-on-surface-variant)',
+                }}
+              >
+                {session.authenticated ? avatarText : <PersonOutlineRoundedIcon sx={{ fontSize: 20 }} />}
+              </Avatar>
+            </IconButton>
+          </Tooltip>
 
-          {session.authenticated ? (
-            [
-              <MenuItem key="account" component={Link} to="/account" onClick={() => setMenuAnchor(null)}>
-                <ListItemIcon sx={{ minWidth: 28 }}>
-                  <PersonOutlineRoundedIcon fontSize="small" />
-                </ListItemIcon>
-                个人账号与安全
-              </MenuItem>,
-              canManage && (
-                <MenuItem key="admin" component={Link} to="/admin" onClick={() => setMenuAnchor(null)}>
+          <Menu
+            anchorEl={menuAnchor}
+            open={Boolean(menuAnchor)}
+            onClose={() => setMenuAnchor(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            slotProps={{ paper: { sx: { width: 272, mt: 0.75 } } }}
+          >
+            <Box sx={{ px: 2, py: 1.25 }}>
+              {session.authenticated ? (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                  <Avatar
+                    sx={{
+                      width: 38,
+                      height: 38,
+                      fontSize: '0.95rem',
+                      fontWeight: 600,
+                      bgcolor: 'var(--md-sys-color-primary-container)',
+                      color: 'var(--md-sys-color-on-primary-container)',
+                    }}
+                  >
+                    {avatarText}
+                  </Avatar>
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography variant="subtitle2" noWrap>
+                      {displayTitle}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                      @{session.username}
+                    </Typography>
+                  </Box>
+                  <Chip
+                    size="small"
+                    label={session.role === 'administrator' ? '管理员' : '成员'}
+                    color={session.role === 'administrator' ? 'primary' : 'default'}
+                  />
+                </Box>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  未登录，正在以访客身份浏览公开区
+                </Typography>
+              )}
+            </Box>
+
+            <Divider sx={{ my: 0.75 }} />
+
+            <Box sx={{ px: 2, py: 1 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600 }}>
+                外观主题
+              </Typography>
+              <ToggleButtonGroup
+                exclusive
+                fullWidth
+                size="small"
+                value={preference}
+                onChange={(_event, next: ThemePreference | null) => {
+                  if (next) setPreference(next);
+                }}
+                aria-label="选择外观主题"
+              >
+                <ToggleButton value="light" aria-label="浅色模式" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
+                  <LightModeOutlinedIcon sx={{ fontSize: 16 }} />
+                  浅色
+                </ToggleButton>
+                <ToggleButton value="dark" aria-label="深色模式" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
+                  <DarkModeOutlinedIcon sx={{ fontSize: 16 }} />
+                  深色
+                </ToggleButton>
+                <ToggleButton value="system" aria-label="跟随系统" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
+                  <ContrastRoundedIcon sx={{ fontSize: 16 }} />
+                  系统
+                </ToggleButton>
+              </ToggleButtonGroup>
+            </Box>
+
+            <Divider sx={{ my: 0.75 }} />
+
+            {session.authenticated ? (
+              [
+                <MenuItem key="account" component={Link} to="/account" onClick={() => setMenuAnchor(null)}>
                   <ListItemIcon sx={{ minWidth: 28 }}>
-                    <SettingsOutlinedIcon fontSize="small" />
+                    <PersonOutlineRoundedIcon fontSize="small" />
                   </ListItemIcon>
-                  管理控制台
-                </MenuItem>
-              ),
-              <MenuItem key="logout" disabled={loggingOut} onClick={() => void handleLogout()} sx={{ color: 'error.main' }}>
-                <ListItemIcon sx={{ minWidth: 28, color: 'inherit' }}>
-                  <LogoutRoundedIcon fontSize="small" />
+                  个人账号与安全
+                </MenuItem>,
+                (canManageAccounts || canManageStorage) && (
+                  <MenuItem key="admin" component={Link} to={adminPath} onClick={() => setMenuAnchor(null)}>
+                    <ListItemIcon sx={{ minWidth: 28 }}>
+                      <SettingsOutlinedIcon fontSize="small" />
+                    </ListItemIcon>
+                    管理控制台
+                  </MenuItem>
+                ),
+                <MenuItem key="logout" disabled={loggingOut} onClick={() => void handleLogout()} sx={{ color: 'error.main' }}>
+                  <ListItemIcon sx={{ minWidth: 28, color: 'inherit' }}>
+                    <LogoutRoundedIcon fontSize="small" />
+                  </ListItemIcon>
+                  退出登录
+                </MenuItem>,
+              ]
+            ) : (
+              <MenuItem component={Link} to="/login" onClick={() => setMenuAnchor(null)}>
+                <ListItemIcon sx={{ minWidth: 28 }}>
+                  <LoginRoundedIcon fontSize="small" />
                 </ListItemIcon>
-                退出登录
-              </MenuItem>,
-            ]
-          ) : (
-            <MenuItem component={Link} to="/login" onClick={() => setMenuAnchor(null)}>
-              <ListItemIcon sx={{ minWidth: 28 }}>
-                <LoginRoundedIcon fontSize="small" />
-              </ListItemIcon>
-              登录账号
-            </MenuItem>
-          )}
-        </Menu>
+                登录账号
+              </MenuItem>
+            )}
+          </Menu>
+        </Box>
       </Box>
-    </Box>
+      {logoutError && (
+        <Alert
+          severity="error"
+          onClose={() => setLogoutError(false)}
+          action={
+            <Button size="small" onClick={() => void handleLogout()} disabled={loggingOut}>
+              重试
+            </Button>
+          }
+          sx={{
+            position: 'fixed',
+            top: { xs: 72, md: 78 },
+            right: { xs: 12, sm: 24 },
+            zIndex: mdLayer.uploadDock,
+            maxWidth: 'calc(100vw - 24px)',
+          }}
+        >
+          未能确认退出，当前会话可能仍然有效。请重试。
+        </Alert>
+      )}
+    </>
   );
 }

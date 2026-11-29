@@ -16,7 +16,7 @@ export default function PageContainer({ children, maxWidth = 1120 }: PageContain
         mx: 'auto',
         px: { xs: 2, md: 3 },
         pt: { xs: 1.5, md: 2.5 },
-        pb: { xs: 'calc(96px + env(safe-area-inset-bottom))', md: 5 },
+        pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 },
       }}
     >
       <Stack spacing={2.5}>{children}</Stack>

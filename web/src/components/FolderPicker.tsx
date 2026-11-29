@@ -21,6 +21,7 @@ export default function FolderPicker({
   const [page, setPage] = useState<{ folder: string; names: string[]; cursor: string | null }>();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [failedCursor, setFailedCursor] = useState<string>();
   const request = useRef<AbortController | undefined>(undefined);
   const accountId = useAccountScope();
 
@@ -45,7 +46,10 @@ export default function FolderPicker({
           cursor: response.cursor,
         }));
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) {
+          setFailed(true);
+          setFailedCursor(cursor);
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -95,9 +99,14 @@ export default function FolderPicker({
             <ListItemText primary={name} sx={{ overflowWrap: 'anywhere' }} />
           </ListItemButton>
         ))}
-        {!loading && !failed && shown && shown.names.length === 0 && (
+        {!loading && !failed && shown && shown.names.length === 0 && !shown.cursor && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1.5 }}>
             当前目录下没有子文件夹
+          </Typography>
+        )}
+        {!loading && !failed && shown && shown.names.length === 0 && shown.cursor && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1.5 }}>
+            本页没有子文件夹，继续加载可查看其余目录。
           </Typography>
         )}
       </List>
@@ -108,7 +117,7 @@ export default function FolderPicker({
         </Button>
       )}
       {failed && (
-        <Button disabled={disabled} color="error" onClick={() => void load(folder)}>
+        <Button disabled={disabled} color="error" onClick={() => void load(folder, failedCursor)}>
           重新读取目录
         </Button>
       )}

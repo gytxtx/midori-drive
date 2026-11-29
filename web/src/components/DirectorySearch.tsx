@@ -78,7 +78,7 @@ export default function DirectorySearch({
   }
 
   return (
-    <Box sx={{ px: { xs: 0, md: 2 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(92px + env(safe-area-inset-bottom))', md: 2.5 } }}>
+    <Box sx={{ px: { xs: 0, md: 2 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 2.5 } }}>
       <Box
         component="section"
         aria-labelledby="search-results-title"
@@ -139,7 +139,7 @@ export default function DirectorySearch({
                             justifyContent: 'start',
                             textAlign: 'left',
                             px: 0,
-                            minHeight: 28,
+                            minHeight: { xs: 44, md: 28 },
                             maxWidth: '100%',
                             overflowWrap: 'anywhere',
                           }}

@@ -40,6 +40,7 @@ const navSx = (active: boolean) => ({
   borderRadius: 999,
   textDecoration: 'none',
   fontSize: '0.875rem',
+  lineHeight: 1.25,
   fontWeight: active ? 600 : 500,
   color: active ? 'var(--md-sys-color-on-secondary-container)' : 'var(--md-sys-color-on-surface-variant)',
   bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
@@ -54,6 +55,13 @@ const navSx = (active: boolean) => ({
     outlineOffset: 2,
   },
 });
+
+const navLabelSx = {
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+} as const;
 
 function SectionLabel({ children }: { children: string }) {
   return (
@@ -166,7 +174,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         >
           <CloudQueueRoundedIcon sx={{ fontSize: 23 }} />
         </Box>
-        <Typography component="span" variant="h6" sx={{ fontSize: '1.15rem', fontWeight: 600 }} noWrap>
+        <Typography component="span" variant="h6" sx={{ fontSize: '1.15rem', fontWeight: 600, lineHeight: 1.2 }} noWrap>
           {siteName}
         </Typography>
       </Box>
@@ -260,7 +268,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         <SectionLabel>空间</SectionLabel>
         <Box component={RouterLink} to="/" onClick={onNavigate} aria-current={onFiles ? 'page' : undefined} sx={navSx(onFiles)}>
           {onFiles ? <FolderRoundedIcon sx={{ fontSize: 21 }} /> : <FolderOutlinedIcon sx={{ fontSize: 21 }} />}
-          <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <Box component="span" sx={navLabelSx}>
             公开区
           </Box>
         </Box>
@@ -274,7 +282,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
             sx={navSx(onPrivate && !selectedAccount)}
           >
             {onPrivate ? <LockRoundedIcon sx={{ fontSize: 21 }} /> : <LockOutlinedIcon sx={{ fontSize: 21 }} />}
-            <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <Box component="span" sx={navLabelSx}>
               我的空间
             </Box>
           </Box>
@@ -320,7 +328,10 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
                 aria-current={pathname === '/shortcuts' ? 'page' : undefined}
                 sx={navSx(pathname === '/shortcuts')}
               >
-                <StarOutlineRoundedIcon sx={{ fontSize: 21 }} /> 收藏与最近
+                <StarOutlineRoundedIcon sx={{ fontSize: 21 }} />
+                <Box component="span" sx={navLabelSx}>
+                  收藏与最近
+                </Box>
               </Box>
             )}
             {hasPermission(session, 'shares:manage') && (
@@ -331,7 +342,10 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
                 aria-current={pathname === '/shares' ? 'page' : undefined}
                 sx={navSx(pathname === '/shares')}
               >
-                <ShareOutlinedIcon sx={{ fontSize: 21 }} /> 我的分享
+                <ShareOutlinedIcon sx={{ fontSize: 21 }} />
+                <Box component="span" sx={navLabelSx}>
+                  我的分享
+                </Box>
               </Box>
             )}
             {hasPermission(session, 'publish:manage') && (
@@ -342,7 +356,10 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
                 aria-current={pathname === '/publish' ? 'page' : undefined}
                 sx={navSx(pathname === '/publish')}
               >
-                <PublishRoundedIcon sx={{ fontSize: 21 }} /> 发布任务
+                <PublishRoundedIcon sx={{ fontSize: 21 }} />
+                <Box component="span" sx={navLabelSx}>
+                  发布任务
+                </Box>
               </Box>
             )}
           </>
@@ -351,9 +368,15 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         {canManage && (
           <>
             <SectionLabel>系统管理</SectionLabel>
-            <Box component={RouterLink} to="/admin" onClick={onNavigate} aria-current={onAdmin ? 'page' : undefined} sx={navSx(onAdmin)}>
+            <Box
+              component={RouterLink}
+              to={canManageAccounts ? '/admin' : '/admin/storage'}
+              onClick={onNavigate}
+              aria-current={onAdmin ? 'page' : undefined}
+              sx={navSx(onAdmin)}
+            >
               {onAdmin ? <SettingsRoundedIcon sx={{ fontSize: 21 }} /> : <SettingsOutlinedIcon sx={{ fontSize: 21 }} />}
-              <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <Box component="span" sx={navLabelSx}>
                 管理控制台
               </Box>
             </Box>
@@ -373,11 +396,11 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
               <CloudQueueRoundedIcon sx={{ fontSize: 17, color: 'var(--md-sys-color-primary)' }} />
-              <Typography component="span" variant="caption" sx={{ fontWeight: 600 }}>
+              <Typography component="span" variant="caption" sx={{ fontWeight: 600, lineHeight: 1.2 }}>
                 {usageLabel}
               </Typography>
             </Box>
-            <Typography component="span" variant="caption" color="text.secondary">
+            <Typography component="span" variant="caption" color="text.secondary" sx={{ lineHeight: 1.2 }}>
               {session.authenticated ? '私有' : '公开'}
             </Typography>
           </Box>

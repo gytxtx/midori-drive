@@ -5,7 +5,7 @@ import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import { Alert, Box, Button, Collapse, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { mdLayer, mdRadius, mdSurface } from '../theme';
 import { type UploadItem, useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
@@ -29,8 +29,14 @@ function statusText(item: UploadItem): string {
 export default function UploadDock() {
   const { items, notice, clearNotice, busy, cancelItem, retryItem, removeItem, clearCompleted } = useUploadQueue();
   const [collapsed, setCollapsed] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const detailsId = useId();
 
-  if (items.length === 0 && !notice) return null;
+  useEffect(() => {
+    if (items.length > 0) setHidden(false);
+  }, [items.length]);
+
+  if (hidden || (items.length === 0 && !notice)) return null;
 
   const doneCount = items.filter((item) => item.status === 'done').length;
   const errorCount = items.filter((item) => item.status === 'error').length;
@@ -55,6 +61,9 @@ export default function UploadDock() {
     <Paper
       role="region"
       aria-label="上传队列"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !busy) setHidden(true);
+      }}
       elevation={0}
       className="md-fade-in"
       sx={{
@@ -82,28 +91,36 @@ export default function UploadDock() {
         }}
       >
         <CloudUploadRoundedIcon sx={{ fontSize: 20, color: 'var(--md-sys-color-primary)', flexShrink: 0 }} />
-        <Typography variant="subtitle2" noWrap className="md-tabular" sx={{ flex: 1, minWidth: 0 }}>
+        <Typography role={busy ? undefined : 'status'} variant="subtitle2" noWrap className="md-tabular" sx={{ flex: 1, minWidth: 0 }}>
           {headerTitle}
         </Typography>
         {items.length > 0 && (
           <Tooltip title={collapsed ? '展开队列' : '收起队列'}>
-            <IconButton size="small" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? '展开队列' : '收起队列'}>
+            <IconButton
+              size="small"
+              onClick={() => setCollapsed((value) => !value)}
+              aria-label={collapsed ? '展开队列' : '收起队列'}
+              aria-expanded={!collapsed}
+              aria-controls={detailsId}
+            >
               {collapsed ? <ExpandLessRoundedIcon fontSize="small" /> : <ExpandMoreRoundedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
         )}
         {!busy && (
           <Tooltip title="关闭">
-            <IconButton size="small" onClick={clearCompleted} aria-label="关闭上传队列">
+            <IconButton size="small" onClick={() => setHidden(true)} aria-label="关闭上传队列">
               <CloseRoundedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
         )}
       </Box>
 
-      {busy && collapsed && <LinearProgress variant="determinate" value={overallProgress} sx={{ height: 3, borderRadius: 0 }} />}
+      {busy && collapsed && (
+        <LinearProgress variant="determinate" value={overallProgress} aria-label="整体上传进度" sx={{ height: 3, borderRadius: 0 }} />
+      )}
 
-      <Collapse in={!collapsed}>
+      <Collapse in={!collapsed} id={detailsId}>
         {notice && (
           <Alert severity="info" onClose={clearNotice} sx={{ m: 1.5, mb: items.length ? 0.5 : 1.5 }}>
             {notice}
@@ -135,7 +152,12 @@ export default function UploadDock() {
                       </Typography>
                     </Box>
                     {(item.status === 'uploading' || item.status === 'queued') && (
-                      <LinearProgress variant="determinate" value={Math.round(item.progress * 100)} sx={{ mt: 0.75 }} />
+                      <LinearProgress
+                        variant="determinate"
+                        value={Math.round(item.progress * 100)}
+                        aria-label={`${item.relativePath} 上传进度`}
+                        sx={{ mt: 0.75 }}
+                      />
                     )}
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 0.35, gap: 1 }}>
                       <Typography variant="caption" color={item.status === 'error' ? 'error' : 'text.secondary'} noWrap>
@@ -177,7 +199,7 @@ export default function UploadDock() {
             {doneCount + errorCount > 0 && (
               <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 2, pb: 1.25 }}>
                 <Button size="small" onClick={clearCompleted}>
-                  {busy ? '清理已完成' : '清空列表'}
+                  移除已结束任务
                 </Button>
               </Box>
             )}
