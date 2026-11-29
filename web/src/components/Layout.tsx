@@ -4,7 +4,7 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LockRoundedIcon from '@mui/icons-material/LockRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
-import { Box, Drawer, Typography } from '@mui/material';
+import { BottomNavigation, BottomNavigationAction, Box, Drawer } from '@mui/material';
 import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -34,6 +34,7 @@ function bottomSx(active: boolean) {
   return {
     flex: 1,
     minWidth: 0,
+    maxWidth: 'none',
     minHeight: 64,
     display: 'flex',
     flexDirection: 'column',
@@ -42,12 +43,12 @@ function bottomSx(active: boolean) {
     gap: 0.5,
     pt: 1.25,
     pb: 1.5,
-    border: 0,
-    bgcolor: 'transparent',
     color: active ? 'var(--md-sys-color-on-surface)' : 'var(--md-sys-color-on-surface-variant)',
     textDecoration: 'none',
-    cursor: 'pointer',
-    font: 'inherit',
+    '& .MuiBottomNavigationAction-label, & .MuiBottomNavigationAction-label.Mui-selected': {
+      fontSize: 12,
+      fontWeight: active ? 700 : 500,
+    },
     '&:hover .md-bottom-indicator': {
       bgcolor: active
         ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
@@ -173,53 +174,66 @@ export default function Layout() {
         </Box>
       </Box>
 
-      <Box
+      <BottomNavigation
         component="nav"
         aria-label="移动端导航"
+        showLabels
+        value={onFiles ? 'files' : onPrivate ? 'private' : onAccount ? 'account' : null}
         sx={{
           display: { xs: 'flex', md: 'none' },
           position: 'fixed',
           left: 0,
           right: 0,
           bottom: 0,
+          height: 'auto',
           zIndex: mdLayer.bottomNav,
           bgcolor: mdSurface.card,
           borderTop: '1px solid var(--md-sys-color-outline-variant)',
           pb: 'env(safe-area-inset-bottom)',
         }}
       >
-        <Box component={RouterLink} to="/" aria-current={onFiles ? 'page' : undefined} sx={bottomSx(onFiles)}>
-          <BottomIcon active={onFiles}>
-            {onFiles ? <FolderRoundedIcon sx={{ fontSize: 22 }} /> : <FolderOutlinedIcon sx={{ fontSize: 22 }} />}
-          </BottomIcon>
-          <Typography component="span" sx={{ fontSize: 12, fontWeight: onFiles ? 700 : 500 }}>
-            公开区
-          </Typography>
-        </Box>
-        {hasPermission(session, 'private:read') && (
-          <Box component={RouterLink} to="/private" aria-current={onPrivate ? 'page' : undefined} sx={bottomSx(onPrivate)}>
-            <BottomIcon active={onPrivate}>
-              {onPrivate ? <LockRoundedIcon sx={{ fontSize: 22 }} /> : <LockOutlinedIcon sx={{ fontSize: 22 }} />}
+        <BottomNavigationAction
+          component={RouterLink}
+          to="/"
+          value="files"
+          aria-current={onFiles ? 'page' : undefined}
+          label="公开区"
+          icon={
+            <BottomIcon active={onFiles}>
+              {onFiles ? <FolderRoundedIcon sx={{ fontSize: 22 }} /> : <FolderOutlinedIcon sx={{ fontSize: 22 }} />}
             </BottomIcon>
-            <Typography component="span" sx={{ fontSize: 12, fontWeight: onPrivate ? 700 : 500 }}>
-              我的空间
-            </Typography>
-          </Box>
+          }
+          sx={bottomSx(onFiles)}
+        />
+        {hasPermission(session, 'private:read') && (
+          <BottomNavigationAction
+            component={RouterLink}
+            to="/private"
+            value="private"
+            aria-current={onPrivate ? 'page' : undefined}
+            label="我的空间"
+            icon={
+              <BottomIcon active={onPrivate}>
+                {onPrivate ? <LockRoundedIcon sx={{ fontSize: 22 }} /> : <LockOutlinedIcon sx={{ fontSize: 22 }} />}
+              </BottomIcon>
+            }
+            sx={bottomSx(onPrivate)}
+          />
         )}
-        <Box
+        <BottomNavigationAction
           component={RouterLink}
           to={session.authenticated ? '/account' : '/login'}
+          value="account"
           aria-current={onAccount ? 'page' : undefined}
+          label={session.authenticated ? '账号' : '登录'}
+          icon={
+            <BottomIcon active={onAccount}>
+              {onAccount ? <PersonRoundedIcon sx={{ fontSize: 22 }} /> : <PersonOutlineRoundedIcon sx={{ fontSize: 22 }} />}
+            </BottomIcon>
+          }
           sx={bottomSx(onAccount)}
-        >
-          <BottomIcon active={onAccount}>
-            {onAccount ? <PersonRoundedIcon sx={{ fontSize: 22 }} /> : <PersonOutlineRoundedIcon sx={{ fontSize: 22 }} />}
-          </BottomIcon>
-          <Typography component="span" sx={{ fontSize: 12, fontWeight: onAccount ? 700 : 500 }}>
-            {session.authenticated ? '账号' : '登录'}
-          </Typography>
-        </Box>
-      </Box>
+        />
+      </BottomNavigation>
 
       <Drawer
         open={navOpen}

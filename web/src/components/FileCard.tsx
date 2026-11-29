@@ -1,5 +1,5 @@
 import MoreVertRoundedIcon from '@mui/icons-material/MoreVert';
-import { Box, Checkbox, IconButton, Typography } from '@mui/material';
+import { Box, ButtonBase, Card, Checkbox, IconButton, List, ListItem, ListItemButton, Typography } from '@mui/material';
 import { type KeyboardEvent, type MouseEvent, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { mdRadius, motionAllowed } from '../theme';
@@ -23,14 +23,9 @@ interface Props {
 }
 
 const openButtonSx = {
-  border: 0,
-  background: 'none',
-  color: 'inherit',
-  font: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
   minWidth: 0,
-  '&:focus-visible': {
+  textAlign: 'left',
+  '&.Mui-focusVisible': {
     outline: '2px solid var(--md-sys-color-primary)',
     outlineOffset: 2,
     borderRadius: mdRadius.control,
@@ -122,28 +117,30 @@ export default function FileCard({
 
   if (view === 'list') {
     return (
-      <Box
-        onContextMenu={handleRightClick}
-        sx={{
-          ...commonSx,
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr auto', lg: '1fr 156px 104px 40px' },
-          alignItems: 'center',
-          gap: 1.5,
-          pl: { xs: 0.5, md: 1 },
-          pr: 0.5,
-          py: 0.85,
-        }}
-      >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, md: 1.25 }, minWidth: 0 }}>
+      <List disablePadding>
+        <ListItem
+          disableGutters
+          onContextMenu={handleRightClick}
+          sx={{
+            ...commonSx,
+            display: 'grid',
+            gridTemplateColumns: { xs: 'auto minmax(0, 1fr) auto', lg: 'auto minmax(0, 1fr) 156px 104px 40px' },
+            alignItems: 'center',
+            gap: 1.5,
+            pl: { xs: 0.5, md: 1 },
+            pr: 0.5,
+            py: 0.85,
+          }}
+        >
           {checkbox}
-          <Box
+          <ListItemButton
             component="button"
             type="button"
+            disableGutters
             aria-label={openLabel}
             onClick={onOpen}
             onKeyDown={handleKeyDown}
-            sx={{ ...openButtonSx, display: 'flex', alignItems: 'center', gap: 'inherit', flex: 1, minWidth: 0, minHeight: 44, py: 0.5 }}
+            sx={{ ...openButtonSx, display: 'flex', alignItems: 'center', gap: { xs: 1, md: 1.25 }, minHeight: 44, py: 0.5 }}
           >
             <EntryIcon kind={kind} size={24} />
             <Box sx={{ minWidth: 0 }}>
@@ -160,34 +157,35 @@ export default function FileCard({
                 {subtitle}
               </Typography>
             </Box>
-          </Box>
-        </Box>
-        <Typography
-          component="span"
-          variant="body2"
-          className="md-tabular"
-          sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.72, fontSize: '0.8125rem' }}
-          noWrap
-        >
-          {folder ? '—' : formatShortDate(entry.modified)}
-        </Typography>
-        <Typography
-          component="span"
-          variant="body2"
-          className="md-tabular"
-          sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.72, fontSize: '0.8125rem' }}
-          noWrap
-        >
-          {folder ? '—' : formatBytes(entry.size)}
-        </Typography>
-        {moreButton}
-      </Box>
+          </ListItemButton>
+          <Typography
+            component="span"
+            variant="body2"
+            className="md-tabular"
+            sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.72, fontSize: '0.8125rem' }}
+            noWrap
+          >
+            {folder ? '—' : formatShortDate(entry.modified)}
+          </Typography>
+          <Typography
+            component="span"
+            variant="body2"
+            className="md-tabular"
+            sx={{ display: { xs: 'none', lg: 'block' }, opacity: 0.72, fontSize: '0.8125rem' }}
+            noWrap
+          >
+            {folder ? '—' : formatBytes(entry.size)}
+          </Typography>
+          {moreButton}
+        </ListItem>
+      </List>
     );
   }
 
   if (folder) {
     return (
-      <Box
+      <Card
+        variant="outlined"
         onContextMenu={handleRightClick}
         className="md-morph"
         sx={{
@@ -199,7 +197,6 @@ export default function FileCard({
           pl: { xs: 0.75, md: 1 },
           pr: 0.75,
           borderRadius: '18px',
-          border: '1px solid',
           borderColor: selected ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-outline-variant)',
           bgcolor: selected ? 'var(--md-sys-color-secondary-container)' : 'var(--md-sys-color-surface-container)',
           color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
@@ -211,26 +208,26 @@ export default function FileCard({
         }}
       >
         {checkbox}
-        <Box
-          component="button"
+        <ButtonBase
           type="button"
           aria-label={openLabel}
           onClick={onOpen}
           onKeyDown={handleKeyDown}
-          sx={{ ...openButtonSx, display: 'flex', alignItems: 'center', gap: 'inherit', flex: 1, minWidth: 0, py: 0.5 }}
+          sx={{ ...openButtonSx, display: 'flex', alignItems: 'center', gap: 'inherit', flex: 1, py: 0.5 }}
         >
           <EntryIcon kind="folder" size={24} />
           <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ flex: 1, minWidth: 0, fontWeight: 500 }}>
             {entry.name}
           </Typography>
-        </Box>
+        </ButtonBase>
         {moreButton}
-      </Box>
+      </Card>
     );
   }
 
   return (
-    <Box
+    <Card
+      variant="outlined"
       onContextMenu={handleRightClick}
       className="md-morph"
       sx={{
@@ -238,7 +235,6 @@ export default function FileCard({
         position: 'relative',
         minWidth: 0,
         borderRadius: '22px',
-        border: '1px solid',
         borderColor: selected ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-outline-variant)',
         bgcolor: selected ? 'var(--md-sys-color-secondary-container)' : 'var(--md-sys-color-surface-container)',
         color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
@@ -249,8 +245,7 @@ export default function FileCard({
         },
       }}
     >
-      <Box
-        component="button"
+      <ButtonBase
         type="button"
         aria-label={openLabel}
         onClick={onOpen}
@@ -291,7 +286,7 @@ export default function FileCard({
             {subtitle}
           </Typography>
         </Box>
-      </Box>
+      </ButtonBase>
       <Checkbox
         className="md-checkbox"
         size="small"
@@ -313,6 +308,6 @@ export default function FileCard({
         }}
       />
       <Box sx={{ position: 'absolute', bottom: 10, right: 8 }}>{moreButton}</Box>
-    </Box>
+    </Card>
   );
 }

@@ -13,7 +13,22 @@ import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
-import { Box, Button, IconButton, LinearProgress, Menu, MenuItem, Select, Tooltip, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  IconButton,
+  LinearProgress,
+  Link,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Select,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -31,6 +46,13 @@ interface Props {
   onClose?: () => void;
 }
 
+const navLabelSx = {
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+} as const;
+
 const navSx = (active: boolean) => ({
   display: 'flex',
   alignItems: 'center',
@@ -39,11 +61,15 @@ const navSx = (active: boolean) => ({
   px: 2,
   borderRadius: 999,
   textDecoration: 'none',
-  fontSize: '0.875rem',
-  lineHeight: 1.25,
-  fontWeight: active ? 600 : 500,
   color: active ? 'var(--md-sys-color-on-secondary-container)' : 'var(--md-sys-color-on-surface-variant)',
   bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
+  '& .MuiListItemIcon-root': { minWidth: 'auto', color: 'inherit' },
+  '& .MuiListItemText-primary': {
+    ...navLabelSx,
+    fontSize: '0.875rem',
+    lineHeight: 1.25,
+    fontWeight: active ? 600 : 500,
+  },
   [motionAllowed]: { transition: 'background-color 160ms ease, color 160ms ease' },
   '&:hover': {
     bgcolor: active
@@ -55,13 +81,6 @@ const navSx = (active: boolean) => ({
     outlineOffset: 2,
   },
 });
-
-const navLabelSx = {
-  minWidth: 0,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-} as const;
 
 function SectionLabel({ children }: { children: string }) {
   return (
@@ -141,7 +160,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         </Box>
       )}
 
-      <Box
+      <Link
         component={RouterLink}
         to="/"
         onClick={onNavigate}
@@ -177,7 +196,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         <Typography component="span" variant="h6" sx={{ fontSize: '1.15rem', fontWeight: 600, lineHeight: 1.2 }} noWrap>
           {siteName}
         </Typography>
-      </Box>
+      </Link>
 
       <Box sx={{ px: 0.5, mb: 1.5 }}>
         <Tooltip title={canTriggerNew ? '' : '当前目录只读或需要登录'}>
@@ -266,27 +285,35 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, flex: 1, minHeight: 0, overflowY: 'auto' }}
       >
         <SectionLabel>空间</SectionLabel>
-        <Box component={RouterLink} to="/" onClick={onNavigate} aria-current={onFiles ? 'page' : undefined} sx={navSx(onFiles)}>
-          {onFiles ? <FolderRoundedIcon sx={{ fontSize: 21 }} /> : <FolderOutlinedIcon sx={{ fontSize: 21 }} />}
-          <Box component="span" sx={navLabelSx}>
-            公开区
-          </Box>
-        </Box>
-
-        {hasPermission(session, 'private:read') && (
-          <Box
+        <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+          <ListItemButton
             component={RouterLink}
-            to="/private"
+            to="/"
             onClick={onNavigate}
-            aria-current={onPrivate && !selectedAccount ? 'page' : undefined}
-            sx={navSx(onPrivate && !selectedAccount)}
+            aria-current={onFiles ? 'page' : undefined}
+            sx={navSx(onFiles)}
           >
-            {onPrivate ? <LockRoundedIcon sx={{ fontSize: 21 }} /> : <LockOutlinedIcon sx={{ fontSize: 21 }} />}
-            <Box component="span" sx={navLabelSx}>
-              我的空间
-            </Box>
-          </Box>
-        )}
+            <ListItemIcon>
+              {onFiles ? <FolderRoundedIcon sx={{ fontSize: 21 }} /> : <FolderOutlinedIcon sx={{ fontSize: 21 }} />}
+            </ListItemIcon>
+            <ListItemText primary="公开区" />
+          </ListItemButton>
+
+          {hasPermission(session, 'private:read') && (
+            <ListItemButton
+              component={RouterLink}
+              to="/private"
+              onClick={onNavigate}
+              aria-current={onPrivate && !selectedAccount ? 'page' : undefined}
+              sx={navSx(onPrivate && !selectedAccount)}
+            >
+              <ListItemIcon>
+                {onPrivate ? <LockRoundedIcon sx={{ fontSize: 21 }} /> : <LockOutlinedIcon sx={{ fontSize: 21 }} />}
+              </ListItemIcon>
+              <ListItemText primary="我的空间" />
+            </ListItemButton>
+          )}
+        </List>
 
         {canManageAccounts && accounts.some((account) => account.id !== session.id) && (
           <Box sx={{ px: 0.5, pt: 0.75, pb: 0.5 }}>
@@ -320,66 +347,70 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
         {hasActivityLinks && (
           <>
             <SectionLabel>常用与活动</SectionLabel>
-            {hasPermission(session, 'shortcuts:manage') && (
-              <Box
-                component={RouterLink}
-                to="/shortcuts"
-                onClick={onNavigate}
-                aria-current={pathname === '/shortcuts' ? 'page' : undefined}
-                sx={navSx(pathname === '/shortcuts')}
-              >
-                <StarOutlineRoundedIcon sx={{ fontSize: 21 }} />
-                <Box component="span" sx={navLabelSx}>
-                  收藏与最近
-                </Box>
-              </Box>
-            )}
-            {hasPermission(session, 'shares:manage') && (
-              <Box
-                component={RouterLink}
-                to="/shares"
-                onClick={onNavigate}
-                aria-current={pathname === '/shares' ? 'page' : undefined}
-                sx={navSx(pathname === '/shares')}
-              >
-                <ShareOutlinedIcon sx={{ fontSize: 21 }} />
-                <Box component="span" sx={navLabelSx}>
-                  我的分享
-                </Box>
-              </Box>
-            )}
-            {hasPermission(session, 'publish:manage') && (
-              <Box
-                component={RouterLink}
-                to="/publish"
-                onClick={onNavigate}
-                aria-current={pathname === '/publish' ? 'page' : undefined}
-                sx={navSx(pathname === '/publish')}
-              >
-                <PublishRoundedIcon sx={{ fontSize: 21 }} />
-                <Box component="span" sx={navLabelSx}>
-                  发布任务
-                </Box>
-              </Box>
-            )}
+            <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+              {hasPermission(session, 'shortcuts:manage') && (
+                <ListItemButton
+                  component={RouterLink}
+                  to="/shortcuts"
+                  onClick={onNavigate}
+                  aria-current={pathname === '/shortcuts' ? 'page' : undefined}
+                  sx={navSx(pathname === '/shortcuts')}
+                >
+                  <ListItemIcon>
+                    <StarOutlineRoundedIcon sx={{ fontSize: 21 }} />
+                  </ListItemIcon>
+                  <ListItemText primary="收藏与最近" />
+                </ListItemButton>
+              )}
+              {hasPermission(session, 'shares:manage') && (
+                <ListItemButton
+                  component={RouterLink}
+                  to="/shares"
+                  onClick={onNavigate}
+                  aria-current={pathname === '/shares' ? 'page' : undefined}
+                  sx={navSx(pathname === '/shares')}
+                >
+                  <ListItemIcon>
+                    <ShareOutlinedIcon sx={{ fontSize: 21 }} />
+                  </ListItemIcon>
+                  <ListItemText primary="我的分享" />
+                </ListItemButton>
+              )}
+              {hasPermission(session, 'publish:manage') && (
+                <ListItemButton
+                  component={RouterLink}
+                  to="/publish"
+                  onClick={onNavigate}
+                  aria-current={pathname === '/publish' ? 'page' : undefined}
+                  sx={navSx(pathname === '/publish')}
+                >
+                  <ListItemIcon>
+                    <PublishRoundedIcon sx={{ fontSize: 21 }} />
+                  </ListItemIcon>
+                  <ListItemText primary="发布任务" />
+                </ListItemButton>
+              )}
+            </List>
           </>
         )}
 
         {canManage && (
           <>
             <SectionLabel>系统管理</SectionLabel>
-            <Box
-              component={RouterLink}
-              to={canManageAccounts ? '/admin' : '/admin/storage'}
-              onClick={onNavigate}
-              aria-current={onAdmin ? 'page' : undefined}
-              sx={navSx(onAdmin)}
-            >
-              {onAdmin ? <SettingsRoundedIcon sx={{ fontSize: 21 }} /> : <SettingsOutlinedIcon sx={{ fontSize: 21 }} />}
-              <Box component="span" sx={navLabelSx}>
-                管理控制台
-              </Box>
-            </Box>
+            <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+              <ListItemButton
+                component={RouterLink}
+                to={canManageAccounts ? '/admin' : '/admin/storage'}
+                onClick={onNavigate}
+                aria-current={onAdmin ? 'page' : undefined}
+                sx={navSx(onAdmin)}
+              >
+                <ListItemIcon>
+                  {onAdmin ? <SettingsRoundedIcon sx={{ fontSize: 21 }} /> : <SettingsOutlinedIcon sx={{ fontSize: 21 }} />}
+                </ListItemIcon>
+                <ListItemText primary="管理控制台" />
+              </ListItemButton>
+            </List>
           </>
         )}
       </Box>

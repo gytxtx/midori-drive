@@ -1,4 +1,4 @@
-import { Box, Divider, Stack, Typography } from '@mui/material';
+import { List, ListItem, Stack, Typography } from '@mui/material';
 import StatusChip from '../../components/ui/StatusChip';
 import type { AccountSummary } from '../../types';
 import { formatDate } from '../../util';
@@ -12,9 +12,13 @@ interface AccountsMobileListProps extends Omit<AccountActionsProps, 'account'> {
 /** Compact account rows shown below the md breakpoint. */
 export default function AccountsMobileList({ accounts, ...actions }: AccountsMobileListProps) {
   return (
-    <Stack divider={<Divider flexItem />} spacing={1.5} sx={{ mt: 2, display: { xs: 'flex', md: 'none' } }}>
-      {accounts.map((account) => (
-        <Box key={account.id} sx={{ py: 0.5 }}>
+    <List disablePadding sx={{ mt: 2, display: { xs: 'block', md: 'none' } }}>
+      {accounts.map((account, index) => (
+        <ListItem
+          key={account.id}
+          divider={index < accounts.length - 1}
+          sx={{ display: 'block', py: 0.5, mb: index < accounts.length - 1 ? 1.5 : 0 }}
+        >
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <Typography variant="subtitle2">{account.username}</Typography>
             <StatusChip
@@ -31,8 +35,8 @@ export default function AccountsMobileList({ accounts, ...actions }: AccountsMob
             {account.lastLoginAt ? formatDate(account.lastLoginAt) : '从未登录'}
           </Typography>
           <AccountActions account={account} {...actions} />
-        </Box>
+        </ListItem>
       ))}
-    </Stack>
+    </List>
   );
 }

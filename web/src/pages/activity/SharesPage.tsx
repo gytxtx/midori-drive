@@ -1,6 +1,6 @@
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
-import { Alert, Button, Divider, Stack, Typography } from '@mui/material';
+import { Alert, Button, List, ListItem, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { deleteJson } from '../../api';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
@@ -82,12 +82,16 @@ export default function SharesPage() {
           description="在私有空间中打开或右键点击文件，即可生成分享链接。"
         />
       ) : (
-        <Stack component="ul" divider={<Divider flexItem />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-          {page?.shares.map((share) => {
+        <List disablePadding sx={{ m: 0, p: 0 }}>
+          {page?.shares.map((share, index) => {
             const status = share.status === 'active' && share.expiresAt <= Date.now() ? 'expired' : share.status;
             const statusInfo = shareStatus[status];
             return (
-              <Stack key={share.id} component="li" spacing={1} sx={{ py: 2, minWidth: 0 }}>
+              <ListItem
+                key={share.id}
+                divider={page ? index < page.shares.length - 1 : false}
+                sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, py: 2, minWidth: 0 }}
+              >
                 <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
                   <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere', minWidth: 0, fontWeight: 600 }}>
                     {share.path}
@@ -113,10 +117,10 @@ export default function SharesPage() {
                     </Button>
                   </Stack>
                 )}
-              </Stack>
+              </ListItem>
             );
           })}
-        </Stack>
+        </List>
       )}
 
       <ConfirmDialog

@@ -3,9 +3,9 @@ import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded';
 import StarRoundedIcon from '@mui/icons-material/StarRounded';
-import { Box, Button, Divider, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Button, IconButton, Link, List, ListItem, Stack, Tooltip, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link as RouterLink } from 'react-router-dom';
 import { api, postJson } from '../api';
 import EmptyState from '../components/ui/EmptyState';
 import ErrorAlert from '../components/ui/ErrorAlert';
@@ -60,12 +60,16 @@ export default function FolderShortcutsPage() {
   };
 
   const renderRows = (items: FolderShortcut[], editable = false) => (
-    <Stack divider={<Divider flexItem />} sx={{ mt: 1.5 }}>
-      {items.map((folder) => (
-        <Box key={`${folder.space}:${folder.path}`} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1, minWidth: 0 }}>
+    <List disablePadding sx={{ mt: 1.5 }}>
+      {items.map((folder, index) => (
+        <ListItem
+          key={`${folder.space}:${folder.path}`}
+          divider={index < items.length - 1}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1, minWidth: 0 }}
+        >
           <FolderRoundedIcon sx={{ color: 'var(--md-sys-color-primary)', fontSize: 22, flexShrink: 0 }} />
-          <Box
-            component={Link}
+          <Link
+            component={RouterLink}
             to={browseUrl(folder.path, folder.space)}
             sx={{
               flex: 1,
@@ -78,7 +82,7 @@ export default function FolderShortcutsPage() {
             <Typography variant="body2" sx={{ fontWeight: 500, overflowWrap: 'anywhere' }}>
               {folder.path ? `/${folder.path}` : '根目录'}
             </Typography>
-          </Box>
+          </Link>
           <StatusChip
             label={folder.space === 'private' ? '我的空间' : '公开区'}
             tone={folder.space === 'private' ? 'primary' : 'neutral'}
@@ -90,9 +94,9 @@ export default function FolderShortcutsPage() {
               </IconButton>
             </Tooltip>
           )}
-        </Box>
+        </ListItem>
       ))}
-    </Stack>
+    </List>
   );
 
   return (

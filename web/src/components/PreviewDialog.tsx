@@ -4,7 +4,23 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
-import { Alert, Box, Button, Dialog, DialogContent, IconButton, Tooltip, Typography, useMediaQuery, useTheme } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogContent,
+  IconButton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableRow,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
@@ -191,37 +207,41 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
                 表格预览最多显示 200 行、30 列。
               </Alert>
             )}
-            <Box sx={{ maxHeight: fullScreen ? 'calc(100dvh - 150px)' : 'calc(90dvh - 160px)', overflow: 'auto' }}>
-              <Box
-                component="table"
+            <TableContainer sx={{ maxHeight: fullScreen ? 'calc(100dvh - 150px)' : 'calc(90dvh - 160px)', overflow: 'auto' }}>
+              <Table
                 aria-label="CSV 表格"
                 sx={{
                   borderCollapse: 'collapse',
                   width: '100%',
                   fontSize: '0.8125rem',
-                  '& td': {
-                    border: '1px solid',
-                    borderColor: 'divider',
-                    px: 1.25,
-                    py: 0.75,
-                    minWidth: 80,
-                    maxWidth: 360,
-                    whiteSpace: 'pre-wrap',
-                    overflowWrap: 'anywhere',
-                  },
                 }}
               >
-                <tbody>
+                <TableBody>
                   {table.rows.map((row, index) => (
-                    <tr key={index}>
+                    <TableRow key={index}>
                       {row.map((cell, column) => (
-                        <td key={column}>{cell}</td>
+                        <TableCell
+                          key={column}
+                          sx={{
+                            border: '1px solid',
+                            borderColor: 'divider',
+                            px: 1.25,
+                            py: 0.75,
+                            minWidth: 80,
+                            maxWidth: 360,
+                            whiteSpace: 'pre-wrap',
+                            overflowWrap: 'anywhere',
+                            fontSize: 'inherit',
+                          }}
+                        >
+                          {cell}
+                        </TableCell>
                       ))}
-                    </tr>
+                    </TableRow>
                   ))}
-                </tbody>
-              </Box>
-            </Box>
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Box>
         );
       }

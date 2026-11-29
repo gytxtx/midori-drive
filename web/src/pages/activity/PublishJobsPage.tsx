@@ -1,7 +1,7 @@
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
-import { Alert, Box, Button, Divider, LinearProgress, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, LinearProgress, List, ListItem, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { postJson } from '../../api';
@@ -84,13 +84,17 @@ export default function PublishJobsPage() {
           description="将私有文件发布到公开区时，后台复制任务会显示在这里。"
         />
       ) : (
-        <Stack component="ul" divider={<Divider flexItem />} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-          {page?.jobs.map((job) => {
+        <List disablePadding sx={{ m: 0, p: 0 }}>
+          {page?.jobs.map((job, index) => {
             const active = job.status === 'queued' || job.status === 'copying';
             const progress = job.size > 0 ? Math.min(100, (job.copied / job.size) * 100) : 0;
             const statusInfo = jobStatus[job.status];
             return (
-              <Stack key={job.id} component="li" spacing={1} sx={{ py: 2, minWidth: 0 }}>
+              <ListItem
+                key={job.id}
+                divider={page ? index < page.jobs.length - 1 : false}
+                sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, py: 2, minWidth: 0 }}
+              >
                 <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
                   <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere', minWidth: 0, fontWeight: 600 }}>
                     /{job.destination}
@@ -149,10 +153,10 @@ export default function PublishJobsPage() {
                     </Button>
                   </Box>
                 )}
-              </Stack>
+              </ListItem>
             );
           })}
-        </Stack>
+        </List>
       )}
     </ActivityLayout>
   );

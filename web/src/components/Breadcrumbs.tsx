@@ -1,5 +1,5 @@
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import { Box, Link } from '@mui/material';
+import { Box, Link, Breadcrumbs as MuiBreadcrumbs } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { motionAllowed } from '../theme';
 import type { Space } from '../types';
@@ -30,10 +30,16 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
   const firstCrumbSx = { ...crumbSx, ml: -1.5 } as const;
 
   return (
-    <Box
-      component="nav"
+    <MuiBreadcrumbs
       aria-label="目录路径"
       className="md-hscroll"
+      maxItems={parts.length + 1}
+      separator={
+        <ChevronRightRoundedIcon
+          aria-hidden
+          sx={{ fontSize: { xs: 20, md: 22 }, color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}
+        />
+      }
       sx={{
         display: 'flex',
         alignItems: 'center',
@@ -42,6 +48,8 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
         minHeight: 40,
         mx: -1.5,
         px: 1.5,
+        '& .MuiBreadcrumbs-ol': { flexWrap: 'nowrap', alignItems: 'center' },
+        '& .MuiBreadcrumbs-separator': { mx: 0 },
       }}
     >
       {parts.length === 0 ? (
@@ -57,24 +65,16 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
         const target = parts.slice(0, index + 1).join('/');
         const last = index === parts.length - 1;
 
-        return (
-          <Box key={target} component="span" sx={{ display: 'inline-flex', alignItems: 'center', minWidth: 0 }}>
-            <ChevronRightRoundedIcon
-              aria-hidden
-              sx={{ fontSize: { xs: 20, md: 22 }, color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}
-            />
-            {last ? (
-              <Box component="span" aria-current="page" sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }} title={part}>
-                {part}
-              </Box>
-            ) : (
-              <Link component={RouterLink} to={browseUrl(target, space, accountId)} sx={crumbSx} title={part}>
-                {part}
-              </Link>
-            )}
+        return last ? (
+          <Box key={target} component="span" aria-current="page" sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }} title={part}>
+            {part}
           </Box>
+        ) : (
+          <Link key={target} component={RouterLink} to={browseUrl(target, space, accountId)} sx={crumbSx} title={part}>
+            {part}
+          </Link>
         );
       })}
-    </Box>
+    </MuiBreadcrumbs>
   );
 }
