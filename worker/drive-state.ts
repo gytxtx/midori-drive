@@ -5,8 +5,9 @@ import { type Account, type AccountStatus, type AccountWithSecret, ADMIN_ACCOUNT
 import { decryptBackendSecret, encryptBackendSecret } from './backend-secrets';
 import type { S3Credentials } from './backends/s3';
 import type { StorageBackend, UploadedPart } from './backends/types';
-import { signJson, verifyJson } from './crypto';
+import { bytesToHex, sha256, signJson, verifyJson } from './crypto';
 import { HttpError } from './http';
+import { encoder } from './limits';
 import {
   type BackendConfig,
   type BackendKind,
@@ -37,6 +38,7 @@ import {
 } from './storage-validation';
 import type { Env } from './types';
 import { type NewUploadSession, type UploadSession, UploadSessions, type UploadWorkResult } from './upload-sessions';
+import type { StoredCredential } from './webauthn';
 
 export type ShareRecord = {
   id: string;
@@ -59,6 +61,19 @@ export type AccountUsage = { bytes: number; files: number };
 export type AccountSummary = Account & { createdAt: number; lastLoginAt: number | null; usage: AccountUsage };
 const ACCOUNT_FILES = `SELECT ownerId, size FROM private_entries WHERE type = 'file'
   UNION ALL SELECT ownerId, size FROM private_inactive_entries WHERE type = 'file'`;
+
+/**
+ * F-15: a private browse cursor at the space root spans every named mount, not
+ * one mount. Bind the signed cursor to a digest of that set so adding,
+ * enabling, disabling or re-pointing a mount invalidates the cursor instead of
+ * silently duplicating or skipping entries.
+ */
+async function privateMountSetRevision(mounts: ResolvedMount[]): Promise<string> {
+  const summary = mounts
+    .map(({ id, name, enabled, prefixRevision }) => [id, name, enabled, prefixRevision] as const)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return bytesToHex(await sha256(encoder.encode(JSON.stringify(summary))));
+}
 export type InviteRecord = {
   id: string;
   createdBy: string;
@@ -82,6 +97,7 @@ type AccountRow = {
 };
 
 type FolderShortcut = { space: 'public' | 'private'; path: string };
+export type MountRenameIntent = { seq: number; mountId: string; oldName: string; newName: string };
 const ROOT_SHORTCUTS = `path <> '' AND NOT EXISTS (
   SELECT 1 FROM mounts WHERE mounts.space = folder_shortcuts.space
   AND mounts.name = substr(folder_shortcuts.path, 1, instr(folder_shortcuts.path || '/', '/') - 1)
@@ -160,6 +176,14 @@ export class DriveState extends DurableObject<Env> {
       challenge TEXT PRIMARY KEY, typ TEXT NOT NULL, origin TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS passkey_challenges_expiry ON passkey_challenges (expires)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS webauthn_credentials (
+      id TEXT PRIMARY KEY, accountId TEXT NOT NULL, publicKey TEXT NOT NULL,
+      signCount INTEGER NOT NULL, credential TEXT NOT NULL
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS webauthn_credentials_account ON webauthn_credentials (accountId, id)');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS webauthn_migration (
+      id INTEGER PRIMARY KEY CHECK (id = 1), completedAt INTEGER NOT NULL
+    )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS shares (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, path TEXT NOT NULL, objectKey TEXT,
       version TEXT NOT NULL, createdAt INTEGER NOT NULL, createdBy TEXT NOT NULL,
@@ -202,6 +226,13 @@ export class DriveState extends DurableObject<Env> {
     )`);
     ensureColumn(this.sql, 'mounts', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
     ensureColumn(this.sql, 'mounts', 'prefixRevision', 'INTEGER NOT NULL DEFAULT 0');
+    // Rename intents are committed with the catalog rewrite and drained by
+    // PublishQueue.alarm(); a lost cross-DO call only delays the job path rewrite.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS mount_rename_pending (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, mountId TEXT NOT NULL,
+      oldName TEXT NOT NULL, newName TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL
+    )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS backend_secrets (
       backendId TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, keyVersion INTEGER NOT NULL, updatedAt INTEGER NOT NULL
     )`);
@@ -216,9 +247,6 @@ export class DriveState extends DurableObject<Env> {
       (ownerId) => this.remainingQuota(ownerId),
     );
     ensureColumn(this.sql, 'shares', 'mountId', `TEXT NOT NULL DEFAULT '${LEGACY_PRIVATE_MOUNT_ID}'`);
-    this.rebuildCleanupTable();
-    // Existing mounts are authoritative, including the formerly seeded R2 mounts.
-    this.ctx.blockConcurrencyWhile(() => this.files.recover());
   }
 
   findUploadSession(resumeKey: string) {
@@ -248,7 +276,9 @@ export class DriveState extends DurableObject<Env> {
 
   uploadProgress(id: string) {
     const session = this.uploads.get(id);
-    if (!session || session.status === 'canceling' || session.target.exp * 1000 <= Date.now()) return null;
+    if (!session || session.status === 'canceling' || session.status === 'handoff_pending' || session.target.exp * 1000 <= Date.now()) {
+      return null;
+    }
     return { status: session.status, parts: session.status === 'active' ? this.uploads.parts(id) : [] };
   }
 
@@ -274,21 +304,41 @@ export class DriveState extends DurableObject<Env> {
     await backendFor(this.env, backend, credentials).abortMultipart(session.target.k, session.target.u);
   }
 
-  private rebuildCleanupTable(): void {
-    const columns = this.sql.exec<{ name: string }>('PRAGMA table_info(private_cleanup)').toArray();
-    if (!columns.some(({ name }) => name === 'mountId')) {
-      this.ctx.storage.transactionSync(() => {
-        this.sql.exec('ALTER TABLE private_cleanup RENAME TO private_cleanup_legacy');
-        this.sql.exec(`CREATE TABLE private_cleanup (
-          mountId TEXT NOT NULL, objectKey TEXT NOT NULL, PRIMARY KEY (mountId, objectKey)
-        )`);
-        this.sql.exec(
-          `INSERT INTO private_cleanup (mountId, objectKey) SELECT ?, objectKey FROM private_cleanup_legacy`,
-          LEGACY_PRIVATE_MOUNT_ID,
-        );
-        this.sql.exec('DROP TABLE private_cleanup_legacy');
-      });
+  /**
+   * Aborts a multipart upload by backend id. PublishQueue owns the durable abort
+   * queue, so this lookup has to survive the mount that created the upload.
+   * Terminal statuses are returned instead of thrown: retrying an abort for a
+   * backend that no longer exists (or whose key is gone) can never succeed.
+   */
+  async abortMultipartOnBackend(backendId: string, objectKey: string, uploadId: string): Promise<'OK' | 'GONE' | 'INVALID'> {
+    const backend = this.backendView(backendId);
+    if (!backend) return 'GONE';
+    let credentials: S3Credentials | undefined;
+    if (backend.kind === 's3') {
+      try {
+        credentials = (await this.backendCredentials(backend.id)) ?? undefined;
+      } catch (error) {
+        if (error instanceof HttpError && error.code === 'BACKEND_SECRET_INVALID') return 'INVALID';
+        throw error;
+      }
+      if (!credentials) return 'INVALID';
     }
+    await backendFor(this.env, backend, credentials).abortMultipart(objectKey, uploadId);
+    return 'OK';
+  }
+
+  /**
+   * Last resort for an upload session that will no longer be retried: move the
+   * multipart upload to the publish queue so it keeps backing off without
+   * blocking `deleteBackend()` forever.
+   */
+  private async handOffUploadAbort(session: UploadSession): Promise<void> {
+    await this.env.PUBLISH_QUEUE.getByName('public').queueMultipartAbort(
+      session.backendId,
+      session.target.m,
+      session.target.k,
+      session.target.u,
+    );
   }
 
   private accountFromRow(row: AccountRow): Account {
@@ -436,7 +486,12 @@ export class DriveState extends DurableObject<Env> {
     }
   }
 
-  accountUsage(ownerId: string): AccountUsage {
+  async accountUsage(ownerId: string): Promise<AccountUsage> {
+    await this.files.recoverBeforeRead(ownerId);
+    return this.indexedUsage(ownerId);
+  }
+
+  private indexedUsage(ownerId: string): AccountUsage {
     return this.sql
       .exec<AccountUsage>(
         `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS files
@@ -450,7 +505,7 @@ export class DriveState extends DurableObject<Env> {
     const { quota_bytes: quotaBytes } = this.sql
       .exec<{ quota_bytes: number | null }>('SELECT quota_bytes FROM accounts WHERE id = ?', ownerId)
       .toArray()[0] ?? { quota_bytes: null };
-    return quotaBytes === null ? Infinity : Math.max(0, quotaBytes - this.accountUsage(ownerId).bytes);
+    return quotaBytes === null ? Infinity : Math.max(0, quotaBytes - this.indexedUsage(ownerId).bytes);
   }
 
   createInvite(input: { id: string; codeHash: string; createdBy: string; expiresAt: number }): InviteRecord {
@@ -611,7 +666,12 @@ export class DriveState extends DurableObject<Env> {
       .exec<{ ciphertext: string; keyVersion: number }>('SELECT ciphertext, keyVersion FROM backend_secrets WHERE backendId = ?', id)
       .toArray()[0];
     if (!row) return null;
-    if (row.keyVersion !== 1) throw new HttpError(500, 'BACKEND_SECRET_INVALID', '存储凭证版本不受支持。');
+    // keyVersion identifies the envelope format, not the STORAGE_SECRET value.
+    // Rotating STORAGE_SECRET therefore invalidates every stored envelope until
+    // each S3 backend's credentials are re-entered (see backend-secrets.ts).
+    if (row.keyVersion !== 1) {
+      throw new HttpError(503, 'BACKEND_SECRET_INVALID', '存储凭证版本不受支持，请重新录入该后端的凭证。');
+    }
     return decryptBackendSecret<S3Credentials>(this.env.STORAGE_SECRET, id, row.ciphertext);
   }
 
@@ -870,7 +930,11 @@ export class DriveState extends DurableObject<Env> {
               )
               .toArray().length > 0;
           if (!hasData) {
-            this.sql.exec('DELETE FROM mounts WHERE id = ?', id);
+            // No catalog rows means no file survives, so shares for this mount
+            // are already dead. Use the same cascade as deleteBackend() instead
+            // of dropping only the mounts row, which used to leave share rows
+            // behind and show them as `invalid` forever.
+            this.ctx.storage.transactionSync(() => this.deleteMountRecord(id, row));
             return 'OK';
           }
         } else {
@@ -878,7 +942,7 @@ export class DriveState extends DurableObject<Env> {
             const backend = await this.backendForMountId(id);
             const probe = await backend.list({ prefix: row.rootPrefix, limit: 1 });
             if (!probe.objects.length && !probe.prefixes.length) {
-              this.sql.exec('DELETE FROM mounts WHERE id = ?', id);
+              this.ctx.storage.transactionSync(() => this.deleteMountRecord(id, row));
               return 'OK';
             }
           } catch {
@@ -920,7 +984,16 @@ export class DriveState extends DurableObject<Env> {
         const updated = this.ctx.storage.transactionSync(() => {
           if (prefixChanged) this.requireAvailableMountPrefix(row, prefix, id);
           if (switchCatalog) this.files.switchPrefix(id, row.name, row.rootPrefix, prefix);
-          if (name !== row.name) this.renameMountPaths(row, name);
+          if (name !== row.name) {
+            this.renameMountPaths(row, name);
+            this.sql.exec(
+              'INSERT INTO mount_rename_pending (mountId, oldName, newName, createdAt) VALUES (?, ?, ?, ?)',
+              id,
+              row.name,
+              name,
+              Date.now(),
+            );
+          }
           this.sql.exec(
             'UPDATE mounts SET name = ?, rootPrefix = ?, writable = ?, sortOrder = ?, prefixRevision = ? WHERE id = ?',
             name,
@@ -933,13 +1006,29 @@ export class DriveState extends DurableObject<Env> {
           return this.mountById(id);
         });
         if (name !== row.name) {
+          // Best-effort wakeup; the intent above survives if this RPC is lost.
           await this.env.PUBLISH_QUEUE.getByName('public')
-            .renameMountPaths(id, row.name, name)
+            .wakeMountRenames()
             .catch(() => undefined);
         }
         return updated;
       }),
     );
+  }
+
+  /** Rename intents still waiting for the publish queue to rewrite in-flight jobs. */
+  pendingMountRenames(limit: number): MountRenameIntent[] {
+    return this.sql
+      .exec<MountRenameIntent>('SELECT seq, mountId, oldName, newName FROM mount_rename_pending ORDER BY seq LIMIT ?', limit)
+      .toArray();
+  }
+
+  completeMountRename(seq: number): void {
+    this.sql.exec('DELETE FROM mount_rename_pending WHERE seq = ?', seq);
+  }
+
+  failMountRename(seq: number): void {
+    this.sql.exec('UPDATE mount_rename_pending SET attempts = attempts + 1 WHERE seq = ?', seq);
   }
 
   private renameMountPaths(row: ResolvedMount, name: string): void {
@@ -1003,26 +1092,16 @@ export class DriveState extends DurableObject<Env> {
         oldPrefix,
       );
     }
-    if (row.name === ROOT_MOUNT_NAME || name === ROOT_MOUNT_NAME) {
-      this.renameRootShortcuts(row, name);
-      return;
-    }
-    this.sql.exec(
-      `UPDATE folder_shortcuts
-       SET path = CASE WHEN path = ? THEN ? ELSE ? || substr(path, length(?) + 1) END
-       WHERE space = ? AND (path = ? OR substr(path, 1, length(?)) = ?)`,
-      row.name,
-      name,
-      newPrefix,
-      oldPrefix,
-      row.space,
-      row.name,
-      oldPrefix,
-      oldPrefix,
-    );
+    this.renameShortcuts(row, name);
   }
 
-  private renameRootShortcuts(row: ResolvedMount, name: string): void {
+  /**
+   * Rewrites shortcuts after a mount rename. Rows are merged at the destination
+   * with INSERT ... ON CONFLICT so an existing shortcut cannot abort the rename;
+   * collapsing into the root mount also drops shortcuts that another named mount
+   * has taken over.
+   */
+  private renameShortcuts(row: ResolvedMount, name: string): void {
     const prefix = `${row.name}/`;
     const fromRoot = row.name === ROOT_MOUNT_NAME;
     const condition = fromRoot ? ROOT_SHORTCUTS : '(path = ? OR substr(path, 1, length(?)) = ?)';
@@ -1036,15 +1115,19 @@ export class DriveState extends DurableObject<Env> {
       }>(`SELECT accountId, path, starredAt, visitedAt FROM folder_shortcuts WHERE space = ? AND ${condition}`, row.space, ...args)
       .toArray();
     this.sql.exec(`DELETE FROM folder_shortcuts WHERE space = ? AND ${condition}`, row.space, ...args);
-    const reserved = new Set(
-      this.listMounts(row.space, true)
-        .filter(({ id }) => id !== row.id)
-        .map(({ name }) => name),
-    );
+    // Only a rename into the root mount can expose a path whose first segment is
+    // owned by another named mount; named targets keep their own namespace.
+    const reserved =
+      !fromRoot && name === ROOT_MOUNT_NAME
+        ? new Set(
+            this.listMounts(row.space, true)
+              .filter(({ id }) => id !== row.id)
+              .map(({ name: mountName }) => mountName),
+          )
+        : null;
     for (const shortcut of shortcuts) {
       const rel = fromRoot ? shortcut.path : shortcut.path.slice(prefix.length);
-      if (!fromRoot && reserved.has(splitMountPath(rel)?.mountName ?? '')) continue;
-      const path = logicalMountPath(name, rel);
+      if (reserved?.has(splitMountPath(rel)?.mountName ?? '')) continue;
       this.sql.exec(
         `INSERT INTO folder_shortcuts (accountId, space, path, starredAt, visitedAt) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (accountId, space, path) DO UPDATE SET
@@ -1052,7 +1135,7 @@ export class DriveState extends DurableObject<Env> {
            visitedAt = NULLIF(MAX(COALESCE(visitedAt, 0), COALESCE(excluded.visitedAt, 0)), 0)`,
         shortcut.accountId,
         row.space,
-        path,
+        logicalMountPath(name, rel),
         shortcut.starredAt,
         shortcut.visitedAt,
       );
@@ -1107,8 +1190,15 @@ export class DriveState extends DurableObject<Env> {
     }
   }
 
-  privateFile(ownerId: string, path: string) {
+  async privateFile(ownerId: string, path: string) {
+    await this.files.recoverBeforeRead(ownerId);
     return this.files.file(ownerId, path);
+  }
+
+  /** Current catalog path of a private object, scoped to its owner and mount. */
+  async privateObjectPath(ownerId: string, mountId: string, objectKey: string) {
+    await this.files.recoverBeforeRead(ownerId);
+    return this.files.objectOwner(ownerId, mountId, objectKey);
   }
 
   getFolderShortcuts(accountId: string) {
@@ -1191,7 +1281,8 @@ export class DriveState extends DurableObject<Env> {
     });
   }
 
-  privateUploadTarget(ownerId: string, path: string, key: string, mountId: string, size: number) {
+  async privateUploadTarget(ownerId: string, path: string, key: string, mountId: string, size: number) {
+    await this.files.recoverBeforeRead(ownerId);
     const file = this.files.file(ownerId, path);
     return {
       file,
@@ -1221,11 +1312,12 @@ export class DriveState extends DurableObject<Env> {
     );
   }
 
-  listPrivate(ownerId: string, path: string, after: PrivateCursor | null) {
+  async listPrivate(ownerId: string, path: string, after: PrivateCursor | null) {
+    await this.files.recoverBeforeRead(ownerId);
     return this.files.list(ownerId, path, after);
   }
 
-  browsePrivate(
+  async browsePrivate(
     ownerId: string,
     path: string,
     options: BrowseOptions,
@@ -1234,12 +1326,16 @@ export class DriveState extends DurableObject<Env> {
       mountRevision: string;
     } | null,
   ) {
+    await this.files.recoverBeforeRead(ownerId);
     const target = this.locatePath('private', path);
     if (path && !target) return { error: 'MOUNT_NOT_FOUND' as const };
-    const mounts = path ? [] : this.listMounts('private', true).filter(({ name }) => name !== ROOT_MOUNT_NAME);
+    const allMounts = path ? [] : this.listMounts('private', true);
+    const mounts = allMounts.filter(({ name }) => name !== ROOT_MOUNT_NAME);
     const namedMounts = mounts.filter(({ enabled }) => enabled).map(({ name }) => name);
     const mount = target?.mount;
-    const mountRevision = mount ? `${mount.id}:${mount.prefixRevision}` : '';
+    // A directory cursor is bound to its single mount; the root cursor is bound
+    // to the whole accessible mount set (empty at nested paths).
+    const mountRevision = path ? (mount ? `${mount.id}:${mount.prefixRevision}` : '') : await privateMountSetRevision(allMounts);
     if (after && after.mountRevision !== mountRevision) return { error: 'BAD_CURSOR' as const };
     const result = this.files.browse(
       ownerId,
@@ -1257,7 +1353,8 @@ export class DriveState extends DurableObject<Env> {
     };
   }
 
-  searchPrivate(ownerId: string, path: string, query: string, after: string) {
+  async searchPrivate(ownerId: string, path: string, query: string, after: string) {
+    await this.files.recoverBeforeRead(ownerId);
     const target = path ? this.locatePath('private', path) : null;
     if (path && !target) return null;
     const mounts = target ? [target.mount] : this.listMounts('private', true);
@@ -1273,7 +1370,8 @@ export class DriveState extends DurableObject<Env> {
     );
   }
 
-  privateStats(ownerId: string, path: string) {
+  async privateStats(ownerId: string, path: string) {
+    await this.files.recoverBeforeRead(ownerId);
     return this.files.stats(ownerId, path);
   }
 
@@ -1287,6 +1385,100 @@ export class DriveState extends DurableObject<Env> {
 
   completePrivateUpload(upload: PrivateUpload, uploadId: string, parts: UploadedPart[], prefixRevision: number) {
     return this.files.complete(upload, uploadId, parts, prefixRevision);
+  }
+
+  async ensurePasskeyMigration(): Promise<void> {
+    if (this.sql.exec('SELECT 1 FROM webauthn_migration WHERE id = 1').toArray().length) return;
+
+    const owners = new Map<string, string>();
+    const accountIds = this.sql
+      .exec<{ id: string }>('SELECT id FROM accounts ORDER BY id')
+      .toArray()
+      .map(({ id }) => id);
+    const indexes: Array<{ key: string; accountId: string }> = [{ key: 'passkeys:index', accountId: ADMIN_ACCOUNT_ID }];
+    for (const accountId of accountIds) indexes.push({ key: `passkeys:index:${accountId}`, accountId });
+    for (const { key, accountId } of indexes) {
+      const ids = (await this.env.AUTH.get(key, { type: 'json', cacheTtl: 30 })) as string[] | null;
+      if (Array.isArray(ids)) for (const id of ids) owners.set(id, accountId);
+    }
+
+    let cursor: string | undefined;
+    do {
+      const page = await this.env.AUTH.list({ prefix: 'passkey:', cursor });
+      for (const { name } of page.keys) {
+        if (!name.startsWith('passkey:')) continue;
+        const id = name.slice('passkey:'.length);
+        const stored = (await this.env.AUTH.get(name, { type: 'json', cacheTtl: 30 })) as StoredCredential | null;
+        if (!stored || typeof stored.id !== 'string' || !stored.jwk || !Number.isFinite(stored.alg)) continue;
+        const credential = { ...stored, id, accountId: stored.accountId ?? owners.get(id) ?? ADMIN_ACCOUNT_ID };
+        this.insertPasskey(credential);
+      }
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+
+    this.sql.exec('INSERT INTO webauthn_migration (id, completedAt) VALUES (1, ?) ON CONFLICT (id) DO NOTHING', Date.now());
+  }
+
+  private insertPasskey(credential: StoredCredential): boolean {
+    const { rowsWritten } = this.sql.exec(
+      `INSERT INTO webauthn_credentials (id, accountId, publicKey, signCount, credential)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+      credential.id,
+      credential.accountId,
+      JSON.stringify(credential.jwk),
+      credential.signCount,
+      JSON.stringify(credential),
+    );
+    return rowsWritten > 0;
+  }
+
+  async listPasskeys(accountId: string): Promise<StoredCredential[]> {
+    await this.ensurePasskeyMigration();
+    return this.sql
+      .exec<{ credential: string }>('SELECT credential FROM webauthn_credentials WHERE accountId = ? ORDER BY id', accountId)
+      .toArray()
+      .map(({ credential }) => JSON.parse(credential) as StoredCredential);
+  }
+
+  async getPasskey(id: string): Promise<StoredCredential | null> {
+    await this.ensurePasskeyMigration();
+    const row = this.sql.exec<{ credential: string }>('SELECT credential FROM webauthn_credentials WHERE id = ?', id).toArray()[0];
+    return row ? (JSON.parse(row.credential) as StoredCredential) : null;
+  }
+
+  async savePasskey(credential: StoredCredential): Promise<boolean> {
+    await this.ensurePasskeyMigration();
+    return this.ctx.storage.transactionSync(() => this.insertPasskey(credential));
+  }
+
+  async deletePasskey(accountId: string, id: string): Promise<boolean> {
+    await this.ensurePasskeyMigration();
+    return this.ctx.storage.transactionSync(() => {
+      const { rowsWritten } = this.sql.exec('DELETE FROM webauthn_credentials WHERE id = ? AND accountId = ?', id, accountId);
+      return rowsWritten > 0;
+    });
+  }
+
+  async clearPasskeys(accountId: string): Promise<void> {
+    await this.ensurePasskeyMigration();
+    this.sql.exec('DELETE FROM webauthn_credentials WHERE accountId = ?', accountId);
+  }
+
+  async updatePasskeyCounter(id: string, accountId: string, publicKey: StoredCredential['jwk'], signCount: number): Promise<void> {
+    await this.ensurePasskeyMigration();
+    const row = this.sql.exec<{ credential: string }>('SELECT credential FROM webauthn_credentials WHERE id = ?', id).toArray()[0];
+    if (!row) return;
+    const credential = JSON.parse(row.credential) as StoredCredential;
+    if (credential.accountId !== accountId || JSON.stringify(credential.jwk) !== JSON.stringify(publicKey)) return;
+    credential.signCount = signCount;
+    this.sql.exec(
+      'UPDATE webauthn_credentials SET signCount = ?, credential = ? WHERE id = ? AND accountId = ? AND publicKey = ?',
+      signCount,
+      JSON.stringify(credential),
+      id,
+      accountId,
+      JSON.stringify(publicKey),
+    );
   }
 
   saveChallenge(challenge: string, typ: 'reg' | 'auth', origin: string, expires: number): void {
@@ -1345,7 +1537,7 @@ export class DriveState extends DurableObject<Env> {
     this.sql.exec('DELETE FROM sessions WHERE id = ?', id);
   }
 
-  async cleanup(now = Date.now()): Promise<void> {
+  async cleanup(now = Date.now()): Promise<number> {
     const retentionCutoff = now - 30 * 86_400_000;
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('DELETE FROM sessions WHERE expires <= ?', now);
@@ -1353,13 +1545,18 @@ export class DriveState extends DurableObject<Env> {
       this.sql.exec('DELETE FROM shares WHERE expiresAt <= ? OR (revoked = 1 AND createdAt <= ?)', retentionCutoff, retentionCutoff);
       this.sql.exec('DELETE FROM folder_shortcuts WHERE starredAt IS NULL AND visitedAt IS NULL');
     });
-    await Promise.all([
-      this.files.runExclusive(() => this.files.cleanup()),
-      this.uploads.cleanup(now, (session) => this.abortStoredUpload(session)),
+    const [, cleaned] = await Promise.all([
+      this.files.maintain(now),
+      this.uploads.cleanup(
+        now,
+        (session) => this.abortStoredUpload(session),
+        (session) => this.handOffUploadAbort(session),
+      ),
     ]);
+    return cleaned;
   }
 
-  createShare(
+  async createShare(
     ownerId: string,
     path: string,
     version: string,
@@ -1369,8 +1566,9 @@ export class DriveState extends DurableObject<Env> {
     mountId: string,
     id = crypto.randomUUID(),
     passwordProof: string | null = null,
-  ): ShareRecord | null {
+  ): Promise<ShareRecord | null> {
     if (objectKey !== null) {
+      await this.files.recoverBeforeRead(ownerId);
       const file = this.files.file(ownerId, path);
       if (file?.objectKey !== objectKey || file.version !== version) return null;
     }
@@ -1393,7 +1591,10 @@ export class DriveState extends DurableObject<Env> {
     return { id, ownerId, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, revoked: 0, passwordProof, views: 0 };
   }
 
-  getShare(id: string): ShareRecord | null {
+  async getShare(id: string): Promise<ShareRecord | null> {
+    const ownerId = this.shareOwner(id);
+    if (!ownerId) return null;
+    await this.files.recoverBeforeRead(ownerId);
     return (
       this.sql
         .exec<ShareRecord>(

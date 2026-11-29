@@ -12,7 +12,12 @@ export type BackendCapability = 'multipart' | 'listWithMetadata' | 'serverSideCo
 export interface ObjectMeta {
   key: string;
   size: number;
-  /** Provider-scoped write identity: R2 `version`, S3 write-id metadata with ETag fallback. */
+  /**
+   * Provider-scoped write identity: R2 `version`, S3 write-id metadata with
+   * unquoted ETag fallback. Only `head`/`put`-style observations are safe to
+   * bind as a version: a listing cannot see S3 write-id metadata, and ETags can
+   * differ between HEAD and LIST for multipart or encrypted objects.
+   */
   revision: string;
   /** HTTP entity tag as returned by the provider (R2 keeps its quotes). */
   etag: string;
@@ -40,6 +45,11 @@ export interface ListOptions {
 }
 
 export interface ListPage {
+  /**
+   * Objects observed through a listing. Providers that cannot expose custom
+   * metadata here (S3 ListObjectsV2) return an ETag-based revision, which may
+   * differ from `head()` and must not be persisted as a file version.
+   */
   objects: ObjectMeta[];
   /** `CommonPrefixes` / `delimitedPrefixes`, already absolute keys. */
   prefixes: string[];

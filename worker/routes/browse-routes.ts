@@ -9,7 +9,7 @@ import { encoder, LIST_LIMIT, MAX_UPLOAD_BYTES, PART_SIZE } from '../limits';
 import { catalogMountPath, logicalMountPath, mountKeyPrefix, ROOT_MOUNT_NAME } from '../mounts';
 import { keyFor, normalizeRel } from '../paths';
 import { PUBLIC_SCAN_PAGES, publicSearch, rootStats } from '../public-query';
-import { dirStats, listDir, readObjectText, readText, type Space } from '../r2';
+import { ANONYMOUS_DIR_STATS_MAX_PAGES, dirStats, listDir, readObjectText, readText, type Space } from '../r2';
 import { enforceLimit } from '../ratelimit';
 import { readJson, requireMethod } from '../request';
 import { backendForMount } from '../storage-runtime';
@@ -147,32 +147,49 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
     if (space === 'private') {
       const actor = await requirePermission(request, env, 'private:read');
       const owner = await resolvePrivateOwner(env, actor, url);
+      const state = driveState(env);
       if (path) {
         const { mount, rel } = await requireLocatedPath(env, 'private', path);
-        return json(await driveState(env).privateStats(owner.id, catalogMountPath(mount.name, rel)));
+        return json(await state.privateStats(owner.id, catalogMountPath(mount.name, rel)));
       }
-      const mounts = await driveState(env).listMounts('private');
-      const pages = await Promise.all(mounts.map((mount) => driveState(env).privateStats(owner.id, mount.name)));
+      // F-14: the root total is the quota progress bar, so it must use the same
+      // active+inactive catalog as `complete()`. Counting only enabled mounts
+      // hid usage after an unmount or a prefix switch.
+      const usage = await state.accountUsage(owner.id);
+      const mounts = await state.listMounts('private');
+      const pages = await Promise.all(mounts.map((mount) => state.privateStats(owner.id, mount.name)));
       return json({
-        bytes: pages.reduce((sum, item) => sum + item.bytes, 0),
-        files: pages.reduce((sum, item) => sum + item.files, 0),
+        bytes: usage.bytes,
+        files: usage.files,
         folders: pages.reduce((sum, item) => sum + item.folders, 0),
         complete: pages.every((item) => item.complete),
       });
     }
     const mounts = await driveState(env).listMounts('public');
-    const fresh = url.searchParams.get('fresh') === '1' && Boolean(await getSession(request, env));
+    const session = await getSession(request, env);
+    const fresh = url.searchParams.get('fresh') === '1' && Boolean(session);
+    // Anonymous and signed-in callers must not share a cache entry: the
+    // anonymous scan budget is smaller, so its `complete` flag differs.
+    const audience = session ? 'member' : 'anon';
     const query = new URLSearchParams({
       mounts: JSON.stringify(mounts.map(({ id, name, prefixRevision }) => [id, name, prefixRevision])),
       p: path,
+      a: audience,
     });
-    const cacheKey = new Request(`https://midori.internal/size/v4?${query}`);
+    const cacheKey = new Request(`https://midori.internal/size/v5?${query}`);
     const cached = fresh ? null : await caches.default.match(cacheKey);
     if (cached) return cached;
     const stats = path
       ? await (async () => {
           const target = await resolveTarget(env, 'public', path);
-          return dirStats({ backend: target.backend, prefix: target.prefix }, target.rel);
+          return dirStats(
+            { backend: target.backend, prefix: target.prefix },
+            target.rel,
+            // F-23: anonymous requests may only scan a bounded number of pages.
+            // The cache key includes the path, so without a budget every new
+            // directory would trigger another full 20-page LIST walk.
+            session ? undefined : ANONYMOUS_DIR_STATS_MAX_PAGES,
+          );
         })()
       : await rootStats(env, mounts);
     const response = new Response(JSON.stringify(stats), {

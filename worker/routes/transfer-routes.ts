@@ -131,14 +131,22 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
             ))
           ? 'OK'
           : 'DESTINATION_CHANGED';
-      if (result === 'QUOTA_EXCEEDED') throw quotaExceeded();
       if (result !== 'OK') {
+        // Every failure terminal state shares one cleanup path: the multipart
+        // must be aborted before the error escapes, or the parts stay billable.
         try {
           await abortMultipart(await backendForMount(env, mount), token.k, token.u);
           terminal = 'aborted';
-        } catch {
+        } catch (error) {
           terminal = 'canceling';
+          console.error('Unable to abort the multipart upload for a rejected completion', token.k, token.u, error);
+          // Session cleanup will retry a few times; hand the orphan to the
+          // durable queue as well so it is never silently lost.
+          await publishQueue(env)
+            .queueMultipartAbort(mount.backendId, mount.id, token.k, token.u)
+            .catch(() => undefined);
         }
+        if (result === 'QUOTA_EXCEEDED') throw quotaExceeded();
         if (result === 'BAD_UPLOAD_TOKEN') throw new HttpError(401, result, '该上传需重新开始。');
         throw new HttpError(409, 'DESTINATION_CHANGED', '目标文件已变更。请重新上传并确认。');
       }

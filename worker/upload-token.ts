@@ -43,6 +43,7 @@ export async function requireUploadToken(
   if (
     token?.typ !== 'upload' ||
     session?.status === 'canceling' ||
+    session?.status === 'handoff_pending' ||
     (token.space ?? 'public') !== space ||
     (token.accountId ?? ADMIN_ACCOUNT_ID) !== accountId ||
     (!allowExpired && token.exp <= Math.floor(Date.now() / 1000)) ||

@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { addAccountColumn } from './accounts';
 import { metadataValue, PUBLISH_ID_METADATA, type PutOptions, type UploadedPart, WRITE_ID_METADATA } from './backends';
 import { driveState } from './drive-state';
-import { catalogMountPath, logicalMountPath, mountRelativePath } from './mounts';
+import { catalogMountPath, logicalCatalogPath, logicalMountPath, type MountRecord, mountRelativePath, ROOT_MOUNT_NAME } from './mounts';
 import { keyFor } from './paths';
 import { PRIVATE_UPLOAD_ID } from './private-catalog';
 import { hasFileAncestor, headFile, type StorageRef } from './r2';
@@ -11,11 +11,25 @@ import type { Env } from './types';
 
 const MEBIBYTE = 1024 * 1024;
 const WAKE_DELAY = 500;
+const RENAME_BATCH = 32;
+const RENAME_RETRY_DELAY = 60_000;
 const DEFAULT_SOURCE_MOUNT = 'mount-r2-private';
 const DEFAULT_DESTINATION_MOUNT = 'mount-r2-public';
+// A provider abort only needs to be attempted a handful of times: after the
+// sixth retry the row has been around for most of a day and the multipart is
+// either already gone or unreachable without operator action.
+const ABORT_BATCH = 12;
+const ABORT_MAX_ATTEMPTS = 8;
+const ABORT_BACKOFF_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3_600_000, 6 * 3_600_000];
 
 type PublishStatus = 'queued' | 'copying' | 'completed' | 'failed';
-type PublishError = 'SOURCE_CHANGED' | 'DESTINATION_CHANGED' | 'DESTINATION_NOT_FOUND' | 'DESTINATION_READ_ONLY' | 'COPY_FAILED';
+type PublishError =
+  | 'SOURCE_CHANGED'
+  | 'SOURCE_UNAVAILABLE'
+  | 'DESTINATION_CHANGED'
+  | 'DESTINATION_NOT_FOUND'
+  | 'DESTINATION_READ_ONLY'
+  | 'COPY_FAILED';
 
 type Job = {
   seq: number;
@@ -40,6 +54,33 @@ type Job = {
   createdAt: number;
   createdBy: string;
 };
+
+/** The subset of a job row needed to find the multipart upload it left behind. */
+type JobAbortRef = {
+  id: string;
+  uploadId: string | null;
+  destination: string;
+  destinationMountId: string;
+  destinationPrefixRevision: number;
+  destinationKey: string | null;
+};
+
+type MultipartAbort = {
+  id: number;
+  backendId: string | null;
+  mountId: string | null;
+  jobId: string | null;
+  objectKey: string;
+  uploadId: string;
+  attempts: number;
+  retryAt: number;
+  createdAt: number;
+};
+
+function abortBackoff(attempts: number): number {
+  const index = Math.min(Math.max(attempts, 1) - 1, ABORT_BACKOFF_MS.length - 1);
+  return ABORT_BACKOFF_MS[index]!;
+}
 
 class PublishFailure extends Error {
   constructor(readonly code: PublishError) {
@@ -94,6 +135,15 @@ export class PublishQueue extends DurableObject<Env> {
       PRIMARY KEY (jobId, partNumber)
     )`);
     this.sql.exec('CREATE TABLE IF NOT EXISTS queue_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    // Durable "please abort this multipart upload" work list. Rows outlive the
+    // job and the mount, so a provider hiccup cannot strand parts on the bill.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS multipart_aborts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, backendId TEXT, mountId TEXT, jobId TEXT,
+      objectKey TEXT NOT NULL, uploadId TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0, retryAt INTEGER NOT NULL, createdAt INTEGER NOT NULL,
+      UNIQUE (objectKey, uploadId)
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS multipart_aborts_due ON multipart_aborts (retryAt, id)');
     this.migratePaths();
   }
 
@@ -186,23 +236,39 @@ export class PublishQueue extends DurableObject<Env> {
     return { jobs: rows.slice(0, 20).map(jobView), cursor: rows.length > 20 ? rows[19].seq : null };
   }
 
-  cleanup(now = Date.now()): void {
+  /**
+   * Removes finished jobs past retention. Any multipart upload still referenced
+   * by a failed row is queued for a durable abort first, otherwise deleting the
+   * row would make the orphaned parts impossible to locate.
+   */
+  async cleanup(now = Date.now()): Promise<number> {
     const cutoff = now - 30 * 86_400_000;
+    const old = this.sql
+      .exec<JobAbortRef>(
+        `SELECT id, uploadId, destination, destinationMountId, destinationPrefixRevision, destinationKey
+         FROM jobs WHERE status IN ('completed', 'failed') AND createdAt <= ? LIMIT 500`,
+        cutoff,
+      )
+      .toArray();
+    for (const job of old) {
+      if (job.uploadId) await this.queueJobAbort(job, now);
+    }
     this.ctx.storage.transactionSync(() => {
-      const old = this.sql
-        .exec<{ id: string }>("SELECT id FROM jobs WHERE status IN ('completed', 'failed') AND createdAt <= ? LIMIT 500", cutoff)
-        .toArray();
       for (const { id } of old) {
         this.sql.exec('DELETE FROM parts WHERE jobId = ?', id);
         this.sql.exec('DELETE FROM jobs WHERE id = ?', id);
       }
     });
+    return old.length;
   }
 
   async retry(id: string) {
     const job = this.getJob(id);
     if (!job) return 'NOT_FOUND';
     if (job.status !== 'failed' || job.error !== 'COPY_FAILED') return 'CANNOT_RETRY';
+    // `uploadId` is about to be cleared, so hand the old multipart to the abort
+    // queue first or it can never be addressed again.
+    if (job.uploadId) await this.queueJobAbort(job);
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('DELETE FROM parts WHERE jobId = ?', id);
       this.sql.exec("UPDATE jobs SET status = 'queued', copied = 0, uploadId = NULL, error = NULL WHERE id = ?", id);
@@ -211,40 +277,170 @@ export class PublishQueue extends DurableObject<Env> {
     return 'OK';
   }
 
+  /** The object key the job's multipart upload was created for. */
+  private jobDestinationKey(job: JobAbortRef, mount: MountRecord | null): string | null {
+    if (job.destinationKey) return job.destinationKey;
+    if (!mount || mount.prefixRevision !== job.destinationPrefixRevision) return null;
+    const rel = mountRelativePath(mount.name, job.destination);
+    return rel ? keyFor(mount.rootPrefix, rel) : null;
+  }
+
+  private enqueueAbort(
+    input: { backendId: string | null; mountId: string | null; jobId?: string | null; objectKey: string; uploadId: string },
+    now = Date.now(),
+  ): void {
+    this.sql.exec(
+      `INSERT INTO multipart_aborts (backendId, mountId, jobId, objectKey, uploadId, attempts, retryAt, createdAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?) ON CONFLICT (objectKey, uploadId) DO NOTHING`,
+      input.backendId,
+      input.mountId,
+      input.jobId ?? null,
+      input.objectKey,
+      input.uploadId,
+      now,
+      now,
+    );
+  }
+
+  private async queueJobAbort(job: JobAbortRef, now = Date.now()): Promise<void> {
+    const mount = await driveState(this.env)
+      .mountById(job.destinationMountId)
+      .catch(() => null);
+    const objectKey = this.jobDestinationKey(job, mount);
+    if (!objectKey) {
+      // Without the exact key the provider abort can never match; nothing sane
+      // is left to retry, so surface it instead of looping forever.
+      console.error('Publish job multipart upload has no resolvable object key', job.id);
+      return;
+    }
+    this.enqueueAbort(
+      { backendId: mount?.backendId ?? null, mountId: job.destinationMountId, jobId: job.id, objectKey, uploadId: job.uploadId! },
+      now,
+    );
+  }
+
+  /**
+   * Entry point used by upload flows (DRIVE_STATE) that cannot abort a multipart
+   * upload themselves. `backendId` may be null when only the mount is known.
+   */
+  async queueMultipartAbort(backendId: string | null, mountId: string | null, objectKey: string, uploadId: string): Promise<void> {
+    this.enqueueAbort({ backendId, mountId, objectKey, uploadId });
+    await this.wake();
+  }
+
+  /** Rows waiting for an abort, oldest due first; exposed for tests and diagnostics. */
+  pendingAborts(limit = ABORT_BATCH) {
+    return this.sql
+      .exec<{ id: number; backendId: string | null; objectKey: string; uploadId: string; attempts: number; retryAt: number }>(
+        'SELECT id, backendId, objectKey, uploadId, attempts, retryAt FROM multipart_aborts ORDER BY retryAt, id LIMIT ?',
+        limit,
+      )
+      .toArray();
+  }
+
+  /**
+   * Aborts at most `limit` due multipart uploads. Success removes the row and
+   * clears the owning job's `uploadId`; transient failures back off (1m → 6h),
+   * and permanent ones (backend deleted, key unreachable without credentials,
+   * or too many attempts) are dropped with a log so the queue cannot spin.
+   */
+  async drainMultipartAborts(now = Date.now(), limit = ABORT_BATCH): Promise<{ processed: number; more: boolean }> {
+    const rows = this.sql
+      .exec<MultipartAbort>('SELECT * FROM multipart_aborts WHERE retryAt <= ? ORDER BY retryAt, id LIMIT ?', now, limit)
+      .toArray();
+    const state = driveState(this.env);
+    for (const row of rows) {
+      try {
+        const backendId =
+          row.backendId ?? (row.mountId ? ((await state.mountById(row.mountId).catch(() => null))?.backendId ?? null) : null);
+        if (!backendId) {
+          console.warn('Dropping multipart abort for a deleted backend', row.objectKey, row.uploadId);
+          this.sql.exec('DELETE FROM multipart_aborts WHERE id = ?', row.id);
+          continue;
+        }
+        const outcome = await state.abortMultipartOnBackend(backendId, row.objectKey, row.uploadId);
+        if (outcome !== 'OK') {
+          console.error('Dropping multipart abort: backend or credentials unavailable', backendId, row.objectKey, row.uploadId, outcome);
+          this.sql.exec('DELETE FROM multipart_aborts WHERE id = ?', row.id);
+          continue;
+        }
+        this.ctx.storage.transactionSync(() => {
+          this.sql.exec('DELETE FROM multipart_aborts WHERE id = ?', row.id);
+          if (row.jobId) {
+            this.sql.exec('UPDATE jobs SET uploadId = NULL WHERE id = ? AND uploadId = ?', row.jobId, row.uploadId);
+          }
+        });
+      } catch (error) {
+        const attempts = row.attempts + 1;
+        if (attempts >= ABORT_MAX_ATTEMPTS) {
+          console.error('Giving up aborting multipart upload', row.objectKey, row.uploadId, attempts, error);
+          this.sql.exec('DELETE FROM multipart_aborts WHERE id = ?', row.id);
+          continue;
+        }
+        console.warn('Multipart abort failed; retrying later', row.objectKey, row.uploadId, error);
+        this.sql.exec('UPDATE multipart_aborts SET attempts = ?, retryAt = ? WHERE id = ?', attempts, now + abortBackoff(attempts), row.id);
+      }
+    }
+    return { processed: rows.length, more: rows.length === limit };
+  }
+
   /** Rewrites in-flight job paths when a mount is renamed. Object keys stay put. */
   renameMountPaths(mountId: string, oldName: string, newName: string): void {
     const oldBase = logicalMountPath(oldName, '');
     const newBase = logicalMountPath(newName, '');
     const oldPrefix = oldBase ? `${oldBase}/` : '';
     const newPrefix = newBase ? `${newBase}/` : '';
+    // A root-mount source has an empty base, so every job row matches. Excluding
+    // rows that already use the destination keeps a retried intent idempotent.
+    const fromRoot = oldName === ROOT_MOUNT_NAME;
+    const rewrite = (column: 'source' | 'destination', mountColumn: 'sourceMountId' | 'destinationMountId') => {
+      this.sql.exec(
+        `UPDATE jobs
+         SET ${column} = CASE WHEN ${column} = ? THEN ? ELSE ? || substr(${column}, length(?) + 1) END
+         WHERE ${mountColumn} = ? AND (${column} = ? OR substr(${column}, 1, length(?)) = ?)
+         ${fromRoot ? `AND NOT (${column} = ? OR substr(${column}, 1, length(?)) = ?)` : ''}`,
+        oldBase,
+        newBase,
+        newPrefix,
+        oldPrefix,
+        mountId,
+        oldBase,
+        oldPrefix,
+        oldPrefix,
+        ...(fromRoot ? [newBase, newPrefix, newPrefix] : []),
+      );
+    };
     this.ctx.storage.transactionSync(() => {
-      this.sql.exec(
-        `UPDATE jobs
-         SET source = CASE WHEN source = ? THEN ? ELSE ? || substr(source, length(?) + 1) END
-         WHERE sourceMountId = ? AND (source = ? OR substr(source, 1, length(?)) = ?)`,
-        oldBase,
-        newBase,
-        newPrefix,
-        oldPrefix,
-        mountId,
-        oldBase,
-        oldPrefix,
-        oldPrefix,
-      );
-      this.sql.exec(
-        `UPDATE jobs
-         SET destination = CASE WHEN destination = ? THEN ? ELSE ? || substr(destination, length(?) + 1) END
-         WHERE destinationMountId = ? AND (destination = ? OR substr(destination, 1, length(?)) = ?)`,
-        oldBase,
-        newBase,
-        newPrefix,
-        oldPrefix,
-        mountId,
-        oldBase,
-        oldPrefix,
-        oldPrefix,
-      );
+      rewrite('source', 'sourceMountId');
+      rewrite('destination', 'destinationMountId');
     });
+  }
+
+  /**
+   * Applies durable rename intents committed by DriveState.updateMount(), in
+   * order. An intent is deleted only after its rewrite commits; re-running one is
+   * a no-op because the old prefix no longer matches any job row.
+   */
+  private async drainMountRenames(): Promise<{ more: boolean; failed: boolean }> {
+    const state = driveState(this.env);
+    const pending = await state.pendingMountRenames(RENAME_BATCH);
+    for (const rename of pending) {
+      try {
+        this.renameMountPaths(rename.mountId, rename.oldName, rename.newName);
+        await state.completeMountRename(rename.seq);
+      } catch (error) {
+        console.error('Publish mount rename sync failed', rename.mountId, error);
+        await state.failMountRename(rename.seq).catch(() => undefined);
+        // Later intents may chain onto this name (A→B then B→C), so keep order.
+        return { more: true, failed: true };
+      }
+    }
+    return { more: pending.length === RENAME_BATCH, failed: false };
+  }
+
+  /** Called after DriveState commits a rename intent; the intent survives if this wakeup is lost. */
+  async wakeMountRenames(): Promise<void> {
+    await this.wake();
   }
 
   // Multipart completion has no precondition on any provider. Coordinate public
@@ -310,7 +506,10 @@ export class PublishQueue extends DurableObject<Env> {
       driveState(this.env).mountById(job.sourceMountId),
       driveState(this.env).mountById(job.destinationMountId),
     ]);
-    if (!sourceMount?.enabled || !destinationMount?.enabled) throw new PublishFailure('DESTINATION_NOT_FOUND');
+    // Missing sides are different failures: the source mount was unmounted or
+    // deleted, while the destination may have been unmounted after enqueueing.
+    if (!sourceMount?.enabled) throw new PublishFailure('SOURCE_UNAVAILABLE');
+    if (!destinationMount?.enabled) throw new PublishFailure('DESTINATION_NOT_FOUND');
     if (!destinationMount.writable) throw new PublishFailure('DESTINATION_READ_ONLY');
     if (sourceMount.prefixRevision !== job.sourcePrefixRevision) throw new PublishFailure('SOURCE_CHANGED');
     if (destinationMount.prefixRevision !== job.destinationPrefixRevision) throw new PublishFailure('DESTINATION_CHANGED');
@@ -325,13 +524,31 @@ export class PublishQueue extends DurableObject<Env> {
     };
   }
 
+  /**
+   * Resolves the job's current source path. A rename can leave `job.source` on the
+   * old mount name when the cross-DO rewrite was interrupted; the indexed object
+   * key still identifies the file, so recover the path from the private catalog.
+   */
+  private async sourceRelativePath(job: Job, mount: MountRecord, sourceKey: string): Promise<string | null> {
+    const rel = mountRelativePath(mount.name, job.source);
+    if (rel !== null) return rel;
+    const catalogPath = await driveState(this.env).privateObjectPath(job.ownerId, job.sourceMountId, sourceKey);
+    if (!catalogPath) return null;
+    const current = logicalCatalogPath(catalogPath);
+    const recovered = mountRelativePath(mount.name, current);
+    if (recovered === null) return null;
+    // Persist the recovered path so later alarms no longer need the fallback.
+    this.sql.exec('UPDATE jobs SET source = ? WHERE id = ?', current, job.id);
+    return recovered;
+  }
+
   private async copy(job: Job) {
     const sourceKey = job.sourceKey;
     if (!sourceKey) throw new PublishFailure('SOURCE_CHANGED');
     const { sourceMount, destinationMount, sourceBackend, destinationStore } = await this.jobStores(job);
-    const sourceRel = mountRelativePath(sourceMount.name, job.source);
+    const sourceRel = await this.sourceRelativePath(job, sourceMount, sourceKey);
+    if (sourceRel === null) throw new PublishFailure('SOURCE_CHANGED');
     const destinationRel = mountRelativePath(destinationMount.name, job.destination);
-    if (!sourceRel) throw new PublishFailure('SOURCE_CHANGED');
     const targetKey = job.destinationKey ?? (destinationRel ? keyFor(destinationStore.prefix, destinationRel) : null);
     if (!targetKey) throw new PublishFailure('DESTINATION_NOT_FOUND');
     const canServerCopy =
@@ -403,6 +620,13 @@ export class PublishQueue extends DurableObject<Env> {
   async alarm() {
     // A backup wakeup preserves progress if the object restarts during the copy.
     await this.ctx.storage.setAlarm(Date.now() + 120_000);
+    let renames = { more: false, failed: false };
+    try {
+      renames = await this.drainMountRenames();
+    } catch (error) {
+      console.error('Publish mount rename drain failed', error);
+      renames = { more: true, failed: true };
+    }
     const job = this.sql.exec<Job>("SELECT * FROM jobs WHERE status IN ('queued', 'copying') ORDER BY seq LIMIT 1").toArray()[0];
     if (job) {
       try {
@@ -411,23 +635,33 @@ export class PublishQueue extends DurableObject<Env> {
         const code = error instanceof PublishFailure ? error.code : 'COPY_FAILED';
         if (!(error instanceof PublishFailure)) console.error('Publish copy failed', job.id, error);
         this.sql.exec("UPDATE jobs SET status = 'failed', error = ? WHERE id = ?", code, job.id);
-        if (job.uploadId) {
-          const destinationMount = await driveState(this.env)
-            .mountById(job.destinationMountId)
-            .catch(() => null);
-          const rel = destinationMount ? mountRelativePath(destinationMount.name, job.destination) : null;
-          const key =
-            job.destinationKey ??
-            (destinationMount?.prefixRevision === job.destinationPrefixRevision && rel ? keyFor(destinationMount.rootPrefix, rel) : null);
-          if (destinationMount && key) {
-            const backend = await backendForMount(this.env, destinationMount);
-            await backend.abortMultipart(key, job.uploadId).catch(() => undefined);
-          }
-        }
+        // Never drop the upload id on the floor: either the abort succeeds
+        // during this alarm or it stays queued for a backed-off retry.
+        if (job.uploadId) await this.queueJobAbort(job);
       }
     }
-    if (this.sql.exec("SELECT 1 FROM jobs WHERE status IN ('queued', 'copying') LIMIT 1").toArray().length) {
+    let aborts = { processed: 0, more: false };
+    let abortsFailed = false;
+    try {
+      aborts = await this.drainMultipartAborts();
+    } catch (error) {
+      console.error('Publish multipart abort drain failed', error);
+      abortsFailed = true;
+    }
+    const pendingJobs = this.sql.exec("SELECT 1 FROM jobs WHERE status IN ('queued', 'copying') LIMIT 1").toArray().length > 0;
+    const nextAbortAt = this.sql.exec<{ next: number | null }>('SELECT MIN(retryAt) AS next FROM multipart_aborts').one().next;
+    if (pendingJobs) {
       await this.ctx.storage.setAlarm(Date.now() + WAKE_DELAY);
+    } else if (renames.failed) {
+      await this.ctx.storage.setAlarm(Date.now() + RENAME_RETRY_DELAY);
+    } else if (renames.more) {
+      await this.ctx.storage.setAlarm(Date.now() + WAKE_DELAY);
+    } else if (aborts.more) {
+      await this.ctx.storage.setAlarm(Date.now() + WAKE_DELAY);
+    } else if (nextAbortAt !== null) {
+      // Back off for a minute when the drain itself threw, otherwise honour the
+      // earliest retry time (never sooner than the normal wake delay).
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + (abortsFailed ? RENAME_RETRY_DELAY : WAKE_DELAY), nextAbortAt));
     } else {
       await this.ctx.storage.deleteAlarm();
     }

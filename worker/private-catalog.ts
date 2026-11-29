@@ -36,6 +36,8 @@ const PAGE_SIZE = 500;
 const BROWSE_PAGE_SIZE = 120;
 const SEARCH_PAGE_SIZE = 150;
 const STAT_LIMIT = 20_000;
+const CLEANUP_BATCH = 100;
+const CLEANUP_RETRY_MS = 60 * 60_000;
 
 function catalogFile(row: CatalogEntry) {
   const { name, size, modified, contentType, version } = row;
@@ -49,6 +51,8 @@ function catalogEntry(row: CatalogEntry): Entry {
 /** One catalog per account. Logical paths are independent; object keys encode the tree owner. */
 export class PrivateCatalog {
   private pendingWrite: Promise<unknown> = Promise.resolve();
+  private interruptedOwner: string | undefined;
+  private readRecovery: Promise<void> | undefined;
 
   constructor(
     private readonly storage: DurableObjectStorage,
@@ -69,7 +73,6 @@ export class PrivateCatalog {
     if (objectKeyIndex.length && !objectKeyIndex.some(({ name }) => name === 'mountId')) {
       this.sql.exec('DROP INDEX private_object_keys');
     }
-    this.sql.exec('DROP INDEX IF EXISTS private_children');
     this.sql.exec('CREATE INDEX IF NOT EXISTS private_children ON private_entries (ownerId, parent, name, type)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS private_object_keys ON private_entries (mountId, objectKey) WHERE objectKey IS NOT NULL');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS private_pending (
@@ -78,9 +81,8 @@ export class PrivateCatalog {
     )`);
     ensureColumn(this.sql, 'private_pending', 'mountId', `TEXT NOT NULL DEFAULT '${LEGACY_PRIVATE_MOUNT_ID}'`);
     ensureColumn(this.sql, 'private_pending', 'ownerId', "TEXT NOT NULL DEFAULT 'owner'");
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS private_cleanup (
-      mountId TEXT NOT NULL, objectKey TEXT NOT NULL, PRIMARY KEY (mountId, objectKey)
-    )`);
+    this.interruptedOwner = this.sql.exec<{ ownerId: string }>('SELECT ownerId FROM private_pending WHERE id = 1').toArray()[0]?.ownerId;
+    this.ensureCleanupSchema();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS private_inactive_entries (
       mountId TEXT NOT NULL, rootPrefix TEXT NOT NULL, ownerId TEXT NOT NULL, path TEXT NOT NULL,
       type TEXT NOT NULL, parent TEXT NOT NULL, name TEXT NOT NULL, explicit INTEGER NOT NULL,
@@ -93,6 +95,33 @@ export class PrivateCatalog {
 
   private get sql() {
     return this.storage.sql;
+  }
+
+  private ensureCleanupSchema(): void {
+    const schema = `CREATE TABLE IF NOT EXISTS private_cleanup (
+      mountId TEXT NOT NULL, objectKey TEXT NOT NULL, retryAt INTEGER NOT NULL DEFAULT 0,
+      rootPrefix TEXT NOT NULL DEFAULT '', PRIMARY KEY (mountId, objectKey)
+    )`;
+    this.sql.exec(schema);
+    const columns = this.sql.exec<{ name: string }>('PRAGMA table_info(private_cleanup)').toArray();
+    if (!columns.some(({ name }) => name === 'mountId')) {
+      this.storage.transactionSync(() => {
+        this.sql.exec('ALTER TABLE private_cleanup RENAME TO private_cleanup_legacy');
+        this.sql.exec(schema);
+        this.sql.exec(
+          'INSERT INTO private_cleanup (mountId, objectKey) SELECT ?, objectKey FROM private_cleanup_legacy',
+          LEGACY_PRIVATE_MOUNT_ID,
+        );
+        this.sql.exec('DROP TABLE private_cleanup_legacy');
+      });
+    } else if (!columns.some(({ name }) => name === 'retryAt')) {
+      this.sql.exec('ALTER TABLE private_cleanup ADD COLUMN retryAt INTEGER NOT NULL DEFAULT 0');
+    }
+    // An empty rootPrefix is an object queued by the mount's active prefix.
+    // switchPrefix() parks rows under the prefix that queued them so a prefix
+    // can be restored later; the column upgrades old instances in place.
+    ensureColumn(this.sql, 'private_cleanup', 'rootPrefix', "TEXT NOT NULL DEFAULT ''");
+    this.sql.exec('CREATE INDEX IF NOT EXISTS private_cleanup_retry ON private_cleanup (retryAt)');
   }
 
   private ensureOwnedSchema(): void {
@@ -357,11 +386,37 @@ export class PrivateCatalog {
     return this.write(async () => operation());
   }
 
+  /** Only reads of the affected catalog wait for an interrupted write to be reconciled. */
+  recoverBeforeRead(ownerId: string): Promise<void> | undefined {
+    if (ownerId !== this.interruptedOwner) return;
+    this.readRecovery ??= this.runExclusive(async () => {
+      if (ownerId === this.interruptedOwner) await this.recover();
+    }).finally(() => {
+      this.readRecovery = undefined;
+    });
+    return this.readRecovery;
+  }
+
   async recover(mountId?: string) {
     const pending = this.sql
       .exec<Pending>('SELECT ownerId, path, objectKey, writeId, previousKey, mountId FROM private_pending WHERE id = 1')
       .toArray()[0];
-    if (!pending || (mountId !== undefined && pending.mountId !== mountId)) return false;
+    if (!pending) {
+      this.interruptedOwner = undefined;
+      return false;
+    }
+    if (mountId !== undefined && pending.mountId !== mountId) return false;
+    try {
+      const recovered = await this.recoverPending(pending);
+      this.interruptedOwner = undefined;
+      return recovered;
+    } catch (error) {
+      this.interruptedOwner = pending.ownerId;
+      throw error;
+    }
+  }
+
+  private async recoverPending(pending: Pending): Promise<boolean> {
     let backend: StorageBackend;
     try {
       backend = await this.resolveBackend(pending.mountId);
@@ -376,7 +431,7 @@ export class PrivateCatalog {
       }
       throw error;
     }
-    const object = await backend.head(pending.objectKey);
+    const object = await storageCall(() => backend.head(pending.objectKey));
     if (pending.writeId === null && !object) {
       this.finishDelete(pending.ownerId, pending.path, 'file');
       return true;
@@ -390,7 +445,9 @@ export class PrivateCatalog {
   }
 
   // Called inside the mount update transaction. Park paths relative to the mount
-  // so a prefix can be restored after the mount has also been renamed.
+  // so a prefix can be restored after the mount has also been renamed. Cleanup
+  // rows follow the same rule: they are parked under the prefix that queued
+  // them, and cleanup() still deletes parked objects so a switch never leaks.
   switchPrefix(mountId: string, mountName: string, previous: string, next: string): void {
     this.sql.exec(
       `INSERT INTO private_inactive_entries
@@ -404,7 +461,7 @@ export class PrivateCatalog {
       mountId,
     );
     this.sql.exec('DELETE FROM private_entries WHERE mountId = ?', mountId);
-    this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ?', mountId);
+    this.sql.exec("UPDATE private_cleanup SET rootPrefix = ? WHERE mountId = ? AND rootPrefix = ''", previous, mountId);
     this.sql.exec(
       `INSERT INTO private_entries
        (mountId, ownerId, path, type, parent, name, explicit, objectKey, version, size, modified, contentType)
@@ -421,6 +478,7 @@ export class PrivateCatalog {
       next,
     );
     this.sql.exec('DELETE FROM private_inactive_entries WHERE mountId = ? AND rootPrefix = ?', mountId, next);
+    this.sql.exec("UPDATE private_cleanup SET rootPrefix = '' WHERE mountId = ? AND rootPrefix = ?", mountId, next);
   }
 
   makeFolder(ownerId: string, path: string, mountId: string, prefixRevision: number) {
@@ -539,25 +597,48 @@ export class PrivateCatalog {
     });
   }
 
-  async cleanup() {
+  maintain(now: number): Promise<void> {
+    return this.runExclusive(async () => {
+      try {
+        await this.recover();
+      } catch (error) {
+        console.error('Unable to recover interrupted private write', error);
+      }
+      await this.cleanup(now);
+    });
+  }
+
+  private async cleanup(now = Date.now()) {
+    // Rows parked by switchPrefix (rootPrefix <> '') are included on purpose:
+    // they are superseded objects no catalog row references, so leaving the
+    // mount's prefix does not make them safe to keep forever.
     const rows = this.sql
-      .exec<{ mountId: string; objectKey: string }>('SELECT mountId, objectKey FROM private_cleanup LIMIT 100')
+      .exec<{ mountId: string; objectKey: string }>(
+        'SELECT mountId, objectKey FROM private_cleanup WHERE retryAt <= ? ORDER BY retryAt, rowid LIMIT ?',
+        now,
+        CLEANUP_BATCH,
+      )
       .toArray();
     if (!rows.length) return;
     await this.storage.sync();
     const byMount = new Map<string, string[]>();
     for (const { mountId, objectKey } of rows) {
-      byMount.set(mountId, [...(byMount.get(mountId) ?? []), objectKey]);
+      const keys = byMount.get(mountId);
+      if (keys) keys.push(objectKey);
+      else byMount.set(mountId, [objectKey]);
     }
-    try {
-      for (const [mountId, keys] of byMount) {
+    for (const [mountId, keys] of byMount) {
+      try {
         await (await this.resolveBackend(mountId)).delete(keys);
         for (const key of keys) {
           this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ? AND objectKey = ?', mountId, key);
         }
+      } catch (error) {
+        for (const key of keys) {
+          this.sql.exec('UPDATE private_cleanup SET retryAt = ? WHERE mountId = ? AND objectKey = ?', now + CLEANUP_RETRY_MS, mountId, key);
+        }
+        console.error('Unable to remove superseded private objects', mountId, error);
       }
-    } catch (error) {
-      console.error('Unable to remove superseded private objects', error);
     }
   }
 
@@ -578,7 +659,7 @@ export class PrivateCatalog {
       if ((existing?.version ?? null) !== upload.expectedVersion) {
         // A retry can arrive after the multipart upload and its catalog update succeeded.
         if (existing?.objectKey !== upload.objectKey) return 'DESTINATION_CHANGED';
-        const object = await backend.head(existing.objectKey);
+        const object = await storageCall(() => backend.head(existing.objectKey));
         return metadataValue(object, PRIVATE_UPLOAD_ID) === upload.writeId ? 'OK' : 'DESTINATION_CHANGED';
       }
       if (this.hasFolder(upload.ownerId, upload.path) || this.hasFileAncestor(upload.ownerId, upload.path)) {
@@ -593,7 +674,7 @@ export class PrivateCatalog {
       const pending = { ...upload, previousKey: existing?.objectKey ?? null };
       await this.prepare(pending);
       try {
-        const object = await backend.completeMultipart(pending.objectKey, uploadId, parts);
+        const object = await storageCall(() => backend.completeMultipart(pending.objectKey, uploadId, parts));
         this.finishUpload(pending, object);
       } catch (error) {
         if (!(await this.recover())) throw error;
@@ -643,7 +724,8 @@ export class PrivateCatalog {
         mountId: existing.mountId,
       });
       try {
-        await (await this.resolveBackend(existing.mountId)).delete(existing.objectKey);
+        const backend = await this.resolveBackend(existing.mountId);
+        await storageCall(() => backend.delete(existing.objectKey));
         this.finishDelete(ownerId, path, 'file');
       } catch (error) {
         if (!(await this.recover())) throw error;
@@ -651,6 +733,20 @@ export class PrivateCatalog {
       await this.cleanup();
       return 'OK';
     });
+  }
+}
+
+/**
+ * Keeps provider failures from surfacing as an opaque 500. Only the provider
+ * call itself is wrapped, so SQL/programming errors still propagate unchanged.
+ */
+async function storageCall<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    console.error('Private catalog storage backend call failed', error);
+    throw new HttpError(503, 'BACKEND_UNAVAILABLE', '存储后端不可用。');
   }
 }
 

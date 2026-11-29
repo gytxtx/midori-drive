@@ -233,9 +233,18 @@ export async function serveObject(
   return new Response(versioned.body, { status: 200, headers: baseHeaders });
 }
 
+/**
+ * Hard cap on LIST pages per `dirStats` call (1000 objects per page). The
+ * anonymous public `/api/size` path lowers this, because its cache keys are
+ * split by `path`, so every new directory would otherwise be a fresh full scan.
+ */
+export const DIR_STATS_MAX_PAGES = 20;
+export const ANONYMOUS_DIR_STATS_MAX_PAGES = 5;
+
 export async function dirStats(
   env: StorageRef,
   rel: string,
+  maxPages = DIR_STATS_MAX_PAGES,
 ): Promise<{ bytes: number; files: number; folders: number; complete: boolean }> {
   const prefix = keyFor(env.prefix, rel, true);
   let cursor: string | undefined;
@@ -257,7 +266,7 @@ export async function dirStats(
     }
     cursor = page.cursor ?? undefined;
     pages += 1;
-    if (pages >= 20 && page.cursor) {
+    if (pages >= maxPages && page.cursor) {
       complete = false;
       break;
     }

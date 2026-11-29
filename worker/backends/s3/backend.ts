@@ -51,8 +51,9 @@ function objectMetaFromHeaders(key: string, headers: Headers): ObjectMeta {
     key,
     size: parseSize(headers.get('content-length')),
     // The write id is the app-level revision; list responses cannot carry
-    // user metadata, so those pages fall back to the ETag instead.
-    revision: customMetadata[WRITE_ID_KEY] ?? etag,
+    // user metadata, so those pages fall back to the ETag instead. Strip the
+    // quotes here so HEAD and list revisions compare equal for the same object.
+    revision: customMetadata[WRITE_ID_KEY] ?? stripEtagQuotes(etag),
     etag,
     contentType: headers.get('content-type'),
     uploaded: parseDate(headers.get('last-modified')),
@@ -111,9 +112,11 @@ export class S3Backend implements StorageBackend {
         return {
           key: object.key,
           size: object.size,
-          // ListObjectsV2 never returns user metadata; ETag is the only
-          // revision token available on this path.
-          revision: etag,
+          // ListObjectsV2 never returns user metadata, so an object carrying a
+          // write-id has a different revision here than head() reports. Strip
+          // ETag quotes to keep both paths in the same token format; callers
+          // must not bind this listing revision as a version.
+          revision: stripEtagQuotes(etag),
           etag,
           contentType: null,
           uploaded: parseDate(object.lastModified),
