@@ -288,4 +288,23 @@ describe('dirStats', () => {
       complete: true,
     });
   });
+
+  it('stops at an explicit page budget and reports incomplete results', async () => {
+    let page = 0;
+    const backend = backendWith({});
+    backend.list = async () => {
+      const index = page++;
+      return {
+        objects: [storedMeta(`root/f${index}.txt`, { bytes: encoder.encode('x') })],
+        prefixes: [],
+        cursor: index < 4 ? `c${index + 1}` : null,
+      };
+    };
+    await expect(dirStats({ backend, prefix: 'root/' }, '', 2)).resolves.toEqual({
+      bytes: 2,
+      files: 2,
+      folders: 0,
+      complete: false,
+    });
+  });
 });

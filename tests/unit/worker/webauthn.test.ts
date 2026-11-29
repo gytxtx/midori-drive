@@ -91,7 +91,7 @@ async function hmac(secret: string, data: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(data)));
 }
 
-async function challengeCookie(type: 'reg' | 'auth', challenge: string): Promise<string> {
+async function challengeCookie(type: 'reg' | 'auth', challenge: string, accountId = account.id): Promise<string> {
   const payload = b64u(
     encoder.encode(
       JSON.stringify({
@@ -99,7 +99,7 @@ async function challengeCookie(type: 'reg' | 'auth', challenge: string): Promise
         ch: challenge,
         exp: Math.floor(Date.now() / 1000) + 300,
         origin: ORIGIN,
-        accountId: account.id,
+        accountId,
       }),
     ),
   );
@@ -137,9 +137,15 @@ function createEnv(): { env: Env; kv: MockKv } {
   return { env: { AUTH: kv, SESSION_SECRET: SECRET, SITE_NAME: '小绿网盘' } as unknown as Env, kv };
 }
 
+interface RegisterOptions {
+  label?: string;
+  /** `null` omits the id field to exercise the required-id check. */
+  id?: string | null;
+}
+
 interface Authenticator {
   credentialId: Uint8Array;
-  register(label?: string): Promise<{ id: string; alg: number; label: string }>;
+  register(options?: RegisterOptions): Promise<{ id: string; alg: number; label: string }>;
   authenticate(signCount: number, changeSignature?: (signature: Uint8Array) => void): Promise<{ id: string; signCount: number }>;
 }
 
@@ -154,7 +160,8 @@ async function createAuthenticator(env: Env): Promise<Authenticator> {
   const rpIdHash = await sha256(encoder.encode(RP_ID));
   const credentialId = crypto.getRandomValues(new Uint8Array(16));
 
-  async function register(label = '自测密钥') {
+  async function register(options: RegisterOptions = {}) {
+    const label = options.label ?? '自测密钥';
     const challenge = b64u(crypto.getRandomValues(new Uint8Array(32)));
     const clientDataJSON = encoder.encode(JSON.stringify({ type: 'webauthn.create', challenge, origin: ORIGIN, crossOrigin: false }));
     const coseKey = new Map<number, unknown>([
@@ -182,7 +189,7 @@ async function createAuthenticator(env: Env): Promise<Authenticator> {
     );
 
     return verifyRegistration(makeRequest(await challengeCookie('reg', challenge)), env, account, {
-      id: b64u(credentialId),
+      ...(options.id === null ? {} : { id: options.id ?? b64u(credentialId) }),
       rawId: b64u(credentialId),
       label,
       response: {
@@ -235,6 +242,19 @@ describe('WebAuthn registration', () => {
     expect(stored[0]!.accountId).toBe(account.id);
   });
 
+  it('rejects re-registering a credential id that already exists for the same account', async () => {
+    await expect(authenticator.register()).rejects.toMatchObject({ status: 409, code: 'CREDENTIAL_ID_TAKEN' });
+    expect((await listCredentials(env, account.id)).map(({ id }) => id)).toEqual([b64u(authenticator.credentialId)]);
+  });
+
+  it('requires body.id and rejects an id that differs from authData', async () => {
+    await expect(authenticator.register({ id: null })).rejects.toMatchObject({ status: 400, code: 'BAD_CREDENTIAL_ID' });
+    await expect(authenticator.register({ id: b64u(new Uint8Array(16)) })).rejects.toMatchObject({
+      status: 400,
+      code: 'BAD_CREDENTIAL_ID',
+    });
+  });
+
   it('rejects an attestation object that is not valid CBOR', async () => {
     const challenge = b64u(crypto.getRandomValues(new Uint8Array(32)));
     const clientDataJSON = encoder.encode(JSON.stringify({ type: 'webauthn.create', challenge, origin: ORIGIN, crossOrigin: false }));
@@ -257,6 +277,37 @@ describe('WebAuthn registration', () => {
         response: { clientDataJSON: b64u(clientDataJSON), attestationObject: b64u(Uint8Array.of(0xa0)) },
       }),
     ).rejects.toMatchObject({ status: 400, code: 'BAD_CHALLENGE' });
+  });
+});
+
+describe('WebAuthn registration conflicts', () => {
+  it('refuses to overwrite a credential id owned by another account', async () => {
+    const { env, kv } = createEnv();
+    const authenticator = await createAuthenticator(env);
+    const id = b64u(authenticator.credentialId);
+    const foreign = {
+      id,
+      accountId: 'member',
+      jwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' },
+      alg: -7,
+      signCount: 0,
+      createdAt: new Date().toISOString(),
+      label: '他人的密钥',
+    };
+    kv.store.set(`passkey:${id}`, JSON.stringify(foreign));
+
+    await expect(authenticator.register()).rejects.toMatchObject({ status: 409, code: 'CREDENTIAL_ID_TAKEN' });
+    expect(JSON.parse(kv.store.get(`passkey:${id}`)!)).toMatchObject({ accountId: 'member', label: '他人的密钥' });
+    expect(await listCredentials(env, account.id)).toEqual([]);
+  });
+
+  it('normalizes padding when comparing the submitted credential id', async () => {
+    const { env } = createEnv();
+    const authenticator = await createAuthenticator(env);
+    const id = b64u(authenticator.credentialId);
+    const padded = id + '='.repeat((4 - (id.length % 4)) % 4);
+    expect(padded).not.toBe(id);
+    await expect(authenticator.register({ id: padded })).resolves.toMatchObject({ id });
   });
 });
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHmac, pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -14,96 +14,19 @@ const folder = 'fixtures';
 const source = `${folder}/private.txt`;
 const mountPath = (path) => (path ? `r2/${path}` : 'r2');
 const sourcePath = mountPath(source);
+// Keep the runtime version in sync with deployment instead of hardcoding it.
+const wranglerConfig = readFileSync(fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)), 'utf8');
+const compatibilityDate = /"compatibility_date"\s*:\s*"([^"]+)"/.exec(wranglerConfig)?.[1];
+if (!compatibilityDate) throw new Error('wrangler.jsonc is missing compatibility_date');
 
 test('drive authorization and background publishing', async (t) => {
+  const workerDir = fileURLToPath(new URL('../tests/helpers/', import.meta.url));
+  const workerFile = `${workerDir}drive-test-worker.mjs`;
   const bundle = await build({
     stdin: {
-      contents: `
-        export { PublishQueue, RateLimiter } from './worker/index.ts';
-        import { backendForMount } from './worker/storage-runtime.ts';
-        export { backendForMount };
-        import worker, { DriveState as Store } from './worker/index.ts';
-        export default {
-          async fetch(request, env, ctx) {
-            const pathname = new URL(request.url).pathname;
-            if (pathname === '/__test/mount') {
-              const body = await request.json();
-              await env.DRIVE_STATE.getByName('owner').seedMount(body);
-              return new Response(null, { status: 204 });
-            }
-            if (pathname === '/__test/prepare-storage-upgrade') {
-              await env.DRIVE_STATE.getByName('owner').prepareStorageUpgrade();
-              return new Response(null, { status: 204 });
-            }
-            if (pathname === '/__test/restart-drive-state') {
-              await env.DRIVE_STATE.getByName('owner').restart().catch(() => undefined);
-              return new Response(null, { status: 204 });
-            }
-            if (pathname === '/__test/backend-secret') {
-              const id = new URL(request.url).searchParams.get('id') ?? '';
-              const ciphertext = await env.DRIVE_STATE.getByName('owner').rawBackendSecret(id);
-              return Response.json({ ciphertext });
-            }
-            if (pathname === '/__test/credentials') {
-              const id = new URL(request.url).searchParams.get('id') ?? '';
-              return Response.json(await env.DRIVE_STATE.getByName('owner').backendCredentials(id));
-            }
-            if (pathname === '/__test/mount-backend') {
-              const params = new URL(request.url).searchParams;
-              const mount = await env.DRIVE_STATE.getByName('owner').resolveMount(params.get('space') ?? 'public', params.get('name') ?? '');
-              if (!mount) return new Response(null, { status: 404 });
-              const backend = await backendForMount(env, mount);
-              return Response.json({ capabilities: [...backend.capabilities] });
-            }
-            if (pathname === '/__test/private-entries') {
-              return Response.json(await env.DRIVE_STATE.getByName('owner').dumpPrivateEntries());
-            }
-            if (pathname !== '/__test/fixtures') return worker.fetch(request, env, ctx);
-            const { account, id, expires, path, version, legacy } = await request.json();
-            const state = env.DRIVE_STATE.getByName('owner');
-            if (account) {
-              await state.seedSession(account, id, expires);
-              return new Response(null, { status: 204 });
-            }
-            const reference = legacy ? null : await state.privateFile('owner', path);
-            const { id: shareId } = await state.createShare('owner', path, version, legacy ? 7 : -1, 'owner', reference?.objectKey ?? null, reference?.mountId ?? 'mount-r2-private');
-            return Response.json({ id: shareId });
-          }
-        };
-        export class DriveState extends Store {
-          seedSession(account, id, expires) {
-            this.ctx.storage.sql.exec('INSERT OR REPLACE INTO accounts (id, username, role, password_hash) VALUES (?, ?, ?, ?)',
-              account.id, account.username, account.role, account.passwordHash ?? null);
-            this.addSession(id, expires, account.id);
-          }
-          seedMount({ id, space, name, backendId, rootPrefix, backendName = 'R2 附加' }) {
-            const binding = space === 'public' ? 'BUCKET' : 'PRIVATE_BUCKET';
-            this.ctx.storage.sql.exec("INSERT OR IGNORE INTO backends (id, kind, name, config, createdAt) VALUES (?, 'r2', ?, ?, ?)",
-              backendId, backendName, JSON.stringify({ binding }), Date.now());
-            this.ctx.storage.sql.exec(
-              'INSERT INTO mounts (id, space, name, backendId, rootPrefix, writable, sortOrder, createdAt) VALUES (?, ?, ?, ?, ?, 1, 1, ?)',
-              id, space, name, backendId, rootPrefix, Date.now(),
-            );
-          }
-          prepareStorageUpgrade() {
-            this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-            this.ctx.storage.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('storage.version', '2')");
-          }
-          restart() {
-            this.ctx.abort('Test DriveState restart');
-          }
-          dumpPrivateEntries() {
-            return this.ctx.storage.sql.exec(
-              'SELECT ownerId, path, parent, name, type, mountId FROM private_entries ORDER BY ownerId, path',
-            ).toArray();
-          }
-          rawBackendSecret(id) {
-            return this.ctx.storage.sql.exec('SELECT ciphertext FROM backend_secrets WHERE backendId = ?', id)
-              .toArray()[0]?.ciphertext ?? null;
-          }
-        }
-      `,
-      resolveDir: fileURLToPath(new URL('../', import.meta.url)),
+      contents: readFileSync(workerFile, 'utf8'),
+      resolveDir: workerDir,
+      sourcefile: workerFile,
     },
     bundle: true,
     format: 'esm',
@@ -120,7 +43,7 @@ test('drive authorization and background publishing', async (t) => {
       workers: [
         {
           name: 'drive-selftest',
-          compatibilityDate: '2026-11-01',
+          compatibilityDate,
           modules: true,
           script: bundle.outputFiles[0].text,
           bindings: {
@@ -173,6 +96,20 @@ test('drive authorization and background publishing', async (t) => {
     const response = await request('/api/admin/login', 200, options(null, { username: 'admin', password }));
     return response.headers.get('set-cookie').split(';', 1)[0];
   }
+  const authKV = await mf.getKVNamespace('AUTH');
+  await authKV.put(
+    'passkey:legacy-passkey',
+    JSON.stringify({
+      id: 'legacy-passkey',
+      jwk: { kty: 'EC', crv: 'P-256', x: 'AA', y: 'AA' },
+      alg: -7,
+      signCount: 0,
+      createdAt: new Date().toISOString(),
+      label: '旧密钥',
+    }),
+  );
+  await authKV.put('passkeys:index', JSON.stringify(['legacy-passkey']));
+
   const [publicBucket, privateBucket, owner, secondSession] = await Promise.all([
     mf.getR2Bucket('BUCKET'),
     mf.getR2Bucket('PRIVATE_BUCKET'),
@@ -587,7 +524,12 @@ test('drive authorization and background publishing', async (t) => {
     assert.deepEqual((await detail()).usage, { bytes: 2, files: 1 });
     await request('/api/private/file', 200, options(member, { path }, 'DELETE'));
     await setQuota(4);
-    await finishUpload(member, [first, second][1 - winner]);
+    // A quota rejection aborts the losing multipart and ends its session, so the
+    // stale token must not be replayable; the user has to start a fresh upload.
+    const staleRetry = await finishUpload(member, [first, second][1 - winner], 401);
+    assert.equal((await staleRetry.json()).error, 'BAD_UPLOAD_TOKEN');
+    const retried = await prepareUpload(member, '', 'second.txt', '5678');
+    await finishUpload(member, retried);
     assert.deepEqual((await detail()).usage, { bytes: 4, files: 1 });
 
     const mount = (await storageSnapshot()).mounts.find(({ backendId }) => backendId === privateBackend.id);
@@ -679,26 +621,15 @@ test('drive authorization and background publishing', async (t) => {
     });
   });
 
-  await t.test('legacy passkeys migrate to the owner account index', async () => {
-    const kv = await mf.getKVNamespace('AUTH');
-    const credential = {
-      id: 'legacy-passkey',
-      jwk: { kty: 'EC', crv: 'P-256', x: 'AA', y: 'AA' },
-      alg: -7,
-      signCount: 0,
-      createdAt: new Date().toISOString(),
-      label: '旧密钥',
-    };
-    await kv.put('passkey:legacy-passkey', JSON.stringify(credential));
-    await kv.put('passkeys:index', JSON.stringify(['legacy-passkey']));
-
+  await t.test('legacy passkeys migrate from KV into the owner SQLite store', async () => {
     const session = await (await request('/api/admin/session', 200, { cookie: owner })).json();
     assert.ok(session.passkeys.some((item) => item.id === 'legacy-passkey'));
-    const migrated = await kv.get('passkey:legacy-passkey', 'json');
-    assert.equal(migrated.accountId, 'owner');
-    assert.equal(await kv.get('passkeys:index'), null);
-    const index = await kv.get('passkeys:index:owner', 'json');
-    assert.ok(index.includes('legacy-passkey'));
+    const stored = await request('/__test/passkey', 200, {
+      method: 'POST',
+      data: { action: 'list', accountId: 'owner' },
+    }).then((response) => response.json());
+    assert.ok(stored.credentials.some((item) => item.id === 'legacy-passkey' && item.accountId === 'owner'));
+    assert.deepEqual(await authKV.get('passkeys:index', 'json'), ['legacy-passkey']);
   });
 
   await t.test('members have isolated spaces and can manage their own files', async () => {
@@ -1653,13 +1584,14 @@ test('drive authorization and background publishing', async (t) => {
   });
 
   async function waitForJob(id) {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      const { jobs } = await (await request('/api/publish', 200, { cookie: owner })).json();
-      const job = jobs.find((candidate) => candidate.id === id);
-      if (job?.status === 'completed' || job?.status === 'failed') return job;
-      await wait(250);
-    }
-    assert.fail('Publish job did not reach a terminal state');
+    const result = await (await request('/__test/publish', 200, options(null, { action: 'run-until', id }))).json();
+    if (result.suspended) assert.fail('Publish queue is suspended; resume it before waiting for a job');
+    assert.ok(result.job, `Publish job ${id} disappeared after ${result.steps} queue steps`);
+    assert.ok(
+      result.job.status === 'completed' || result.job.status === 'failed',
+      `Publish job ${id} did not reach a terminal state after ${result.steps} queue steps: ${JSON.stringify(result)}`,
+    );
+    return result.job;
   }
 
   await t.test('public filename search includes descendants and respects the public prefix and scope', async () => {

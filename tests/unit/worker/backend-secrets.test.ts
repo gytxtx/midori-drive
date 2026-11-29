@@ -61,12 +61,17 @@ describe('decryptBackendSecret', () => {
 
   it('binds the ciphertext to the backend id', async () => {
     const envelope = await encryptBackendSecret(SECRET, BACKEND, { a: 1 });
-    await expect(decryptBackendSecret(SECRET, 'other-backend', envelope)).rejects.toBeDefined();
+    const error = await rejection(decryptBackendSecret(SECRET, 'other-backend', envelope));
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('BACKEND_SECRET_INVALID');
   });
 
-  it('fails with a different storage secret', async () => {
+  it('reports a rotated storage secret as 503 BACKEND_SECRET_INVALID', async () => {
     const envelope = await encryptBackendSecret(SECRET, BACKEND, { a: 1 });
-    await expect(decryptBackendSecret('wrong-secret', BACKEND, envelope)).rejects.toBeDefined();
+    const error = await rejection(decryptBackendSecret('wrong-secret', BACKEND, envelope));
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('BACKEND_SECRET_INVALID');
+    expect(error.message).toContain('重新录入');
   });
 
   it('fails when the ciphertext is tampered with', async () => {
@@ -74,13 +79,15 @@ describe('decryptBackendSecret', () => {
     const [version, iv, cipher] = envelope.split('.');
     const flipped = `${cipher![0] === 'A' ? 'B' : 'A'}${cipher!.slice(1)}`;
     const tampered = `${version}.${iv}.${flipped}`;
-    await expect(decryptBackendSecret(SECRET, BACKEND, tampered)).rejects.toBeDefined();
+    const error = await rejection(decryptBackendSecret(SECRET, BACKEND, tampered));
+    expect(error.status).toBe(503);
+    expect(error.code).toBe('BACKEND_SECRET_INVALID');
   });
 
-  it('rejects malformed envelopes with a 500 BACKEND_SECRET_INVALID', async () => {
+  it('rejects malformed envelopes with a 503 BACKEND_SECRET_INVALID', async () => {
     for (const envelope of ['', 'v2.a.b', 'v1', 'v1.onlyiv', 'v1..cipher', 'v1.iv.']) {
       const error = await rejection(decryptBackendSecret(SECRET, BACKEND, envelope));
-      expect(error.status).toBe(500);
+      expect(error.status).toBe(503);
       expect(error.code).toBe('BACKEND_SECRET_INVALID');
     }
   });

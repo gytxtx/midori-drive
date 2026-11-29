@@ -7,12 +7,14 @@ describe('drive catalog', () => {
   let drive: DriveHarness;
   let owner: string;
   let privateBackendId: string;
+  let publicBackendId: string;
 
   beforeAll(async () => {
     drive = await createDriveHarness();
     owner = await drive.login();
     const mounted = await drive.standardMounts(owner);
     privateBackendId = mounted.privateBackend.id;
+    publicBackendId = mounted.publicBackend.id;
   });
 
   afterAll(async () => {
@@ -215,5 +217,47 @@ describe('drive catalog', () => {
     const names = root.entries.map(({ name }: { name: string }) => name);
     expect(names).toContain('renamed');
     expect(names).not.toContain('renameme');
+  });
+
+  it('merges shortcuts when a named mount is renamed onto an existing shortcut path', async () => {
+    // A fresh root mount makes `newdocs/…` a valid root-mount path, so the same
+    // account can already hold a shortcut there before the rename.
+    const root = await drive.createR2Backend(owner, 201, 'Shortcut public root', 'BUCKET', {
+      space: 'public',
+      name: '/',
+      rootPrefix: 'shortcut-root/',
+    });
+    const rootMount = (await drive.storageSnapshot(owner)).mounts.find(
+      ({ backendId, space }) => backendId === root.id && space === 'public',
+    );
+    expect(rootMount?.name).toBe('/');
+    await drive.seedMount({
+      id: 'mount-shortcut',
+      space: 'public',
+      name: 'olddocs',
+      backendId: publicBackendId,
+      rootPrefix: 'olddocs/',
+    });
+
+    const shortcut = (action: 'favorite' | 'visit', path: string) =>
+      drive.request('/api/folder-shortcuts', 200, { method: 'POST', cookie: owner, data: { action, path, space: 'public' } });
+    await shortcut('favorite', 'olddocs/reports');
+    await shortcut('visit', 'olddocs/reports');
+    await shortcut('favorite', 'newdocs/reports');
+    await shortcut('visit', 'newdocs/reports');
+
+    const renamed = await (
+      await drive.request('/api/admin/storage/mounts/mount-shortcut', 200, {
+        method: 'PUT',
+        cookie: owner,
+        data: { name: 'newdocs' },
+      })
+    ).json();
+    expect(renamed.name).toBe('newdocs');
+
+    // Both shortcut rows collapse into one merged row at the new path.
+    const { favorites, recent } = await (await drive.request('/api/folder-shortcuts', 200, { cookie: owner })).json();
+    expect(favorites).toEqual([{ space: 'public', path: 'newdocs/reports' }]);
+    expect(recent).toEqual([{ space: 'public', path: 'newdocs/reports' }]);
   });
 });

@@ -150,6 +150,21 @@ describe('drive accounts', () => {
     const forced = await (await drive.request('/api/admin/session', 200, { cookie: tempCookie })).json();
     expect(forced.mustChangePassword).toBe(true);
 
+    // Until the temporary password is replaced, only account self-service is reachable.
+    const blockedRead = await drive.request('/api/private/list', 403, { cookie: tempCookie });
+    expect(await blockedRead.json()).toMatchObject({ error: 'PASSWORD_CHANGE_REQUIRED' });
+    const blockedPasskey = await drive.request('/api/admin/passkey/register/options', 403, {
+      method: 'POST',
+      cookie: tempCookie,
+    });
+    expect(await blockedPasskey.json()).toMatchObject({ error: 'PASSWORD_CHANGE_REQUIRED' });
+    await drive.request('/api/admin/profile', 200, {
+      method: 'PUT',
+      cookie: tempCookie,
+      data: { displayName: '临时成员' },
+    });
+    await drive.request('/api/admin/sessions/revoke-others', 200, { method: 'POST', cookie: tempCookie, data: {} });
+
     const wrongCurrent = await drive.request('/api/admin/password', 403, {
       method: 'POST',
       cookie: tempCookie,
@@ -163,6 +178,8 @@ describe('drive accounts', () => {
       cookie: tempCookie,
       data: { currentPassword: reset.password, newPassword: nextPassword },
     });
+    await drive.request('/api/private/list', 200, { cookie: tempCookie });
+    expect((await (await drive.request('/api/admin/session', 200, { cookie: tempCookie })).json()).mustChangePassword).toBe(false);
     await drive.request('/api/admin/login', 401, {
       method: 'POST',
       data: { username: member.username, password: reset.password },
@@ -297,4 +314,44 @@ describe('drive accounts', () => {
     expect((await imported.json()).imported).toBe(2);
     expect((await detail()).usage).toEqual({ bytes: 8, files: 3 });
   });
+
+  it('rate limits password changes by address and by account', async () => {
+    const member = await join('pw-ip', 'pw-ip-password-1');
+    const attempt = (cookie: string, ip: string) =>
+      drive.request('/api/admin/password', 403, {
+        method: 'POST',
+        ip,
+        cookie,
+        data: { currentPassword: 'wrong-password', newPassword: 'next-password-1' },
+      });
+
+    const ip = '203.0.113.10';
+    for (let index = 0; index < 5; index += 1) {
+      expect((await (await attempt(member.cookie, ip)).json()).error).toBe('WRONG_PASSWORD');
+    }
+    const ipLimited = await drive.request('/api/admin/password', 429, {
+      method: 'POST',
+      ip,
+      cookie: member.cookie,
+      data: { currentPassword: 'wrong-password', newPassword: 'next-password-1' },
+    });
+    expect((await ipLimited.json()).error).toBe('RATE_LIMITED');
+    expect(ipLimited.headers.get('retry-after')).toBe('60');
+
+    // A different account is limited separately; distinct addresses skip the IP key.
+    const other = await join('pw-account', 'pw-account-password-1');
+    for (let index = 0; index < 10; index += 1) {
+      await attempt(other.cookie, `198.18.0.${index + 1}`);
+    }
+    const accountLimited = await drive.request('/api/admin/password', 429, {
+      method: 'POST',
+      ip: '198.18.0.200',
+      cookie: other.cookie,
+      data: { currentPassword: 'wrong-password', newPassword: 'next-password-1' },
+    });
+    expect((await accountLimited.json()).error).toBe('RATE_LIMITED');
+    // PBKDF2 is intentionally expensive now (210k iterations), and this case
+    // performs fifteen failed verifications; the default 5s budget only holds
+    // when the file runs alone.
+  }, 30_000);
 });

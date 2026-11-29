@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDriveHarness, type DriveHarness, type SessionPayload } from '../../helpers/drive';
+import { createDriveHarness, type DriveHarness, passwordHash, type SessionPayload } from '../../helpers/drive';
 
 const PRIVATE_FILE = 'r2/fixtures/private.txt';
 
@@ -97,6 +97,30 @@ describe('drive auth', () => {
       data: body,
     });
     expect((await second.json()).error).toBe('CHALLENGE_REUSED');
+  });
+
+  it('upgrades a legacy password hash after a successful login without touching sessions or the password-change flag', async () => {
+    const username = 'legacy-user';
+    const password = 'legacy-password-1';
+    const seeded = await drive.seedSession({
+      id: 'legacy-user',
+      username,
+      role: 'member',
+      passwordHash: passwordHash(password),
+      mustChangePassword: false,
+    });
+    expect((await drive.accountHash(username)).hash).toContain(':10000:');
+
+    const cookie = await drive.login(username, password);
+    const upgraded = await drive.accountHash(username);
+    expect(upgraded.hash).toMatch(/^pbkdf2-sha256:210000:/);
+    expect(upgraded.mustChangePassword).toBe(false);
+
+    // The session created by the upgrading login is still valid.
+    const session = await (await drive.request('/api/admin/session', 200, { cookie })).json();
+    expect(session.authenticated).toBe(true);
+    // Other sessions are not revoked by the opportunistic rehash.
+    expect((await (await drive.request('/api/admin/session', 200, { cookie: seeded.cookie })).json()).authenticated).toBe(true);
   });
 
   it('rejects wrong passwords and disabled accounts with INVALID_CREDENTIALS', async () => {

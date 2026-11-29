@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../web/src/api';
-import { errorMessage } from '../../../web/src/errors';
+import { errorCodeMessage, errorMessage, publishErrorMessages } from '../../../web/src/errors';
 
 describe('errorMessage', () => {
   it('maps known API codes to localized messages', () => {
@@ -38,5 +38,19 @@ describe('errorMessage', () => {
   it('does not leak unknown codes when the fallback is the only text', () => {
     const error = new ApiError(500, 'INTERNAL_ERROR');
     expect(errorMessage(error, '请重试')).toBe('服务器处理失败，请稍后重试。');
+  });
+});
+
+describe('errorCodeMessage', () => {
+  it('localizes stored job error codes through the shared dictionary', () => {
+    expect(errorCodeMessage('DESTINATION_NOT_FOUND', 'fallback', publishErrorMessages)).toBe('目标存储位置已被卸载或删除。');
+    expect(errorCodeMessage('DESTINATION_READ_ONLY', 'fallback', publishErrorMessages)).toBe('目标存储位置为只读，无法发布。');
+    expect(errorCodeMessage('SOURCE_UNAVAILABLE', 'fallback', publishErrorMessages)).toBe('源存储位置已被卸载或删除，请重新选择文件。');
+    expect(errorCodeMessage('COPY_FAILED', 'fallback', publishErrorMessages)).toBe('复制未完成，可以重试。');
+  });
+
+  it('falls back for unknown or empty codes', () => {
+    expect(errorCodeMessage('SOME_NEW_JOB_CODE', 'fallback')).toBe('fallback');
+    expect(errorCodeMessage('', 'fallback')).toBe('fallback');
   });
 });

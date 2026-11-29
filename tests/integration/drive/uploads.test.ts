@@ -66,14 +66,14 @@ describe('upload sessions', () => {
     const session = (status: number) => drive.request(`${PRIVATE_UPLOAD_ROUTE}/session?token=${started.token}`, status, { cookie });
 
     await cron(Date.now());
-    await session(200);
+    expect(await (await session(200)).json()).toMatchObject({ status: 'active', parts: [] });
     await expect(provider.uploadPart(1, new Uint8Array([1]))).resolves.toMatchObject({ partNumber: 1 });
 
     const unmounted = await drive.request(`/api/admin/storage/mounts/${mountId}`, 200, { method: 'DELETE', cookie });
     expect(await unmounted.json()).toEqual({ ok: true, disabled: false });
     await cron(Date.now() + 7 * 60 * 60 * 1000);
     await expect(provider.uploadPart(1, new Uint8Array([2]))).rejects.toThrow();
-    await session(401);
+    expect(await (await session(401)).json()).toMatchObject({ error: 'BAD_UPLOAD_TOKEN' });
     expect(await (await drive.request(`/__test/upload-provider-id?id=${started.token}`, 200)).json()).toEqual({});
     expect(await drive.privateBucket.head(key)).toBeNull();
   });

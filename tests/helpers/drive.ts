@@ -1,5 +1,6 @@
 import { createHmac, pbkdf2Sync, randomBytes, randomUUID } from 'node:crypto';
-import { setTimeout as wait } from 'node:timers/promises';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { bundleSource } from './bundle';
 import { createMiniflare, type MiniflareInstance } from './miniflare';
 
@@ -11,111 +12,16 @@ import { createMiniflare, type MiniflareInstance } from './miniflare';
  * never depend on execution order.
  */
 
-export const DRIVE_TEST_ORIGIN = 'http://localhost';
+const DRIVE_TEST_ORIGIN = 'http://localhost';
 export const PRIVATE_UPLOAD_ROUTE = '/api/private/upload';
 
 /**
- * Worker entry used by the harness. It adds `/__test/*` endpoints for seeding
- * and exposes a `DriveState` subclass so tests can inspect SQLite internals.
+ * The test Worker lives in a plain ESM module so `scripts/drive-selftest.mjs`
+ * can bundle the same routes and Durable Object subclasses instead of keeping a
+ * second copy.
  */
-const DRIVE_TEST_WORKER_SOURCE = `
-export { PublishQueue, RateLimiter } from './worker/index.ts';
-import { backendForMount } from './worker/storage-runtime.ts';
-export { backendForMount };
-import worker, { DriveState as Store } from './worker/index.ts';
-export default {
-  async fetch(request, env, ctx) {
-    const pathname = new URL(request.url).pathname;
-    if (pathname === '/__test/mount') {
-      const body = await request.json();
-      await env.DRIVE_STATE.getByName('owner').seedMount(body);
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/prepare-storage-upgrade') {
-      await env.DRIVE_STATE.getByName('owner').prepareStorageUpgrade();
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/restart-drive-state') {
-      await env.DRIVE_STATE.getByName('owner').restart().catch(() => undefined);
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/cron') {
-      const { scheduledTime } = await request.json();
-      const work = [];
-      await worker.scheduled({ scheduledTime, cron: '0 3 * * *' }, env, { waitUntil: (promise) => work.push(promise) });
-      await Promise.all(work);
-      return new Response(null, { status: 204 });
-    }
-    if (pathname === '/__test/upload-provider-id') {
-      const id = new URL(request.url).searchParams.get('id');
-      const session = await env.DRIVE_STATE.getByName('owner').getUploadSession(id);
-      return Response.json({ uploadId: session?.target.u });
-    }
-    if (pathname === '/__test/backend-secret') {
-      const id = new URL(request.url).searchParams.get('id') ?? '';
-      const ciphertext = await env.DRIVE_STATE.getByName('owner').rawBackendSecret(id);
-      return Response.json({ ciphertext });
-    }
-    if (pathname === '/__test/credentials') {
-      const id = new URL(request.url).searchParams.get('id') ?? '';
-      return Response.json(await env.DRIVE_STATE.getByName('owner').backendCredentials(id));
-    }
-    if (pathname === '/__test/mount-backend') {
-      const params = new URL(request.url).searchParams;
-      const mount = await env.DRIVE_STATE.getByName('owner').resolveMount(params.get('space') ?? 'public', params.get('name') ?? '');
-      if (!mount) return new Response(null, { status: 404 });
-      const backend = await backendForMount(env, mount);
-      return Response.json({ capabilities: [...backend.capabilities] });
-    }
-    if (pathname === '/__test/private-entries') {
-      return Response.json(await env.DRIVE_STATE.getByName('owner').dumpPrivateEntries());
-    }
-    if (pathname !== '/__test/fixtures') return worker.fetch(request, env, ctx);
-    const { account, id, expires, path, version, legacy } = await request.json();
-    const state = env.DRIVE_STATE.getByName('owner');
-    if (account) {
-      await state.seedSession(account, id, expires);
-      return new Response(null, { status: 204 });
-    }
-    const reference = legacy ? null : await state.privateFile('owner', path);
-    const { id: shareId } = await state.createShare('owner', path, version, legacy ? 7 : -1, 'owner', reference?.objectKey ?? null, reference?.mountId ?? 'mount-r2-private');
-    return Response.json({ id: shareId });
-  }
-};
-export class DriveState extends Store {
-  seedSession(account, id, expires) {
-    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO accounts (id, username, role, password_hash, display_name, status, must_change_password, quota_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      account.id, account.username, account.role, account.passwordHash ?? null, account.displayName ?? null,
-      account.status ?? 'active', account.mustChangePassword ? 1 : 0, account.quotaBytes ?? null, Date.now());
-    if (id) this.addSession(id, expires, account.id);
-  }
-  seedMount({ id, space, name, backendId, rootPrefix, backendName = 'R2 附加' }) {
-    const binding = space === 'public' ? 'BUCKET' : 'PRIVATE_BUCKET';
-    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO backends (id, kind, name, config, createdAt) VALUES (?, 'r2', ?, ?, ?)",
-      backendId, backendName, JSON.stringify({ binding }), Date.now());
-    this.ctx.storage.sql.exec(
-      'INSERT INTO mounts (id, space, name, backendId, rootPrefix, writable, sortOrder, createdAt) VALUES (?, ?, ?, ?, ?, 1, 1, ?)',
-      id, space, name, backendId, rootPrefix, Date.now(),
-    );
-  }
-  prepareStorageUpgrade() {
-    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('storage.version', '2')");
-  }
-  restart() {
-    this.ctx.abort('Test DriveState restart');
-  }
-  dumpPrivateEntries() {
-    return this.ctx.storage.sql.exec(
-      'SELECT ownerId, path, parent, name, type, mountId FROM private_entries ORDER BY ownerId, path',
-    ).toArray();
-  }
-  rawBackendSecret(id) {
-    return this.ctx.storage.sql.exec('SELECT ciphertext FROM backend_secrets WHERE backendId = ?', id)
-      .toArray()[0]?.ciphertext ?? null;
-  }
-}
-`;
+const DRIVE_TEST_WORKER_URL = new URL('./drive-test-worker.mjs', import.meta.url);
+const DRIVE_TEST_WORKER_DIR = fileURLToPath(new URL('.', import.meta.url));
 
 export interface BackendView {
   id: string;
@@ -209,9 +115,6 @@ export interface DriveHarness {
   privateBucket: R2Bucket;
   request(path: string, expected: number | number[], options?: DriveRequestOptions): Promise<DriveResponse>;
   login(username?: string, password?: string): Promise<string>;
-  kv(name?: string): Promise<KVNamespace>;
-  decodeToken(token: string): Record<string, any>;
-  signToken(payload: unknown): string;
   sessionCookie(payload: SessionPayload): string;
   seedSession(account: SeedAccount, options?: { exp?: number }): Promise<{ cookie: string; id: string; exp: number }>;
   seedMount(input: SeedMountInput): Promise<void>;
@@ -247,12 +150,59 @@ export interface DriveHarness {
     data: string | Uint8Array,
     overwrite?: boolean,
   ): Promise<string>;
+  /** Advances the queue alarm deterministically until the job is terminal. `cookie` is kept for call-site compatibility. */
   waitForJob(cookie: string, id: string): Promise<{ id: string; status: string; copied?: number; error?: string; createdBy?: string }>;
+  suspendPublishQueue(): Promise<void>;
+  resumePublishQueue(): Promise<void>;
+  publishJobSource(id: string): Promise<string | null>;
+  setPublishJobSource(id: string, source: string): Promise<void>;
+  publishJob(id: string): Promise<Record<string, any> | null>;
+  patchPublishJob(id: string, patch: Record<string, unknown>): Promise<void>;
+  queueMultipartAbort(input: { backendId?: string | null; mountId?: string | null; objectKey: string; uploadId: string }): Promise<void>;
+  pendingMultipartAborts(): Promise<Array<Record<string, any>>>;
+  drainMultipartAborts(now?: number, limit?: number): Promise<{ processed: number; more: boolean }>;
+  clearMultipartAborts(): Promise<void>;
+  runPublishCleanup(now?: number): Promise<{ count: number }>;
+  seedUploadSession(input: {
+    id: string;
+    backendId: string;
+    expiresAt: number;
+    retryAt: number;
+    status?: 'active' | 'completed' | 'canceling' | 'handoff_pending';
+    abortAttempts?: number;
+    path?: string;
+    size?: number;
+    target?: Record<string, unknown>;
+  }): Promise<void>;
+  uploadSessionRow(id: string): Promise<Record<string, any> | null>;
+  seedUploadSessions(input: {
+    backendId: string;
+    count: number;
+    expiresAt: number;
+    retryAt: number;
+    status?: 'active' | 'completed' | 'canceling' | 'handoff_pending';
+    target?: Record<string, unknown>;
+  }): Promise<void>;
+  countUploadSessions(backendId: string): Promise<number>;
+  runUploadSessionCleanup(now: number): Promise<{ count: number }>;
+  setAbortHandoffAvailable(available: boolean): Promise<void>;
+  clearMountRenames(): Promise<void>;
   restartDriveState(): Promise<void>;
+  /** Creates an active share for an existing private catalog path. */
+  createShare(path: string, days?: number): Promise<string>;
+  /** Reads the stored password hash and pending-change flag for a username. */
+  accountHash(username: string): Promise<{ hash: string | null; mustChangePassword: boolean | null }>;
+  seedLegacyPasskeys(values: Record<string, unknown>): Promise<void>;
+  savePasskey(credential: Record<string, unknown>): Promise<boolean>;
+  listPasskeys(accountId: string): Promise<Array<Record<string, unknown>>>;
   dispose(): Promise<void>;
 }
 
-/** PBKDF2 hash in the format the Worker expects (10000 rounds, SHA-256). */
+/**
+ * PBKDF2 hash in the format the Worker expects. Deliberately keeps the legacy
+ * 10,000 rounds so older deployments and the login rehash path stay covered;
+ * new hashes written by the Worker use 210,000 rounds.
+ */
 export function passwordHash(password: string): string {
   const salt = randomBytes(16);
   return `pbkdf2-sha256:10000:${salt.toString('hex')}:${pbkdf2Sync(password, salt, 10_000, 32, 'sha256').toString('hex')}`;
@@ -265,7 +215,11 @@ export function mountPath(path: string): string {
 
 export async function createDriveHarness(options: { origin?: string } = {}): Promise<DriveHarness> {
   const origin = options.origin ?? DRIVE_TEST_ORIGIN;
-  const source = await bundleSource(DRIVE_TEST_WORKER_SOURCE, { external: ['cloudflare:workers'] });
+  const source = await bundleSource(readFileSync(DRIVE_TEST_WORKER_URL, 'utf8'), {
+    resolveDir: DRIVE_TEST_WORKER_DIR,
+    sourcefile: fileURLToPath(DRIVE_TEST_WORKER_URL),
+    external: ['cloudflare:workers'],
+  });
   const password = randomBytes(24).toString('hex');
   const secret = randomBytes(32).toString('hex');
   const storageSecret = randomBytes(32).toString('hex');
@@ -316,10 +270,6 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
       throw new Error(`${method} ${path}: expected ${allowed.join('|')}, got ${response.status}`);
     }
     return response as unknown as DriveResponse;
-  }
-
-  function decodeToken(token: string): Record<string, any> {
-    return JSON.parse(Buffer.from(token.split('.')[0]!, 'base64url').toString('utf8'));
   }
 
   function signToken(payload: unknown): string {
@@ -491,20 +441,55 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     return key;
   }
 
-  async function waitForJob(cookie: string, id: string) {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      const { jobs } = (await (await request('/api/publish', 200, { cookie })).json()) as {
-        jobs: Array<{ id: string; status: string; copied?: number; error?: string; createdBy?: string }>;
-      };
-      const job = jobs.find((candidate) => candidate.id === id);
-      if (job?.status === 'completed' || job?.status === 'failed') return job;
-      await wait(250);
+  /**
+   * Advances the queue alarm until the job finishes instead of polling.
+   * `runUntil` returns diagnostics when the queue is suspended or the step
+   * budget runs out, so a failure says why rather than "timed out".
+   */
+  async function waitForJob(_cookie: string, id: string) {
+    const result = (await (await publishControl({ action: 'run-until', id })).json()) as {
+      job: { id: string; status: string; copied?: number; error?: string; createdBy?: string } | null;
+      steps: number;
+      pending?: string[];
+      suspended?: boolean;
+      exhausted?: boolean;
+    };
+    if (result.suspended) throw new Error(`Publish queue is suspended; resume it before waiting for job ${id}`);
+    if (!result.job) throw new Error(`Publish job ${id} disappeared after ${result.steps} queue steps`);
+    if (result.job.status !== 'completed' && result.job.status !== 'failed') {
+      throw new Error(
+        `Publish job ${id} did not reach a terminal state after ${result.steps} queue steps ` +
+          `(status=${result.job.status}, pending=${(result.pending ?? []).join(',') || 'none'})`,
+      );
     }
-    throw new Error('Publish job did not reach a terminal state');
+    return result.job;
   }
 
   async function restartDriveState(): Promise<void> {
     await request('/__test/restart-drive-state', 204);
+  }
+
+  async function createShare(path: string, days?: number): Promise<string> {
+    const { id } = (await (await request('/__test/share', 200, { method: 'POST', data: { path, days } })).json()) as {
+      id: string | null;
+    };
+    if (!id) throw new Error('test share was not created');
+    return id;
+  }
+
+  async function accountHash(username: string): Promise<{ hash: string | null; mustChangePassword: boolean | null }> {
+    return (await (await request(`/__test/account-hash?username=${encodeURIComponent(username)}`, 200)).json()) as {
+      hash: string | null;
+      mustChangePassword: boolean | null;
+    };
+  }
+
+  async function publishControl(data: Record<string, unknown>): Promise<DriveResponse> {
+    return request('/__test/publish', 200, { method: 'POST', data });
+  }
+
+  async function passkeyControl(data: Record<string, unknown>): Promise<DriveResponse> {
+    return request('/__test/passkey', 200, { method: 'POST', data });
   }
 
   return {
@@ -515,9 +500,6 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     privateBucket,
     request,
     login,
-    kv: (name = 'AUTH') => mf.getKVNamespace(name),
-    decodeToken,
-    signToken,
     sessionCookie,
     seedSession,
     seedMount,
@@ -529,7 +511,92 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     uploadPrivate,
     uploadPrivateAt,
     waitForJob,
+    suspendPublishQueue: async () => {
+      await publishControl({ action: 'suspend' });
+    },
+    resumePublishQueue: async () => {
+      await publishControl({ action: 'resume' });
+    },
+    publishJobSource: async (id: string) => {
+      const { source } = (await (await publishControl({ action: 'source', id })).json()) as { source: string | null };
+      return source;
+    },
+    setPublishJobSource: async (id: string, source: string) => {
+      await publishControl({ action: 'set-source', id, source });
+    },
+    publishJob: async (id: string) => {
+      const { job } = (await (await publishControl({ action: 'job', id })).json()) as { job: Record<string, any> | null };
+      return job;
+    },
+    patchPublishJob: async (id: string, patch: Record<string, unknown>) => {
+      await publishControl({ action: 'patch-job', id, patch });
+    },
+    queueMultipartAbort: async (input) => {
+      await publishControl({ action: 'queue-abort', ...input });
+    },
+    pendingMultipartAborts: async () => {
+      const { aborts } = (await (await publishControl({ action: 'aborts' })).json()) as {
+        aborts: Array<Record<string, any>>;
+      };
+      return aborts;
+    },
+    drainMultipartAborts: async (now?: number, limit?: number) => {
+      return (await (await publishControl({ action: 'drain-aborts', now, limit })).json()) as {
+        processed: number;
+        more: boolean;
+      };
+    },
+    clearMultipartAborts: async () => {
+      await publishControl({ action: 'clear-aborts' });
+    },
+    runPublishCleanup: async (now?: number) => {
+      return (await (await publishControl({ action: 'cleanup', now })).json()) as { count: number };
+    },
+    seedUploadSession: async (input) => {
+      await request('/__test/upload-session', 204, { method: 'POST', data: { action: 'seed', ...input } });
+    },
+    seedUploadSessions: async (input) => {
+      await request('/__test/upload-session', 204, { method: 'POST', data: { action: 'seed-many', ...input } });
+    },
+    uploadSessionRow: async (id: string) => {
+      const { session } = (await (
+        await request('/__test/upload-session', 200, { method: 'POST', data: { action: 'get', id } })
+      ).json()) as { session: Record<string, any> | null };
+      return session;
+    },
+    countUploadSessions: async (backendId: string) => {
+      const { count } = (await (
+        await request('/__test/upload-session', 200, { method: 'POST', data: { action: 'count', backendId } })
+      ).json()) as { count: number };
+      return count;
+    },
+    runUploadSessionCleanup: async (now: number) => {
+      return (await (await request('/__test/upload-session', 200, { method: 'POST', data: { action: 'cleanup', now } })).json()) as {
+        count: number;
+      };
+    },
+    setAbortHandoffAvailable: async (available) => {
+      await publishControl({ action: 'configure-handoff', available });
+    },
+    clearMountRenames: async () => {
+      await publishControl({ action: 'clear-renames' });
+    },
     restartDriveState,
+    createShare,
+    accountHash,
+    seedLegacyPasskeys: async (values) => {
+      await request('/__test/passkey', 204, { method: 'POST', data: { action: 'seed-legacy', values } });
+    },
+    savePasskey: async (credential) => {
+      const { saved } = (await (await passkeyControl({ action: 'save', credential })).json()) as { saved: boolean };
+      return saved;
+    },
+    listPasskeys: async (accountId) => {
+      const { credentials } = (await (await passkeyControl({ action: 'list', accountId })).json()) as {
+        credentials: Array<Record<string, unknown>>;
+      };
+      return credentials;
+    },
     dispose: () => mf.dispose(),
   };
 }

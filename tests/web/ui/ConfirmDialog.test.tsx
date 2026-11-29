@@ -46,8 +46,12 @@ describe('ConfirmDialog', () => {
     render(<ConfirmDialog open busy title="正在删除" description="请稍候。" onClose={onClose} onConfirm={vi.fn()} />);
 
     const dialog = screen.getByRole('dialog', { name: '正在删除' });
+    expect(dialog).toHaveAttribute('aria-busy', 'true');
     expect(within(dialog).getByRole('button', { name: '取消' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: '确认' })).toBeDisabled();
+
+    const confirm = within(dialog).getByRole('button', { name: '确认' });
+    expect(confirm).toBeDisabled();
+    expect(within(confirm).getByRole('progressbar', { hidden: true })).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
     expect(onClose).not.toHaveBeenCalled();

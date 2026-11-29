@@ -126,7 +126,7 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
     assert.deepEqual(meta, {
       key: 'a/b c.txt',
       size: 4,
-      revision: '"e1"',
+      revision: 'e1',
       etag: '"e1"',
       contentType: 'text/plain',
       uploaded: new Date('Wed, 01 Jan 2025 00:00:00 GMT'),
@@ -236,7 +236,7 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
     assert.ok(object);
     assert.equal(state.requests[0].headers.get('range'), 'bytes=2-4');
     assert.equal(await new Response(object.body).text(), 'hello');
-    assert.equal(object.meta.revision, '"range-etag"');
+    assert.equal(object.meta.revision, 'range-etag');
 
     assert.equal(await backend().get('missing'), null);
     assert.equal(await backend().head('missing'), null);
@@ -284,7 +284,7 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
     assert.deepEqual(page.objects[0], {
       key: 'folder/file one.txt',
       size: 12,
-      revision: '"etag-1"',
+      revision: 'etag-1',
       etag: '"etag-1"',
       contentType: null,
       uploaded: new Date('2025-01-02T03:04:05.000Z'),
@@ -417,7 +417,7 @@ test('S3 backend against a fake S3 endpoint', async (t) => {
     assert.equal(put.headers.get('x-amz-meta-foo'), 'bar');
     assert.equal(state.requests.at(-1).method, 'HEAD');
     assert.equal(meta.key, 'dest file.txt');
-    assert.equal(meta.revision, '"copy-etag"');
+    assert.equal(meta.revision, 'copy-etag');
   });
 
   await t.test('session tokens are sent and signed', async () => {

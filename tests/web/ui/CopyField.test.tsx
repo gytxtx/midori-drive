@@ -69,4 +69,14 @@ describe('CopyField', () => {
     await user.click(screen.getByRole('button', { name: '拷贝' }));
     expect(writeText).toHaveBeenCalledWith('https://example.com/invite');
   });
+
+  it('gives an unlabeled field an accessible name from ariaLabel or copyLabel', () => {
+    const { unmount } = render(<CopyField value="secret-value" ariaLabel="临时密码" copyLabel="复制" />);
+
+    expect(screen.getByLabelText('临时密码')).toHaveValue('secret-value');
+    unmount();
+
+    render(<CopyField value="secret-value" copyLabel="复制" />);
+    expect(screen.getByLabelText('复制')).toHaveValue('secret-value');
+  });
 });

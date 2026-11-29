@@ -70,7 +70,7 @@ describe('S3Backend against a fake S3 endpoint', () => {
     expect(meta).toEqual({
       key: 'a/b c.txt',
       size: 4,
-      revision: '"e1"',
+      revision: 'e1',
       etag: '"e1"',
       contentType: 'text/plain',
       uploaded: new Date('Wed, 01 Jan 2025 00:00:00 GMT'),
@@ -180,7 +180,7 @@ describe('S3Backend against a fake S3 endpoint', () => {
     expect(object).toBeTruthy();
     expect(fake.requests[0]!.headers.get('range')).toBe('bytes=2-4');
     expect(await new Response(object!.body).text()).toBe('hello');
-    expect(object!.meta.revision).toBe('"range-etag"');
+    expect(object!.meta.revision).toBe('range-etag');
 
     expect(await backend().get('missing')).toBeNull();
     expect(await backend().head('missing')).toBeNull();
@@ -228,7 +228,7 @@ describe('S3Backend against a fake S3 endpoint', () => {
     expect(page.objects[0]).toEqual({
       key: 'folder/file one.txt',
       size: 12,
-      revision: '"etag-1"',
+      revision: 'etag-1',
       etag: '"etag-1"',
       contentType: null,
       uploaded: new Date('2025-01-02T03:04:05.000Z'),
@@ -250,6 +250,32 @@ describe('S3Backend against a fake S3 endpoint', () => {
     expect(page.objects).toEqual([]);
     expect(page.prefixes).toEqual([]);
     expect(page.cursor).toBeNull();
+  });
+
+  it('reports the same unquoted ETag revision from HEAD and a listing', async () => {
+    const etag = '"multi-part-etag-2"';
+    fake.reset((request) =>
+      request.method === 'HEAD'
+        ? new Response(null, { status: 200, headers: { 'content-length': '7', etag } })
+        : s3Xml(`<ListBucketResult>
+      <IsTruncated>false</IsTruncated>
+      <KeyCount>1</KeyCount>
+      <Contents>
+        <Key>same.txt</Key>
+        <LastModified>2025-01-02T03:04:05.000Z</LastModified>
+        <ETag>&quot;multi-part-etag-2&quot;</ETag>
+        <Size>7</Size>
+      </Contents>
+    </ListBucketResult>`),
+    );
+
+    const s3 = backend();
+    const head = await s3.head('same.txt');
+    const page = await s3.list({ prefix: '', limit: 1 });
+    expect(head?.etag).toBe(etag);
+    expect(page.objects[0]?.etag).toBe(etag);
+    expect(head?.revision).toBe('multi-part-etag-2');
+    expect(page.objects[0]?.revision).toBe(head?.revision);
   });
 
   it('creates, uploads, completes and aborts multipart uploads with the expected shapes', async () => {
@@ -366,7 +392,7 @@ describe('S3Backend against a fake S3 endpoint', () => {
     expect(put.headers.get('x-amz-meta-foo')).toBe('bar');
     expect(fake.last().method).toBe('HEAD');
     expect(meta.key).toBe('dest file.txt');
-    expect(meta.revision).toBe('"copy-etag"');
+    expect(meta.revision).toBe('copy-etag');
   });
 
   it('sends and signs session tokens', async () => {

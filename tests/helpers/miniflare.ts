@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { readWranglerCompatibilityDate } from './wrangler-config';
 
 /**
  * Shared Miniflare setup for integration tests.
@@ -37,7 +38,8 @@ export interface MiniflareInstance {
   dispose(): Promise<void>;
 }
 
-export const DEFAULT_COMPATIBILITY_DATE = '2026-11-01';
+/** Read from `wrangler.jsonc` so tests never drift from the deployed runtime date. */
+export const DEFAULT_COMPATIBILITY_DATE = readWranglerCompatibilityDate();
 
 export function createMiniflare(worker: MiniflareWorkerOptions): MiniflareInstance {
   return new Miniflare(

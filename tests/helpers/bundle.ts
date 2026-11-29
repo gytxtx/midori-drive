@@ -29,6 +29,8 @@ export interface BundleOptions {
   platform?: 'neutral' | 'browser' | 'node';
   /** Directory used to resolve relative imports. Defaults to the repository root. */
   resolveDir?: string;
+  /** Name esbuild uses for stdin in error messages. */
+  sourcefile?: string;
 }
 
 export async function bundleSource(contents: string, options: BundleOptions = {}): Promise<string> {
@@ -36,6 +38,7 @@ export async function bundleSource(contents: string, options: BundleOptions = {}
     stdin: {
       contents,
       resolveDir: options.resolveDir ?? repoRoot,
+      ...(options.sourcefile ? { sourcefile: options.sourcefile } : {}),
     },
     bundle: true,
     format: 'esm',
