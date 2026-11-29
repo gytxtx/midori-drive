@@ -388,14 +388,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       window.dispatchEvent(new CustomEvent('md-upload-done', { detail: { targets } }));
       window.dispatchEvent(new Event('md-stats-changed'));
     }
-  }, [busy, items]);
-
-  useEffect(() => {
     for (const item of items) {
       if (controllers.current.size >= FILE_CONCURRENCY) break;
       if (item.status === 'queued' && !controllers.current.has(item.id)) void start(item);
     }
-  }, [items, start]);
+  }, [busy, items, start]);
 
   const enqueueFiles = useCallback(
     (files: UploadFile[], target: UploadTarget) => {

@@ -11,9 +11,8 @@
     "verbatimModuleSyntax": true,
     "forceConsistentCasingInFileNames": true,
     "types": ["node", "vitest/globals", "@cloudflare/workers-types"],
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["web/src/*"]
+      "@/*": ["./web/src/*"]
     }
   },
   "include": ["tests/unit/shared/**/*.ts", "tests/unit/worker/**/*.ts", "tests/integration/**/*.ts", "worker/**/*.ts", "shared/**/*.ts"]

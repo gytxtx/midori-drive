@@ -1,5 +1,9 @@
 // Generates the Material 3 role values used in web/src/m3.ts.
 // Run: npm run gen:theme
+//
+// Keep @material/material-color-utilities pinned to 0.3.0: the published 0.4.0
+// build imports `./dynamic_color` without a `.js` extension, so Node's ESM
+// loader cannot resolve the package (bundlers hide the bug).
 
 import { writeFileSync } from 'node:fs';
 import { argbFromHex, hexFromArgb, themeFromSourceColor } from '@material/material-color-utilities';

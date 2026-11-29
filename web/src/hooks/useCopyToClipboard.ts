@@ -11,7 +11,7 @@ interface UseCopyToClipboardOptions {
  */
 export function useCopyToClipboard({ resetMs }: UseCopyToClipboardOptions = {}) {
   const [copied, setCopied] = useState(false);
-  const timer = useRef<number>();
+  const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 

@@ -19,7 +19,7 @@ type State = {
 export function useBrowseDirectory(url: string | null, revision: number) {
   const key = JSON.stringify([url, revision]);
   const [state, setState] = useState<State>();
-  const request = useRef<{ controller: AbortController; key: string; loadingMore: boolean }>();
+  const request = useRef<{ controller: AbortController; key: string; loadingMore: boolean } | undefined>(undefined);
   const current = state?.key === key ? state : undefined;
 
   useEffect(() => {

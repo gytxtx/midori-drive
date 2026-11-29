@@ -51,7 +51,7 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
       await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:u:${username}`, ...USER_LOGIN_LIMIT });
     }
     const account = username ? await driveState(env).getAccountByUsername(username) : null;
-    if (!account || account.status !== 'active') throw new HttpError(400, 'NO_PASSKEYS', '该账号没有可用的通行密钥。');
+    if (account?.status !== 'active') throw new HttpError(400, 'NO_PASSKEYS', '该账号没有可用的通行密钥。');
     const { options, cookie } = await authenticationOptions(request, env, account.id);
     return json({ options }, { headers: { 'set-cookie': cookie } });
   }
@@ -63,7 +63,7 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
     const body = await readJson<Parameters<typeof verifyAuthentication>[2]>(request);
     const credential = await verifyAuthentication(request, env, body);
     const account = await driveState(env).getAccount(credential.accountId);
-    if (!account || account.status !== 'active') throw new HttpError(401, 'INVALID_CREDENTIALS');
+    if (account?.status !== 'active') throw new HttpError(401, 'INVALID_CREDENTIALS');
     await driveState(env).updateLastLogin(account.id);
     const token = await createSession(env, account.id);
     const headers = new Headers();

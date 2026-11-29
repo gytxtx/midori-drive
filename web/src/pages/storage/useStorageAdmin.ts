@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import { errorMessage } from '../../errors';
 import type { Space } from '../../types';
@@ -61,7 +61,7 @@ export function useStorageAdmin() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<StorageNotice | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       setSnapshot(await api<Snapshot>('/api/admin/storage'));
     } catch (error) {
@@ -69,11 +69,11 @@ export function useStorageAdmin() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [load]);
 
   const act = async (operation: () => Promise<unknown>, success: string, onSuccess?: () => void) => {
     setBusy(true);

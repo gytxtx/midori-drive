@@ -102,8 +102,12 @@ tests/
 
 ## 本地开发
 
+开发环境支持 Node.js 22（≥22.22.2）、24（≥24.15.0）或 26 及以上版本。CI 使用 Node.js 22。
+
+前端浏览器支持范围以 Material UI 9 为准。Chrome 117、Edge 121、Firefox 121 和 Safari 17 起受支持。[Material UI 9 浏览器支持](https://mui.com/material-ui/migration/upgrade-to-v9/#supported-browsers-and-versions)
+
 ```bash
-npm install
+npm ci
 cp .dev.vars.example .dev.vars   # 或运行 node scripts/make-secrets.mjs
 npm run build                     # 生成 dist/
 npm run dev                       # wrangler dev（:8787，本地模拟 R2/KV/DO）
@@ -256,7 +260,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://pan.saibamidori.com/api
 ```bash
 npm run test:unit          # Vitest 纯函数单测
 npm run test:integration   # R2/S3 契约与 drive 集成
-npm test                   # 单元 + 集成 + 旧自测脚本
+npm run test:web           # 前端组件测试
+npm test                   # 单元 + 集成 + 前端组件 + 旧自测脚本
 ```
 
 `npm run test:drive` 仍在 Miniflare 中检查尚未迁移的跨域链路；`npm run test:webauthn` 覆盖 WebAuthn 注册、断言、篡改与计数器重放。

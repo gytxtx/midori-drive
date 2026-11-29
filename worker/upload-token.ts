@@ -32,8 +32,7 @@ export async function requireUploadToken(
 ): Promise<{ token: UploadToken; mount: ResolvedMount }> {
   const token = await verifyJson<UploadToken>(env.SESSION_SECRET, url.searchParams.get('token'));
   if (
-    !token ||
-    token.typ !== 'upload' ||
+    token?.typ !== 'upload' ||
     (token.space ?? 'public') !== space ||
     (token.accountId ?? ADMIN_ACCOUNT_ID) !== accountId ||
     (!allowExpired && token.exp <= Math.floor(Date.now() / 1000)) ||

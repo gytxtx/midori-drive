@@ -25,7 +25,7 @@
 | 层 | 技术 |
 |---|---|
 | 边缘运行时 | Cloudflare Workers（TypeScript） |
-| 前端 | React 18 + React Router 6 + MUI 6 + Vite 6 |
+| 前端 | React 19 + React Router 7 + MUI 9 + Vite 8 |
 | 设计系统 | Material 3 颜色角色（seed `#3daa6a`），映射到 MUI 主题 |
 | 存储 | R2 × 2；可经挂载接入 S3 兼容后端、KV（WebAuthn 凭据）、Durable Objects × 3（SQLite） |
 | 文档/预览 | marked + DOMPurify；PDF/图片/音视频使用浏览器原生能力 |

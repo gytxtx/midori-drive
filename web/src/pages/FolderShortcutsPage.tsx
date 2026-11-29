@@ -20,20 +20,26 @@ import { browseUrl } from '../util';
 export default function FolderShortcutsPage() {
   const [folders, setFolders] = useState<FolderShortcuts>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [failure, setFailure] = useState<{ attempt: number; message: string }>();
+  const [attempt, setAttempt] = useState(0);
+  const error = failure?.attempt === attempt ? failure.message : undefined;
 
   useEffect(() => {
     const controller = new AbortController();
-    api<FolderShortcuts>('/api/folder-shortcuts', { signal: controller.signal }).then(setFolders, () => {
-      if (!controller.signal.aborted) setError('暂时无法读取目录。');
-    });
+    api<FolderShortcuts>('/api/folder-shortcuts', { signal: controller.signal }).then(
+      (value) => {
+        if (!controller.signal.aborted) setFolders(value);
+      },
+      () => {
+        if (!controller.signal.aborted) setFailure({ attempt, message: '暂时无法读取目录。' });
+      },
+    );
     return () => controller.abort();
-  }, [retry]);
+  }, [attempt]);
 
   const update = async (action: 'unfavorite' | 'clear-recent', folder: FolderShortcut = { space: 'public', path: '' }) => {
     setBusy(true);
-    setError('');
+    setFailure(undefined);
     try {
       await postJson('/api/folder-shortcuts', { action, ...folder });
       setFolders(
@@ -47,7 +53,7 @@ export default function FolderShortcutsPage() {
             : { ...current, recent: [] }),
       );
     } catch {
-      setError('暂时无法更新目录，请重试。');
+      setFailure({ attempt, message: '暂时无法更新目录，请重试。' });
     } finally {
       setBusy(false);
     }
@@ -69,7 +75,7 @@ export default function FolderShortcutsPage() {
               '&:hover': { textDecoration: 'underline' },
             }}
           >
-            <Typography variant="body2" fontWeight={500} sx={{ overflowWrap: 'anywhere' }}>
+            <Typography variant="body2" sx={{ fontWeight: 500, overflowWrap: 'anywhere' }}>
               {folder.path ? `/${folder.path}` : '根目录'}
             </Typography>
           </Box>
@@ -93,20 +99,7 @@ export default function FolderShortcutsPage() {
     <PageContainer maxWidth={960}>
       <PageHeader title="收藏与最近目录" subtitle="快速回到常访问的公开或私有目录。" />
 
-      {error && (
-        <ErrorAlert
-          onRetry={
-            !folders
-              ? () => {
-                  setError('');
-                  setRetry((value) => value + 1);
-                }
-              : undefined
-          }
-        >
-          {error}
-        </ErrorAlert>
-      )}
+      {error && <ErrorAlert onRetry={!folders ? () => setAttempt((value) => value + 1) : undefined}>{error}</ErrorAlert>}
 
       {!folders && !error && <LoadingState py={4} size={26} label="正在读取收藏" />}
 

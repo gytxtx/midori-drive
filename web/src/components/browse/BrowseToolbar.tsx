@@ -13,6 +13,7 @@ import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded';
 import { Box, Button, Divider, IconButton, Menu, MenuItem, Tooltip } from '@mui/material';
 import { useState } from 'react';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
+import { motionAllowed } from '../../theme';
 import type { ViewMode } from '../FileCard';
 
 export const BROWSE_FILTERS: { key: FilterKey; label: string }[] = [
@@ -114,7 +115,7 @@ export default function BrowseToolbar({
                   fontWeight: active ? 600 : 500,
                   whiteSpace: 'nowrap',
                   cursor: 'pointer',
-                  transition: 'background-color 150ms ease, color 150ms ease, border-color 150ms ease',
+                  [motionAllowed]: { transition: 'background-color 150ms ease, color 150ms ease, border-color 150ms ease' },
                   '&:hover': {
                     bgcolor: active
                       ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
@@ -178,7 +179,7 @@ export default function BrowseToolbar({
               fontWeight: 500,
               cursor: 'pointer',
               flexShrink: 0,
-              transition: 'background-color 150ms ease',
+              [motionAllowed]: { transition: 'background-color 150ms ease' },
               '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
               '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
             }}
@@ -204,7 +205,7 @@ export default function BrowseToolbar({
                 borderRadius: '999px 10px 10px 999px',
                 bgcolor: view === 'list' ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container-high)',
                 color: view === 'list' ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)',
-                transition: 'background-color 150ms ease, color 150ms ease',
+                [motionAllowed]: { transition: 'background-color 150ms ease, color 150ms ease' },
                 '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
               }}
             >
@@ -226,7 +227,7 @@ export default function BrowseToolbar({
                 borderRadius: '10px 999px 999px 10px',
                 bgcolor: view === 'grid' ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container-high)',
                 color: view === 'grid' ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)',
-                transition: 'background-color 150ms ease, color 150ms ease',
+                [motionAllowed]: { transition: 'background-color 150ms ease, color 150ms ease' },
                 '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
               }}
             >
@@ -264,7 +265,7 @@ export default function BrowseToolbar({
         onClose={() => setSortAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        MenuListProps={{ 'aria-label': '排序方式' }}
+        slotProps={{ list: { 'aria-label': '排序方式' } }}
       >
         {SORT_KEYS.map((key) => (
           <MenuItem

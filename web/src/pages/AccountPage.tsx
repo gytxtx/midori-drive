@@ -257,7 +257,7 @@ export default function AccountPage() {
                 <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
                   <FingerprintRoundedIcon color="primary" fontSize="small" />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="body2" fontWeight={500} noWrap>
+                    <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
                       {item.label}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" className="md-tabular">
@@ -291,7 +291,7 @@ export default function AccountPage() {
             </Button>
           </Box>
           {!passkeysSupported() && (
-            <Typography variant="caption" color="error" display="block" sx={{ mt: 1 }}>
+            <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1 }}>
               当前浏览器不支持 WebAuthn（需要 HTTPS 与支持的浏览器）
             </Typography>
           )}

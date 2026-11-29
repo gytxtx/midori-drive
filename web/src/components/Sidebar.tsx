@@ -19,7 +19,7 @@ import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'r
 import { api } from '../api';
 import { useConfig } from '../config';
 import { hasPermission, useSession } from '../session';
-import { mdRadius } from '../theme';
+import { mdRadius, motionAllowed } from '../theme';
 import type { AccountSummary, Stats } from '../types';
 import { useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
@@ -43,7 +43,7 @@ const navSx = (active: boolean) => ({
   fontWeight: active ? 600 : 500,
   color: active ? 'var(--md-sys-color-on-secondary-container)' : 'var(--md-sys-color-on-surface-variant)',
   bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
-  transition: 'background-color 160ms ease, color 160ms ease',
+  [motionAllowed]: { transition: 'background-color 160ms ease, color 160ms ease' },
   '&:hover': {
     bgcolor: active
       ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
@@ -148,7 +148,7 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
           borderRadius: 999,
           textDecoration: 'none',
           color: 'inherit',
-          transition: 'background-color 160ms ease',
+          [motionAllowed]: { transition: 'background-color 160ms ease' },
           '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
         }}
       >

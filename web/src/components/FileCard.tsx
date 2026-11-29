@@ -2,7 +2,7 @@ import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded';
 import { Box, Checkbox, IconButton, Typography } from '@mui/material';
 import { type KeyboardEvent, type MouseEvent, useState } from 'react';
 import { useAccountScope } from '../account-scope';
-import { mdRadius } from '../theme';
+import { mdRadius, motionAllowed } from '../theme';
 import type { Entry, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatShortDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
@@ -81,12 +81,12 @@ export default function FileCard({
       checked={selected}
       onChange={onToggleSelect}
       onClick={stop}
-      inputProps={{ 'aria-label': `${selected ? '取消选择' : '选择'} ${entry.name}` }}
+      slotProps={{ input: { 'aria-label': `${selected ? '取消选择' : '选择'} ${entry.name}` } }}
       sx={{
         p: 0.5,
         flexShrink: 0,
         opacity: selected || selectionMode ? 1 : { xs: 1, md: 0 },
-        transition: 'opacity 150ms ease',
+        [motionAllowed]: { transition: 'opacity 150ms ease' },
         color: 'var(--md-sys-color-outline)',
         '&.Mui-checked': { color: 'var(--md-sys-color-primary)' },
       }}
@@ -125,7 +125,7 @@ export default function FileCard({
           borderRadius: mdRadius.control,
           bgcolor: selected ? 'var(--md-sys-color-secondary-container)' : 'transparent',
           color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
-          transition: 'background-color 150ms ease',
+          [motionAllowed]: { transition: 'background-color 150ms ease' },
           '&:hover': {
             bgcolor: selected
               ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 6%, var(--md-sys-color-secondary-container))'
@@ -285,7 +285,7 @@ export default function FileCard({
           checked={selected}
           onChange={onToggleSelect}
           onClick={stop}
-          inputProps={{ 'aria-label': `${selected ? '取消选择' : '选择'} ${entry.name}` }}
+          slotProps={{ input: { 'aria-label': `${selected ? '取消选择' : '选择'} ${entry.name}` } }}
           sx={{
             position: 'absolute',
             top: 6,
@@ -294,7 +294,7 @@ export default function FileCard({
             borderRadius: '10px',
             bgcolor: 'var(--md-sys-color-surface)',
             opacity: selected || selectionMode ? 1 : { xs: 1, md: 0 },
-            transition: 'opacity 150ms ease',
+            [motionAllowed]: { transition: 'opacity 150ms ease' },
             color: 'var(--md-sys-color-outline)',
             '&.Mui-checked': { color: 'var(--md-sys-color-primary)' },
           }}

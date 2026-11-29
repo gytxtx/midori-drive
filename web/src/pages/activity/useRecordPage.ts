@@ -8,7 +8,7 @@ import { api } from '../../api';
 export function useRecordPage<T extends { cursor: number | null }>(endpoint: string, keepPolling?: (page: T) => boolean) {
   const [trail, setTrail] = useState<number[]>([]);
   const [result, setResult] = useState<{ before: number | null; page: T }>();
-  const [error, setError] = useState(false);
+  const [failedRevision, setFailedRevision] = useState<number>();
   const [revision, setRevision] = useState(0);
   const before = trail.at(-1) ?? null;
   const page = result?.before === before ? result.page : undefined;
@@ -21,11 +21,11 @@ export function useRecordPage<T extends { cursor: number | null }>(endpoint: str
         const next = await api<T>(before === null ? endpoint : `${endpoint}?before=${before}`, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setResult({ before, page: next });
-        setError(false);
+        setFailedRevision(undefined);
         if (keepPolling?.(next)) timer = window.setTimeout(load, 1800);
       } catch {
         if (controller.signal.aborted) return;
-        setError(true);
+        setFailedRevision(revision);
       }
     };
     void load();
@@ -36,19 +36,18 @@ export function useRecordPage<T extends { cursor: number | null }>(endpoint: str
   }, [before, endpoint, keepPolling, revision]);
 
   const refresh = () => {
-    setError(false);
     setRevision((value) => value + 1);
   };
   const older = () => {
     const cursor = page?.cursor;
     if (!cursor) return;
-    setError(false);
+    setFailedRevision(undefined);
     setTrail((previous) => [...previous, cursor]);
   };
   const newer = () => {
-    setError(false);
+    setFailedRevision(undefined);
     setTrail((previous) => previous.slice(0, -1));
   };
 
-  return { page, error, refresh, older, newer, hasNewer: before !== null };
+  return { page, error: failedRevision === revision, refresh, older, newer, hasNewer: before !== null };
 }

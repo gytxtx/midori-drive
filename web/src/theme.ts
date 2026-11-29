@@ -38,14 +38,16 @@ export function resolveColorMode(preference: ThemePreference, systemDark: boolea
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
 
-/** Shared radii. MUI defaults live in `buildThemeFromScheme`; use these for one-off sx values. */
+export const motionAllowed = '@media (prefers-reduced-motion: no-preference)';
+
+/** CSS lengths for use in sx, where numeric radii are scaled by theme.shape.borderRadius. */
 export const mdRadius = {
-  panel: 28,
-  card: 24,
-  tile: 22,
-  control: 14,
-  badge: 12,
-  pill: 999,
+  panel: '28px',
+  card: '24px',
+  tile: '22px',
+  control: '14px',
+  badge: '12px',
+  pill: '999px',
 } as const;
 
 function kebab(value: string): string {
@@ -66,6 +68,7 @@ export function applyScheme(mode: ColorMode): void {
 
 function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
   return createTheme({
+    motion: { reducedMotion: 'system' },
     palette: {
       mode,
       primary: {
@@ -159,8 +162,10 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
             borderRadius: 999,
             paddingInline: 18,
             minHeight: 38,
-            transition: 'background-color 160ms ease, transform 140ms ease, border-color 160ms ease',
-            '&:active': { transform: 'scale(0.98)' },
+            [motionAllowed]: {
+              transition: 'background-color 160ms ease, transform 140ms ease, border-color 160ms ease',
+              '&:active': { transform: 'scale(0.98)' },
+            },
           },
           sizeSmall: {
             minHeight: 32,

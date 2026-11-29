@@ -28,7 +28,7 @@ export function AccountActions({
   onToggleStatus,
 }: AccountActionsProps) {
   return (
-    <Stack direction="row" spacing={0.5} justifyContent={{ xs: 'flex-start', md: 'flex-end' }} useFlexGap sx={{ flexWrap: 'wrap' }}>
+    <Stack direction="row" spacing={0.5} useFlexGap sx={{ justifyContent: { xs: 'flex-start', md: 'flex-end' }, flexWrap: 'wrap' }}>
       <Button size="small" startIcon={<OpenInNewRoundedIcon />} onClick={() => onOpenSpace(account)}>
         空间
       </Button>

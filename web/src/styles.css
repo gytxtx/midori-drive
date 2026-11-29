@@ -47,7 +47,6 @@ a {
   color: var(--md-sys-color-on-primary-container);
   font-weight: 500;
   transform: translateY(-160%);
-  transition: transform 160ms ease;
 }
 
 .skip-link:focus {
@@ -71,48 +70,57 @@ a {
   display: none;
 }
 
-.md-morph {
-  transition:
-    border-radius 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
-    transform 0.25s cubic-bezier(0.2, 0, 0, 1),
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    box-shadow 0.16s ease,
-    color 0.16s ease;
-}
-
-.md-morph:active {
-  transform: scale(0.985);
-}
-
-.md-fade-in {
-  animation: md-fade-in 0.22s cubic-bezier(0.2, 0, 0, 1);
-}
-
-@keyframes md-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes md-pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
 .md-skeleton {
-  animation: md-pulse 1.6s ease-in-out infinite;
   background: var(--md-sys-color-surface-container-high);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skip-link {
+    transition: transform 160ms ease;
+  }
+
+  .md-morph {
+    transition:
+      border-radius 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+      transform 0.25s cubic-bezier(0.2, 0, 0, 1),
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      box-shadow 0.16s ease,
+      color 0.16s ease;
+  }
+
+  .md-morph:active {
+    transform: scale(0.985);
+  }
+
+  .md-fade-in {
+    animation: md-fade-in 0.22s cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  @keyframes md-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .md-skeleton {
+    animation: md-pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes md-pulse {
+    0%,
+    100% {
+      opacity: 0.55;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
 }
 
 ::selection {
@@ -233,13 +241,4 @@ a {
   border: none;
   border-top: 1px solid var(--md-sys-color-outline-variant);
   margin: 20px 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
 }

@@ -205,12 +205,12 @@ export default function LoginPage() {
               </Button>
 
               {!passkeysSupported() && (
-                <Typography variant="caption" color="text.secondary" textAlign="center">
+                <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
                   当前浏览器不支持通行密钥，请使用密码登录
                 </Typography>
               )}
 
-              <Typography variant="caption" color="text.secondary" textAlign="center">
+              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
                 收到邀请链接？直接打开邀请链接即可创建账号。
               </Typography>
             </Stack>

@@ -21,7 +21,7 @@ export default function FolderPicker({
   const [page, setPage] = useState<{ folder: string; names: string[]; cursor: string | null }>();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const request = useRef<AbortController>();
+  const request = useRef<AbortController | undefined>(undefined);
   const accountId = useAccountScope();
 
   const load = useCallback(

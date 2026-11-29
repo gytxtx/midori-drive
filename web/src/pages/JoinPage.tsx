@@ -171,7 +171,7 @@ export default function JoinPage() {
                 {busy ? <CircularProgress size={20} color="inherit" aria-label="正在创建账号" /> : '创建账号并登录'}
               </Button>
 
-              <Typography variant="caption" color="text.secondary" textAlign="center">
+              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
                 已有账号？
                 <Link to="/login" style={{ color: 'var(--md-sys-color-primary)', fontWeight: 500 }}>
                   返回登录

@@ -9,7 +9,7 @@ import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { hasPermission, useSession } from '../session';
-import { mdRadius } from '../theme';
+import { mdRadius, motionAllowed } from '../theme';
 import type { Stats } from '../types';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
@@ -65,7 +65,7 @@ function BottomIcon({ active, children }: { active: boolean; children: ReactNode
         placeItems: 'center',
         bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
         color: active ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
-        transition: 'background-color 160ms ease, color 160ms ease',
+        [motionAllowed]: { transition: 'background-color 160ms ease, color 160ms ease' },
       }}
     >
       {children}
@@ -220,7 +220,7 @@ export default function Layout() {
               maxWidth: '86vw',
               p: 1.5,
               bgcolor: 'var(--md-sys-color-surface-container)',
-              borderRadius: `0 ${mdRadius.panel}px ${mdRadius.panel}px 0`,
+              borderRadius: `0 ${mdRadius.panel} ${mdRadius.panel} 0`,
             },
           },
         }}

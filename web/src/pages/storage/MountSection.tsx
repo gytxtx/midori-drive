@@ -53,9 +53,9 @@ export default function MountSection({
       )}
       <Stack divider={<Divider flexItem />} spacing={1.5}>
         {mounts.map((mount) => (
-          <Stack key={mount.id} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'flex-start', sm: 'center' }}>
+          <Stack key={mount.id} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}>
             <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                 <Typography sx={{ fontWeight: 600 }}>{mount.name === '/' ? '/' : `/${mount.name}`}</Typography>
                 <StatusChip label={backendName(mount.backendId)} />
                 {!mount.writable && <StatusChip label="只读" tone="warning" variant="outlined" />}

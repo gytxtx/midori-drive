@@ -57,7 +57,7 @@ function normalizeName(name: string): string {
 }
 
 function decodeEntities(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, body: string) => {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (_entity, body: string) => {
     if (body[0] === '#') {
       const code = body[1] === 'x' || body[1] === 'X' ? Number.parseInt(body.slice(2), 16) : Number.parseInt(body.slice(1), 10);
       if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) throw new S3XmlError();

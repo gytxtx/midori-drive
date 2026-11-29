@@ -32,11 +32,12 @@ export default function DirectorySearch({
   accountId?: string;
 }) {
   const [result, setResult] = useState<Result>();
-  const [error, setError] = useState<string>();
+  const [failure, setFailure] = useState<{ attempt: number; message: string }>();
   const [preview, setPreview] = useState<Match | null>(null);
-  const [retry, setRetry] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const request = useRef<AbortController>();
+  const error = failure?.attempt === attempt ? failure.message : undefined;
+  const request = useRef<AbortController | undefined>(undefined);
   const params = new URLSearchParams({ path, q: query });
   const url = withAccount(`${driveApi(space, 'search')}?${params}`, accountId);
 
@@ -48,19 +49,19 @@ export default function DirectorySearch({
         const next = await api<Result>(url, { signal: controller.signal });
         if (!controller.signal.aborted) setResult(next);
       } catch (cause) {
-        if (!controller.signal.aborted) setError(errorMessage(cause, '搜索失败，请重试。'));
+        if (!controller.signal.aborted) setFailure({ attempt, message: errorMessage(cause, '搜索失败，请重试。') });
       }
     }, 400);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [url, retry]);
+  }, [url, attempt]);
 
   async function loadMore() {
     const controller = request.current;
     if (!result?.cursor || !controller || loadingMore) return;
-    setError(undefined);
+    setFailure(undefined);
     setLoadingMore(true);
     try {
       const next = await api<Result>(`${url}&cursor=${encodeURIComponent(result.cursor)}`, { signal: controller.signal });
@@ -70,7 +71,7 @@ export default function DirectorySearch({
         setResult({ ...next, files: [...files.values()] });
       }
     } catch (cause) {
-      if (!controller.signal.aborted) setError(errorMessage(cause, '无法加载更多结果，请重试。'));
+      if (!controller.signal.aborted) setFailure({ attempt, message: errorMessage(cause, '无法加载更多结果，请重试。') });
     } finally {
       if (!controller.signal.aborted) setLoadingMore(false);
     }
@@ -104,20 +105,7 @@ export default function DirectorySearch({
 
         {!result && !error && <LoadingState layout="inline" py={4} size={22} label="正在搜索文件" text="正在搜索…" />}
 
-        {error && (
-          <ErrorAlert
-            onRetry={
-              !result
-                ? () => {
-                    setError(undefined);
-                    setRetry((value) => value + 1);
-                  }
-                : undefined
-            }
-          >
-            {error}
-          </ErrorAlert>
-        )}
+        {error && <ErrorAlert onRetry={!result ? () => setAttempt((value) => value + 1) : undefined}>{error}</ErrorAlert>}
 
         {result && !result.complete && space === 'public' && (
           <Alert severity="info">
@@ -162,8 +150,7 @@ export default function DirectorySearch({
                         variant="caption"
                         color="text.secondary"
                         className="md-tabular"
-                        display="block"
-                        sx={{ overflowWrap: 'anywhere' }}
+                        sx={{ display: 'block', overflowWrap: 'anywhere' }}
                       >
                         /{file.path}（{formatBytes(file.size)}）
                       </Typography>

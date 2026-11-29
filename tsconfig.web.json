@@ -10,9 +10,8 @@
     "skipLibCheck": true,
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["web/src/*"]
+      "@/*": ["./web/src/*"]
     }
   },
   "include": ["web/src/**/*.ts", "web/src/**/*.tsx", "web/src/vite-env.d.ts"]

@@ -28,7 +28,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { postJson } from '../api';
 import { useConfig } from '../config';
 import { announceLogout, hasPermission, useSession } from '../session';
-import { type ThemePreference, useThemeMode } from '../theme';
+import { motionAllowed, type ThemePreference, useThemeMode } from '../theme';
 
 interface Props {
   onOpenNav: () => void;
@@ -142,7 +142,7 @@ export default function TopBar({ onOpenNav }: Props) {
             color: 'var(--md-sys-color-on-surface-variant)',
             cursor: 'text',
             border: '1px solid transparent',
-            transition: 'background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease',
+            [motionAllowed]: { transition: 'background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease' },
             '&:focus-within': {
               bgcolor: 'var(--md-sys-color-surface-container-highest)',
               borderColor: 'var(--md-sys-color-primary)',
@@ -231,7 +231,7 @@ export default function TopBar({ onOpenNav }: Props) {
                   <Typography variant="subtitle2" noWrap>
                     {displayTitle}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary" noWrap display="block">
+                  <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
                     @{session.username}
                   </Typography>
                 </Box>

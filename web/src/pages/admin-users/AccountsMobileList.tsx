@@ -15,7 +15,7 @@ export default function AccountsMobileList({ accounts, ...actions }: AccountsMob
     <Stack divider={<Divider flexItem />} spacing={1.5} sx={{ mt: 2, display: { xs: 'flex', md: 'none' } }}>
       {accounts.map((account) => (
         <Box key={account.id} sx={{ py: 0.5 }}>
-          <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <Typography variant="subtitle2">{account.username}</Typography>
             <StatusChip
               label={account.role === 'administrator' ? '管理员' : '成员'}
@@ -26,7 +26,7 @@ export default function AccountsMobileList({ accounts, ...actions }: AccountsMob
               tone={account.status === 'active' ? 'success' : 'neutral'}
             />
           </Stack>
-          <Typography variant="caption" color="text.secondary" className="md-tabular" display="block" sx={{ mt: 0.5, mb: 1 }}>
+          <Typography variant="caption" color="text.secondary" className="md-tabular" sx={{ display: 'block', mt: 0.5, mb: 1 }}>
             {account.displayName || '未设置显示名'}，用量 {formatUsage(account)}（{account.usage.files} 个文件），最近登录：
             {account.lastLoginAt ? formatDate(account.lastLoginAt) : '从未登录'}
           </Typography>

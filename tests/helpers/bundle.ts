@@ -20,7 +20,7 @@ const { build } = wranglerRequire('esbuild') as {
 };
 
 /** Repository root, used as the default resolve directory for bundles. */
-export const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+export const repoRoot = fileURLToPath(new URL('../..', import.meta.url).href);
 
 export interface BundleOptions {
   /** Modules that the Worker runtime provides (for example `cloudflare:workers`). */

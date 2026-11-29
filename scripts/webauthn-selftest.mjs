@@ -2,23 +2,26 @@
 // Bundles worker/webauthn.ts with esbuild, then runs registration + assertion
 // against a synthetic P-256 authenticator and an in-memory KV mock.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createPrivateKey, sign } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+// `wrangler` owns the only esbuild copy in the dependency tree, so resolve it
+// through wrangler instead of assuming a hoisted `node_modules/esbuild`.
+const require = createRequire(import.meta.url);
+const wranglerRequire = createRequire(require.resolve('wrangler/package.json'));
+const { build } = wranglerRequire('esbuild');
 
 mkdirSync(new URL('../.tmp/', import.meta.url), { recursive: true });
-execFileSync(
-  process.execPath,
-  [
-    'node_modules/esbuild/bin/esbuild',
-    'worker/webauthn.ts',
-    '--bundle',
-    '--format=esm',
-    '--platform=neutral',
-    '--outfile=.tmp/webauthn.mjs',
-  ],
-  { stdio: 'inherit' },
-);
+const bundle = await build({
+  entryPoints: [fileURLToPath(new URL('../worker/webauthn.ts', import.meta.url))],
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  write: false,
+});
+writeFileSync(new URL('../.tmp/webauthn.mjs', import.meta.url), bundle.outputFiles[0].text);
 
 const { verifyRegistration, verifyAuthentication } = await import('../.tmp/webauthn.mjs');
 

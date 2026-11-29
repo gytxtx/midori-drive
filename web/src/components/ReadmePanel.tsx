@@ -22,7 +22,7 @@ export default function ReadmePanel({ content, title }: { content: string; title
         border: '1px solid var(--md-sys-color-outline-variant)',
       }}
     >
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
+      <Stack direction="row" spacing={1} sx={{ mb: 1.5, alignItems: 'center' }}>
         <DescriptionOutlinedIcon fontSize="small" color="primary" />
         <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 600 }}>
           {title}

@@ -88,7 +88,7 @@ export default function SharesPage() {
             const statusInfo = shareStatus[status];
             return (
               <Stack key={share.id} component="li" spacing={1} sx={{ py: 2, minWidth: 0 }}>
-                <Stack direction="row" spacing={1.5} alignItems="flex-start" justifyContent="space-between">
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
                   <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere', minWidth: 0, fontWeight: 600 }}>
                     {share.path}
                   </Typography>

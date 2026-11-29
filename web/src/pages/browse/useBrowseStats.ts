@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { Space, Stats } from '../../types';
 import type { UploadTarget } from '../../upload-queue';
@@ -26,21 +26,22 @@ export function useBrowseStats({
     window.dispatchEvent(new Event('md-stats-changed'));
   }, []);
 
+  const onUploadDone = useEffectEvent((event: Event) => {
+    const detail = (event as CustomEvent<{ targets?: UploadTarget[] }>).detail;
+    const targets = detail?.targets ?? [];
+    const matchesHere = targets.some(
+      (target) =>
+        target.space === space &&
+        target.accountId === accountId &&
+        (target.path === path || target.path.startsWith(path ? `${path}/` : '')),
+    );
+    if (matchesHere) reload();
+  });
+
   useEffect(() => {
-    const onUploadDone = (event: Event) => {
-      const detail = (event as CustomEvent<{ targets?: UploadTarget[] }>).detail;
-      const targets = detail?.targets ?? [];
-      const matchesHere = targets.some(
-        (target) =>
-          target.space === space &&
-          target.accountId === accountId &&
-          (target.path === path || target.path.startsWith(path ? `${path}/` : '')),
-      );
-      if (matchesHere) reload();
-    };
     window.addEventListener('md-upload-done', onUploadDone);
     return () => window.removeEventListener('md-upload-done', onUploadDone);
-  }, [space, path, accountId, reload]);
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadToken intentionally triggers a fresh size request
   useEffect(() => {

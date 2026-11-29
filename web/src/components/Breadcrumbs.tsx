@@ -1,6 +1,7 @@
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import { Box, Link } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
+import { motionAllowed } from '../theme';
 import type { Space } from '../types';
 import { browseUrl } from '../util';
 
@@ -18,7 +19,7 @@ const crumbSx = {
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   textDecoration: 'none',
-  transition: 'background-color 160ms ease',
+  [motionAllowed]: { transition: 'background-color 160ms ease' },
   '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
 } as const;
 

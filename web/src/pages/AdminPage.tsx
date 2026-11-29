@@ -62,7 +62,7 @@ export default function AdminPage() {
         {canAccounts && (
           <Card component="section">
             <CardContent sx={{ p: 3 }}>
-              <Stack direction="row" spacing={1.25} alignItems="center">
+              <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
                 <Box
                   sx={{
                     width: 40,
@@ -100,7 +100,7 @@ export default function AdminPage() {
         {canStorage && (
           <Card component="section">
             <CardContent sx={{ p: 3 }}>
-              <Stack direction="row" spacing={1.25} alignItems="center">
+              <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
                 <Box
                   sx={{
                     width: 40,
@@ -137,7 +137,7 @@ export default function AdminPage() {
 
         <Card component="section">
           <CardContent sx={{ p: 3 }}>
-            <Stack direction="row" spacing={1.25} alignItems="center">
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
               <Box
                 sx={{
                   width: 40,
@@ -165,7 +165,7 @@ export default function AdminPage() {
 
         <Card component="section">
           <CardContent sx={{ p: 3 }}>
-            <Stack direction="row" spacing={1.25} alignItems="center">
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
               <Box
                 sx={{
                   width: 40,

@@ -69,8 +69,10 @@ export default function EntryContextMenu({
       anchorEl={anchorEl}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-      MenuListProps={{ 'aria-label': `${entry.name} 操作` }}
-      slotProps={{ paper: { sx: { minWidth: 196 } } }}
+      slotProps={{
+        list: { 'aria-label': `${entry.name} 操作` },
+        paper: { sx: { minWidth: 196 } },
+      }}
     >
       <MenuItem
         onClick={() => {

@@ -27,24 +27,25 @@ export default function SharePage() {
 
 function ShareContent({ id }: { id: string }) {
   const { siteName } = useConfig();
-  const [state, setState] = useState<{ file?: SharedFile; error?: 'unavailable' | 'connection' | 'locked' } | null>(null);
+  const [response, setResponse] = useState<{ revision: number; file?: SharedFile; error?: 'unavailable' | 'connection' | 'locked' }>();
   const [revision, setRevision] = useState(0);
   const [preview, setPreview] = useState(false);
   const [password, setPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
   const [unlocking, setUnlocking] = useState(false);
+  const state = response?.revision === revision ? response : undefined;
   const endpoint = `/api/share/${encodeURIComponent(id)}`;
 
   useEffect(() => {
     const controller = new AbortController();
     api<{ file: SharedFile }>(endpoint, { signal: controller.signal })
       .then(({ file }) => {
-        if (!controller.signal.aborted) setState({ file });
+        if (!controller.signal.aborted) setResponse({ revision, file });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          if (error instanceof ApiError && error.code === 'SHARE_PASSWORD_REQUIRED') setState({ error: 'locked' });
-          else setState({ error: error instanceof ApiError && error.status === 404 ? 'unavailable' : 'connection' });
+          if (error instanceof ApiError && error.code === 'SHARE_PASSWORD_REQUIRED') setResponse({ revision, error: 'locked' });
+          else setResponse({ revision, error: error instanceof ApiError && error.status === 404 ? 'unavailable' : 'connection' });
         }
       });
     return () => controller.abort();
@@ -56,10 +57,9 @@ function ShareContent({ id }: { id: string }) {
     try {
       await postJson(`${endpoint}/unlock`, { password });
       setPassword('');
-      setState(null);
       setRevision((value) => value + 1);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) setState({ error: 'unavailable' });
+      if (error instanceof ApiError && error.status === 404) setResponse({ revision, error: 'unavailable' });
       else setUnlockError(errorMessage(error, '暂时无法验证密码，请重试。', shareUnlockErrorMessages));
     } finally {
       setUnlocking(false);
@@ -75,7 +75,7 @@ function ShareContent({ id }: { id: string }) {
       <Card sx={{ width: '100%', maxWidth: 496, borderRadius: mdRadius.panel, bgcolor: 'var(--md-sys-color-surface-container-low)' }}>
         <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
           <Stack spacing={2.5}>
-            <Stack direction="row" spacing={1.25} alignItems="center">
+            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
               <Box
                 sx={{
                   width: 34,
@@ -119,7 +119,7 @@ function ShareContent({ id }: { id: string }) {
                   if (password && !unlocking) void unlock();
                 }}
               >
-                <Stack direction="row" spacing={1.25} alignItems="center">
+                <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
                   <Box
                     sx={{
                       width: 44,
@@ -161,19 +161,13 @@ function ShareContent({ id }: { id: string }) {
             )}
 
             {state?.error === 'connection' && (
-              <ErrorAlert
-                retryPlacement="below"
-                onRetry={() => {
-                  setState(null);
-                  setRevision((value) => value + 1);
-                }}
-              >
+              <ErrorAlert retryPlacement="below" onRetry={() => setRevision((value) => value + 1)}>
                 暂时无法读取分享链接。
               </ErrorAlert>
             )}
 
             {file && (
-              <Stack spacing={2} alignItems="flex-start">
+              <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
                 <Box
                   sx={{
                     width: '100%',

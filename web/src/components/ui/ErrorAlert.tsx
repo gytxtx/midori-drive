@@ -16,7 +16,7 @@ interface ErrorAlertProps {
 export default function ErrorAlert({ children, onRetry, retryLabel = '重试', retryPlacement = 'action', onClose, sx }: ErrorAlertProps) {
   if (retryPlacement === 'below' && onRetry) {
     return (
-      <Stack spacing={2} alignItems="flex-start">
+      <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
         <Alert severity="error" sx={{ width: '100%' }}>
           {children}
         </Alert>

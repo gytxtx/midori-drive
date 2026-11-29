@@ -36,7 +36,7 @@ export default function ImportFilesDialog({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
-  const activeImport = useRef<AbortController>();
+  const activeImport = useRef<AbortController | undefined>(undefined);
   const account = accounts?.find(({ id }) => id === accountId);
 
   useEffect(() => {

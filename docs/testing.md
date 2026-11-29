@@ -18,12 +18,14 @@
 npm run test:unit          # tests/unit
 npm run test:integration   # tests/integration
 npm run test:web           # tests/web（jsdom）
-npm test                   # unit + integration + 旧脚本
+npm test                   # 一次运行 unit、integration、web，再运行旧脚本
 npm run test:coverage      # 仅 unit/integration 的覆盖率
 npm run check              # worker + web + 两套测试 tsconfig
 ```
 
 CI（`.github/workflows/ci.yml`）依次执行：`npm ci` → `npm run lint` → `npm run format:check` → `npm run check` → `npm test` → `npm run build`。
+
+三个 Vitest 项目共用 `vitest.config.ts`。`unit` 和 `integration` 使用 Node，`web` 单独使用 jsdom 与 Testing Library 的初始化脚本。
 
 ## 3. 目录
 
