@@ -1,5 +1,6 @@
 import { type Account, ADMIN_ACCOUNT_ID } from './accounts';
-import { b64uToBytes, bytesToB64u, randomBytes, sha256, signJson, timingSafeEqual, verifyJson } from './crypto';
+import { b64uToBytes, bytesToB64u } from '../shared/base64url';
+import { randomBytes, sha256, signJson, timingSafeEqual, verifyJson } from './crypto';
 import { getCookie, HttpError, requestOrigin, serializeCookie } from './http';
 import type { Env } from './types';
 

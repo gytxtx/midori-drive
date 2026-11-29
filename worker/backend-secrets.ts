@@ -1,4 +1,4 @@
-import { b64uToBytes, bytesToB64u } from './crypto';
+import { b64uToBytes, bytesToB64u } from '../shared/base64url';
 import { HttpError } from './http';
 
 const encoder = new TextEncoder();

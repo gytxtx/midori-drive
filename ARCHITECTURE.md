@@ -86,6 +86,7 @@ docs/                    测试、界面、ADR、历史审查和重构方案
 shared/
   access.ts              角色 → 权限位映射
   browse.ts              目录条目、排序/筛选、游标相关类型
+  base64url.ts           跨 Worker/Web 的 Base64URL 编解码
 
 worker/
   index.ts               入口、私有门禁、路由分派（约 96 行）
@@ -113,8 +114,9 @@ worker/
   r2.ts                  公开区列目录、Range、分片、mkdir、删除、统计（后端无关封装）
   paths.ts               前缀隔离、路径规范化、对象名校验
   http.ts                HttpError、JSON、Cookie、安全响应头
-  crypto.ts              Base64URL、HMAC、SHA-256、签名 JSON
+  crypto.ts              HMAC、SHA-256、签名 JSON
   ratelimit.ts           本地窗口 + 分片 DO + 平台 binding 兜底
+  rate-window.ts         限流滑动窗口纯逻辑
   limiter.ts             RateLimiter DO（16 分片，内存窗口）
   limits.ts              分片大小、上传上限与限流规格常量
   types.ts               Worker 绑定类型（手写维护）

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { b64uToBuffer, bufferToB64u, passkeysSupported } from '../../../web/src/passkeys';
+import { b64uToBuffer, bufferToB64u } from '../../../shared/base64url';
+import { passkeysSupported } from '../../../web/src/passkeys';
 
 describe('bufferToB64u', () => {
   it('encodes without padding and with the URL safe alphabet', () => {

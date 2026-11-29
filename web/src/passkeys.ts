@@ -1,20 +1,5 @@
+import { b64uToBuffer, bufferToB64u } from '../../shared/base64url';
 import { postJson } from './api';
-
-export function b64uToBuffer(value: string): ArrayBuffer {
-  const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
-  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
-  const bin = atob(normalized + pad);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-  return out.buffer;
-}
-
-export function bufferToB64u(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
 
 export function passkeysSupported(): boolean {
   return typeof window !== 'undefined' && typeof PublicKeyCredential !== 'undefined';

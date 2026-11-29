@@ -1,12 +1,9 @@
 import { HttpError } from './http';
 import { shardFor } from './limiter';
+import { allowInSlidingWindow } from './rate-window';
 import type { Env, RateLimitBinding } from './types';
 
-interface WindowState {
-  hits: number[];
-}
-
-const windows = new Map<string, WindowState>();
+const windows = new Map<string, number[]>();
 const MAX_KEYS = 5000;
 
 export interface LimitSpec {
@@ -18,16 +15,13 @@ export interface LimitSpec {
 
 function localAllow(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
-  let state = windows.get(key);
-  if (!state) {
+  let hits = windows.get(key);
+  if (!hits) {
     if (windows.size >= MAX_KEYS) windows.clear();
-    state = { hits: [] };
-    windows.set(key, state);
+    hits = [];
+    windows.set(key, hits);
   }
-  while (state.hits.length > 0 && now - state.hits[0] > windowMs) state.hits.shift();
-  if (state.hits.length >= limit) return false;
-  state.hits.push(now);
-  return true;
+  return allowInSlidingWindow(hits, now, limit, windowMs);
 }
 
 function tooMany(): HttpError {

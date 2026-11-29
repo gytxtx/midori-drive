@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  b64uToBuffer,
-  b64uToBytes,
-  bytesToB64u,
-  bytesToHex,
-  hexToBytes,
-  hmac,
-  randomBytes,
-  sha256,
-  signJson,
-  timingSafeEqual,
-  verifyJson,
-} from '../../../worker/crypto';
+import { b64uToBuffer, b64uToBytes, bytesToB64u } from '../../../shared/base64url';
+import { bytesToHex, hexToBytes, hmac, randomBytes, sha256, signJson, timingSafeEqual, verifyJson } from '../../../worker/crypto';
 
 const hex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 

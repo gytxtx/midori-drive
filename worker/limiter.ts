@@ -1,3 +1,5 @@
+import { allowInSlidingWindow } from './rate-window';
+
 export interface RateLimitCheck {
   key: string;
   limit: number;
@@ -40,10 +42,7 @@ export class RateLimiter {
       window = [];
       this.hits.set(check.key, window);
     }
-    while (window.length > 0 && now - window[0] > check.windowMs) window.shift();
-
-    const ok = window.length < check.limit;
-    if (ok) window.push(now);
+    const ok = allowInSlidingWindow(window, now, check.limit, check.windowMs);
     return Response.json({ ok });
   }
 }

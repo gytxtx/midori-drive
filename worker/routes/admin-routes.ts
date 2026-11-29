@@ -1,7 +1,8 @@
 import { assertQuotaBytes } from '../accounts';
 import { assertOrigin, hashPassword, requirePermission } from '../auth';
 import type { S3Credentials } from '../backends/s3';
-import { bytesToB64u, randomBytes } from '../crypto';
+import { bytesToB64u } from '../../shared/base64url';
+import { randomBytes } from '../crypto';
 import { driveState } from '../drive-state';
 import { HttpError, json } from '../http';
 import type { BackendConfig, BackendKind } from '../mounts';
