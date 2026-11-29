@@ -38,7 +38,12 @@ export async function handleShareRoutes(c: RouteContext): Promise<Response | nul
   if (pathname === '/api/shares') {
     requireMethod(request, ['GET', 'POST', 'DELETE']);
     const account = await requirePermission(request, env, 'shares:manage');
-    if (request.method === 'GET') return json(await listShares(env, recordCursor(c.url), account));
+    if (request.method === 'GET') {
+      // Each page costs up to 20 backend version checks, so bound repeated
+      // listing per account instead of trusting the browser to poll politely.
+      await enforceLimit(env, { binding: env.RL_LIST, key: `shares:${account.id}`, ...LIST_LIMIT });
+      return json(await listShares(env, recordCursor(c.url), account));
+    }
     assertOrigin(request, env);
     if (request.method === 'DELETE') {
       const { id } = await readJson<{ id?: string }>(request);

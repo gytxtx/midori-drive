@@ -84,9 +84,34 @@ export function serializeCookie(name: string, value: string, opts: { maxAge?: nu
   return parts.join('; ');
 }
 
+/**
+ * Durable Object RPC rebuilds thrown errors as plain `Error` objects: own
+ * properties survive but the prototype does not, so `instanceof HttpError`
+ * fails on the Worker side. Recognize the serialized shape as well, otherwise
+ * a backend 503 collapses into the catch-all 500.
+ */
+function isHttpError(err: unknown): err is HttpError {
+  if (err instanceof HttpError) return true;
+  // The serialized error is a plain `Error` whose name may collapse to
+  // "Error"; status/code/extraHeaders remain own properties. Requiring all
+  // three avoids catching provider errors such as S3Error (status + code but
+  // no extraHeaders) that should stay behind the generic 500.
+  if (!(err instanceof Error)) return false;
+  const shaped = err as { status?: unknown; code?: unknown; extraHeaders?: unknown };
+  return (
+    typeof shaped.status === 'number' &&
+    shaped.status >= 400 &&
+    shaped.status <= 599 &&
+    typeof shaped.code === 'string' &&
+    shaped.code.length > 0 &&
+    typeof shaped.extraHeaders === 'object' &&
+    shaped.extraHeaders !== null
+  );
+}
+
 export function errorResponse(err: unknown): Response {
-  if (err instanceof HttpError) {
-    return json({ error: err.code, message: err.message }, { status: err.status, headers: err.extraHeaders });
+  if (isHttpError(err)) {
+    return json({ error: err.code, message: err.message }, { status: err.status, headers: err.extraHeaders ?? {} });
   }
   console.error(err);
   return json({ error: 'INTERNAL_ERROR' }, { status: 500 });

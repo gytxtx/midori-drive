@@ -37,8 +37,17 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
     assertOrigin(request, env);
     const account = await requirePermission(request, env, 'passkeys:manage');
     const body = await readJson<Parameters<typeof verifyRegistration>[3]>(request);
-    const credential = await verifyRegistration(request, env, account, body);
-    return json({ ok: true, id: credential.id, label: credential.label }, { headers: { 'set-cookie': clearChallengeCookie() } });
+    try {
+      const credential = await verifyRegistration(request, env, account, body);
+      return json({ ok: true, id: credential.id, label: credential.label }, { headers: { 'set-cookie': clearChallengeCookie() } });
+    } catch (error) {
+      // The challenge was consumed by verification; drop the stale cookie while
+      // keeping the uniform `{ error, message }` body and status from HttpError.
+      if (error instanceof HttpError) {
+        error.extraHeaders = { ...error.extraHeaders, 'set-cookie': clearChallengeCookie() };
+      }
+      throw error;
+    }
   }
 
   if (pathname === '/api/admin/passkey/login/options') {

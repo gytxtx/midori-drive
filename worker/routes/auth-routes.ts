@@ -5,6 +5,7 @@ import {
   createSession,
   getSession,
   hashPassword,
+  requireSession,
   revokeSession,
   SESSION_COOKIE,
   SESSION_TTL_SECONDS,
@@ -104,8 +105,9 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
   if (pathname === '/api/admin/password') {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
-    const session = await getSession(request, env);
-    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    const session = await requireSession(request, env);
+    await enforceLimit(env, { binding: env.RL_LOGIN, key: `password:${c.ip}`, ...LOGIN_LIMIT });
+    await enforceLimit(env, { binding: env.RL_LOGIN, key: `password:u:${session.account.id}`, ...USER_LOGIN_LIMIT });
     const body = await readJson<{ currentPassword?: string; newPassword?: string }>(request);
     const secret = await driveState(env).getAccountWithSecret(session.account.username);
     const current = String(body.currentPassword ?? '');
@@ -121,8 +123,7 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
   if (pathname === '/api/admin/profile') {
     requireMethod(request, ['PUT']);
     assertOrigin(request, env);
-    const session = await getSession(request, env);
-    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    const session = await requireSession(request, env);
     const body = await readJson<{ displayName?: string | null }>(request);
     const displayName = assertDisplayName(body.displayName ?? undefined);
     await driveState(env).setAccountDisplayName(session.account.id, displayName);
@@ -132,8 +133,7 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
   if (pathname === '/api/admin/sessions/revoke-others') {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
-    const session = await getSession(request, env);
-    if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+    const session = await requireSession(request, env);
     await driveState(env).revokeAccountSessions(session.account.id, session.id);
     return json({ ok: true });
   }

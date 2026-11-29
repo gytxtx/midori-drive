@@ -1,12 +1,23 @@
 import type { Account } from './accounts';
 import type { StorageBackend } from './backends/types';
-import { bytesToHex, hexToBytes, hmac, signJson, timingSafeEqual, verifyJson } from './crypto';
+import { bytesToHex, hexToBytes, hmac, sha256, signJson, timingSafeEqual, verifyJson } from './crypto';
 import { driveState, type ShareRecord } from './drive-state';
 import { getCookie, HttpError, serializeCookie } from './http';
+import { encoder } from './limits';
 import { catalogMountPath, logicalCatalogPath } from './mounts';
 import { type FileEntry, serveObject, toFileEntry } from './r2';
+import { clientIp } from './ratelimit';
 import { backendForMount } from './storage-runtime';
 import type { Env } from './types';
+
+/** Cache API origin used for bookkeeping entries; never fetched directly. */
+const CACHE_ORIGIN = 'https://midori.internal';
+
+/** One view per share per address in this window (F-18). */
+const SHARE_VIEW_WINDOW_SECONDS = 10 * 60;
+
+/** Version checks in `listShares` may be reused for this long (F-21). */
+const SHARE_HEAD_TTL_SECONDS = 60;
 
 async function backendByMountId(env: Env, mountId: string): Promise<StorageBackend> {
   const mount = await driveState(env).mountById(mountId);
@@ -18,6 +29,68 @@ function inactiveStatus(share: ShareRecord) {
   if (share.revoked) return 'revoked';
   if (share.expiresAt <= Date.now()) return 'expired';
   return null;
+}
+
+function cacheAvailable(): boolean {
+  return typeof caches !== 'undefined' && typeof caches.default?.match === 'function';
+}
+
+/**
+ * F-18: `views` is the only signal a sharer has, so an anonymous script must
+ * not be able to inflate it. Count at most one view per address and share in
+ * SHARE_VIEW_WINDOW_SECONDS with a Cache API marker. The address is HMACed so
+ * raw addresses never enter the cache. Any Cache API failure falls back to the
+ * previous unconditional counting: the counter is cosmetic and must never
+ * block or fail a share request.
+ */
+async function countShareView(env: Env, request: Request, id: string): Promise<boolean> {
+  if (!cacheAvailable()) return true;
+  try {
+    const digest = bytesToHex(await hmac(env.SESSION_SECRET, `share-view:${id}:${clientIp(request)}`));
+    const key = new Request(`${CACHE_ORIGIN}/share-view/v1/${id}/${digest}`);
+    if (await caches.default.match(key)) return false;
+    await caches.default.put(key, new Response('1', { headers: { 'cache-control': `public, max-age=${SHARE_VIEW_WINDOW_SECONDS}` } }));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * F-21: `listShares` verifies each page entry with a backend HEAD, so a full
+ * page costs 20 provider requests. Cache the version verdict for a short TTL.
+ * The key contains the backend, object key and expected version, so a verdict
+ * is never reused for a different version; the only trade-off is bounded
+ * staleness (a change inside the TTL may still report the previous status).
+ * Provider errors are not cached and propagate exactly as before.
+ */
+async function headMatchesVersion(backendId: string, backend: StorageBackend, objectKey: string, version: string): Promise<boolean> {
+  let key: Request | null = null;
+  if (cacheAvailable()) {
+    try {
+      const subject = bytesToHex(await sha256(encoder.encode(`${objectKey}\u0000${version}`)));
+      key = new Request(`${CACHE_ORIGIN}/share-head/v1/${encodeURIComponent(backendId)}/${subject}`);
+      const hit = await caches.default.match(key);
+      if (hit) return ((await hit.json()) as { current?: boolean }).current === true;
+    } catch {
+      key = null;
+    }
+  }
+  const file = await backend.head(objectKey);
+  const current = file?.revision === version;
+  if (key) {
+    try {
+      await caches.default.put(
+        key,
+        new Response(JSON.stringify({ current }), {
+          headers: { 'cache-control': `public, max-age=${SHARE_HEAD_TTL_SECONDS}` },
+        }),
+      );
+    } catch {
+      // Best effort: the verdict computed above is already correct.
+    }
+  }
+  return current;
 }
 
 export async function createShare(
@@ -82,8 +155,8 @@ export async function listShares(env: Env, before: number | null, viewer: Accoun
           if (!mount?.enabled) return shareView(share, 'invalid');
           const backend = backends.get(share.mountId) ?? (await backendByMountId(env, share.mountId));
           backends.set(share.mountId, backend);
-          const file = await backend.head(reference.objectKey);
-          return shareView(share, file?.revision === share.version ? 'active' : 'invalid');
+          const current = await headMatchesVersion(mount.backendId, backend, reference.objectKey, share.version);
+          return shareView(share, current ? 'active' : 'invalid');
         }),
       )),
     );
@@ -151,6 +224,6 @@ export async function openShare(env: Env, id: string, request: Request, fileRequ
   const file = await backend.head(objectKey);
   if (!file || file.revision !== share.version) throw unavailable();
   const { name, size, contentType } = toFileEntry(share.path, file);
-  await driveState(env).recordShareView(id);
+  if (await countShareView(env, request, id)) await driveState(env).recordShareView(id);
   return { name, size, contentType };
 }

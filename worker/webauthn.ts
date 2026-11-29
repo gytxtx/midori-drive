@@ -8,18 +8,18 @@ const CHALLENGE_COOKIE = 'md_chal';
 const LEGACY_INDEX_KEY = 'passkeys:index';
 const INDEX_KEY = (accountId: string) => `passkeys:index:${accountId}`;
 
-function challengeState(env: Env) {
+function passkeyState(env: Env) {
   // The offline WebAuthn self-test has no Durable Object binding.
   return (env as Partial<Env>).DRIVE_STATE?.getByName('owner');
 }
 
 async function rememberChallenge(env: Env, challenge: string, typ: 'reg' | 'auth', origin: string, expires: number) {
-  const state = challengeState(env);
+  const state = passkeyState(env);
   if (state) await state.saveChallenge(challenge, typ, origin, expires * 1000);
 }
 
 async function consumeChallenge(env: Env, challenge: string, typ: 'reg' | 'auth', origin: string) {
-  const state = challengeState(env);
+  const state = passkeyState(env);
   if (!state) return true;
   return state.consumeChallenge(challenge, typ, origin);
 }
@@ -248,13 +248,37 @@ async function readIndex(env: Env, accountId: string): Promise<string[]> {
 }
 
 export async function listCredentials(env: Env, accountId: string): Promise<StoredCredential[]> {
+  const state = passkeyState(env);
+  if (state) return state.listPasskeys(accountId);
   const ids = await readIndex(env, accountId);
   if (ids.length === 0) return [];
   const credentials = await Promise.all(ids.map((id) => env.AUTH.get(`passkey:${id}`, 'json')));
   return credentials.filter((value): value is StoredCredential => Boolean(value) && (value as StoredCredential).accountId === accountId);
 }
 
+function normalizeCredentialId(value: string): string | null {
+  try {
+    const bytes = b64uToBytes(value);
+    return bytes.length > 0 ? bytesToB64u(bytes) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function saveCredential(env: Env, credential: StoredCredential): Promise<void> {
+  const state = passkeyState(env);
+  if (state) {
+    if (!(await state.savePasskey(credential))) {
+      throw new HttpError(409, 'CREDENTIAL_ID_TAKEN', '该通行密钥已注册，请重试或更换验证器。');
+    }
+    return;
+  }
+  // Credential ids are chosen by the client (attestation is `none`), so never
+  // let one account overwrite a record already owned by another account.
+  const existing = (await env.AUTH.get(`passkey:${credential.id}`, 'json')) as StoredCredential | null;
+  if (existing) {
+    throw new HttpError(409, 'CREDENTIAL_ID_TAKEN', '该通行密钥已注册，请重试或更换验证器。');
+  }
   await env.AUTH.put(`passkey:${credential.id}`, JSON.stringify(credential));
   const ids = await readIndex(env, credential.accountId);
   if (!ids.includes(credential.id)) {
@@ -264,6 +288,8 @@ async function saveCredential(env: Env, credential: StoredCredential): Promise<v
 }
 
 export async function deleteCredential(env: Env, accountId: string, id: string): Promise<boolean> {
+  const state = passkeyState(env);
+  if (state) return state.deletePasskey(accountId, id);
   const stored = (await env.AUTH.get(`passkey:${id}`, 'json')) as StoredCredential | null;
   if (!stored || stored.accountId !== accountId) return false;
   await env.AUTH.delete(`passkey:${id}`);
@@ -273,6 +299,8 @@ export async function deleteCredential(env: Env, accountId: string, id: string):
 }
 
 export async function clearCredentials(env: Env, accountId: string): Promise<void> {
+  const state = passkeyState(env);
+  if (state) return state.clearPasskeys(accountId);
   const ids = await readIndex(env, accountId);
   await Promise.all(ids.map((id) => env.AUTH.delete(`passkey:${id}`)));
   await env.AUTH.put(INDEX_KEY(accountId), JSON.stringify([]));
@@ -386,7 +414,10 @@ export async function verifyRegistration(
   }
   const { jwk, alg } = coseToJwk(cose as { [key: string]: Cbor });
   const id = bytesToB64u(credentialId);
-  if (body.id && body.id !== id) throw new HttpError(400, 'BAD_CREDENTIAL_ID');
+  const submittedId = typeof body.id === 'string' ? body.id.trim() : '';
+  if (!submittedId || normalizeCredentialId(submittedId) !== id) {
+    throw new HttpError(400, 'BAD_CREDENTIAL_ID', '通行密钥 ID 与认证数据不一致。');
+  }
 
   const credential: StoredCredential = {
     id,
@@ -449,7 +480,13 @@ export async function verifyAuthentication(
     throw new HttpError(400, 'BAD_ASSERTION');
   }
 
-  const stored = await env.AUTH.get(`passkey:${body.id}`, 'json');
+  const id = normalizeCredentialId(body.id);
+  const state = passkeyState(env);
+  const stored = id
+    ? state
+      ? await state.getPasskey(id)
+      : ((await env.AUTH.get(`passkey:${id}`, 'json')) as StoredCredential | null)
+    : null;
   const credential = stored as StoredCredential | null;
   if (!credential) throw new HttpError(401, 'UNKNOWN_CREDENTIAL');
 
@@ -489,7 +526,8 @@ export async function verifyAuthentication(
   }
   if (signCount > 0 && signCount !== credential.signCount) {
     credential.signCount = signCount;
-    await env.AUTH.put(`passkey:${credential.id}`, JSON.stringify(credential));
+    if (state) await state.updatePasskeyCounter(credential.id, credential.accountId, credential.jwk, signCount);
+    else await env.AUTH.put(`passkey:${credential.id}`, JSON.stringify(credential));
   }
   return credential;
 }
