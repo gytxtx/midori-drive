@@ -196,20 +196,30 @@ export default function BrowseToolbar({
               aria-label="列表视图"
               aria-pressed={view === 'list'}
               sx={{
-                width: 42,
+                width: 44,
                 height: 36,
-                display: 'grid',
-                placeItems: 'center',
-                border: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 0.35,
+                border: '1px solid var(--md-sys-color-outline-variant)',
+                borderRight: 0,
                 cursor: 'pointer',
-                borderRadius: '999px 10px 10px 999px',
-                bgcolor: view === 'list' ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container-high)',
-                color: view === 'list' ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)',
+                borderRadius: '999px 0 0 999px',
+                bgcolor: view === 'list' ? 'var(--md-sys-color-secondary-container)' : 'transparent',
+                color: view === 'list' ? 'var(--md-sys-color-on-secondary-container)' : 'var(--md-sys-color-on-surface-variant)',
                 [motionAllowed]: { transition: 'background-color 150ms ease, color 150ms ease' },
+                '&:hover': {
+                  bgcolor:
+                    view === 'list'
+                      ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
+                      : 'var(--md-sys-color-surface-container-high)',
+                },
                 '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
               }}
             >
-              <ViewListRoundedIcon sx={{ fontSize: 19 }} />
+              {view === 'list' && <CheckRoundedIcon sx={{ fontSize: 15 }} />}
+              <ViewListRoundedIcon sx={{ fontSize: 18 }} />
             </Box>
             <Box
               component="button"
@@ -218,20 +228,29 @@ export default function BrowseToolbar({
               aria-label="网格视图"
               aria-pressed={view === 'grid'}
               sx={{
-                width: 42,
+                width: 44,
                 height: 36,
-                display: 'grid',
-                placeItems: 'center',
-                border: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 0.35,
+                border: '1px solid var(--md-sys-color-outline-variant)',
                 cursor: 'pointer',
-                borderRadius: '10px 999px 999px 10px',
-                bgcolor: view === 'grid' ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-surface-container-high)',
-                color: view === 'grid' ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)',
+                borderRadius: '0 999px 999px 0',
+                bgcolor: view === 'grid' ? 'var(--md-sys-color-secondary-container)' : 'transparent',
+                color: view === 'grid' ? 'var(--md-sys-color-on-secondary-container)' : 'var(--md-sys-color-on-surface-variant)',
                 [motionAllowed]: { transition: 'background-color 150ms ease, color 150ms ease' },
+                '&:hover': {
+                  bgcolor:
+                    view === 'grid'
+                      ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
+                      : 'var(--md-sys-color-surface-container-high)',
+                },
                 '&:focus-visible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: 2 },
               }}
             >
-              <GridViewRoundedIcon sx={{ fontSize: 19 }} />
+              {view === 'grid' && <CheckRoundedIcon sx={{ fontSize: 15 }} />}
+              <GridViewRoundedIcon sx={{ fontSize: 18 }} />
             </Box>
           </Box>
 

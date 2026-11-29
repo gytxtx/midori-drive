@@ -69,15 +69,37 @@ export default function FolderPicker({
           上一级
         </Button>
       )}
-      <List dense disablePadding aria-label="子目录" sx={{ maxHeight: 220, overflow: 'auto' }}>
+      <List
+        dense
+        disablePadding
+        aria-label="子目录"
+        sx={{
+          maxHeight: 220,
+          overflow: 'auto',
+          mt: 1,
+          borderRadius: '14px',
+          bgcolor: 'var(--md-sys-color-surface-container)',
+          border: '1px solid var(--md-sys-color-outline-variant)',
+          '& .MuiListItemButton-root': {
+            borderRadius: '10px',
+            mx: 0.5,
+            my: 0.25,
+          },
+        }}
+      >
         {shown?.names.map((name) => (
           <ListItemButton key={name} disabled={disabled} onClick={() => onChange(joinPath(folder, name))}>
-            <ListItemIcon>
+            <ListItemIcon sx={{ minWidth: 32, color: 'var(--md-sys-color-primary)' }}>
               <FolderOutlinedIcon fontSize="small" />
             </ListItemIcon>
             <ListItemText primary={name} sx={{ overflowWrap: 'anywhere' }} />
           </ListItemButton>
         ))}
+        {!loading && !failed && shown && shown.names.length === 0 && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1.5 }}>
+            当前目录下没有子文件夹
+          </Typography>
+        )}
       </List>
       {loading && <LoadingState layout="bare" size={20} label="正在读取子目录" mt={1} />}
       {!loading && !failed && shown?.cursor && (

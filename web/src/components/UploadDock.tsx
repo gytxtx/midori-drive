@@ -60,7 +60,7 @@ export default function UploadDock() {
       sx={{
         position: 'fixed',
         right: { xs: 12, sm: 24 },
-        bottom: { xs: 'calc(76px + env(safe-area-inset-bottom))', md: 20 },
+        bottom: { xs: 'calc(84px + env(safe-area-inset-bottom))', md: 20 },
         width: { xs: 'calc(100vw - 24px)', sm: 380 },
         maxWidth: 'calc(100vw - 24px)',
         zIndex: mdLayer.uploadDock,

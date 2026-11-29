@@ -304,13 +304,36 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
               backgroundColor: c.secondaryContainer,
               color: c.onSecondaryContainer,
             },
-            '&.Mui-selected:hover': { backgroundColor: c.secondaryContainer },
+            '&.Mui-selected:hover': {
+              backgroundColor: `color-mix(in srgb, ${c.onSecondaryContainer} 8%, ${c.secondaryContainer})`,
+            },
           },
         },
       },
       MuiChip: {
         styleOverrides: {
           root: { borderRadius: 999, fontWeight: 500 },
+          filled: {
+            '&.MuiChip-colorDefault': {
+              backgroundColor: c.surfaceContainerHigh,
+              color: c.onSurfaceVariant,
+            },
+            '&.MuiChip-colorPrimary': {
+              backgroundColor: c.primaryContainer,
+              color: c.onPrimaryContainer,
+            },
+            '&.MuiChip-colorSecondary': {
+              backgroundColor: c.secondaryContainer,
+              color: c.onSecondaryContainer,
+            },
+            '&.MuiChip-colorError': {
+              backgroundColor: c.errorContainer,
+              color: c.onErrorContainer,
+            },
+          },
+          outlined: {
+            borderColor: c.outlineVariant,
+          },
         },
       },
       MuiTabs: {

@@ -178,12 +178,26 @@ export default function BrowseOverlays({
         autoHideDuration={4000}
         onClose={onCloseSnack}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        sx={{ bottom: { xs: 'calc(78px + env(safe-area-inset-bottom))', md: 24 } }}
+        sx={{ bottom: { xs: 'calc(84px + env(safe-area-inset-bottom))', md: 24 } }}
       >
         <Alert
           severity={snack?.severity ?? 'info'}
           onClose={onCloseSnack}
           variant="filled"
+          sx={
+            snack?.severity === 'error'
+              ? {
+                  bgcolor: 'var(--md-sys-color-error-container)',
+                  color: 'var(--md-sys-color-on-error-container)',
+                  '& .MuiAlert-icon': { color: 'var(--md-sys-color-error)' },
+                }
+              : {
+                  bgcolor: 'var(--md-sys-color-inverse-surface)',
+                  color: 'var(--md-sys-color-inverse-on-surface)',
+                  '& .MuiAlert-icon': { color: 'var(--md-sys-color-inverse-primary)' },
+                  '& .MuiButton-root': { color: 'var(--md-sys-color-inverse-primary)' },
+                }
+          }
           action={
             snack?.queued ? (
               <Button component={Link} to="/publish" size="small" color="inherit">

@@ -103,12 +103,16 @@ function ActionButton({
     ? {
         bgcolor: 'var(--md-sys-color-error-container)',
         color: 'var(--md-sys-color-on-error-container)',
-        '&:hover': { bgcolor: 'var(--md-sys-color-error-container)' },
+        '&:hover': {
+          bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-error-container) 8%, var(--md-sys-color-error-container))',
+        },
       }
     : {
         bgcolor: 'var(--md-sys-color-secondary-container)',
         color: 'var(--md-sys-color-on-secondary-container)',
-        '&:hover': { bgcolor: 'var(--md-sys-color-secondary-container)' },
+        '&:hover': {
+          bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))',
+        },
       };
 
   return href ? (

@@ -183,17 +183,20 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
               sx={{
                 justifyContent: 'flex-start',
                 px: 2.25,
-                height: 46,
-                borderRadius: '16px',
+                height: 48,
+                borderRadius: '18px',
                 fontWeight: 600,
                 bgcolor: 'var(--md-sys-color-primary-container)',
                 color: 'var(--md-sys-color-on-primary-container)',
+                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
                 '&:hover': {
                   bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container))',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.16)',
                 },
                 '&.Mui-disabled': {
                   bgcolor: 'var(--md-sys-color-surface-container-high)',
                   color: 'var(--md-sys-color-on-surface-variant)',
+                  boxShadow: 'none',
                 },
               }}
             >

@@ -34,18 +34,25 @@ function bottomSx(active: boolean) {
   return {
     flex: 1,
     minWidth: 0,
+    minHeight: 64,
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: 0.35,
-    pt: 1,
-    pb: 1,
+    justifyContent: 'center',
+    gap: 0.5,
+    pt: 1.25,
+    pb: 1.5,
     border: 0,
     bgcolor: 'transparent',
     color: active ? 'var(--md-sys-color-on-surface)' : 'var(--md-sys-color-on-surface-variant)',
     textDecoration: 'none',
     cursor: 'pointer',
     font: 'inherit',
+    '&:hover .md-bottom-indicator': {
+      bgcolor: active
+        ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
+        : 'color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent)',
+    },
     '&:focus-visible': {
       outline: '2px solid var(--md-sys-color-primary)',
       outlineOffset: -2,
@@ -56,10 +63,11 @@ function bottomSx(active: boolean) {
 function BottomIcon({ active, children }: { active: boolean; children: ReactNode }) {
   return (
     <Box
+      className="md-bottom-indicator"
       sx={{
-        height: 30,
-        minWidth: 60,
-        px: 2,
+        height: 32,
+        minWidth: 64,
+        px: 2.5,
         borderRadius: 999,
         display: 'grid',
         placeItems: 'center',
