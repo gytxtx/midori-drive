@@ -201,11 +201,11 @@ export interface DriveHarness {
 /**
  * PBKDF2 hash in the format the Worker expects. Deliberately keeps the legacy
  * 10,000 rounds so older deployments and the login rehash path stay covered;
- * new hashes written by the Worker use 210,000 rounds.
+ * new hashes written by the Worker use 100,000 rounds.
  */
-export function passwordHash(password: string): string {
+export function passwordHash(password: string, iterations = 10_000): string {
   const salt = randomBytes(16);
-  return `pbkdf2-sha256:10000:${salt.toString('hex')}:${pbkdf2Sync(password, salt, 10_000, 32, 'sha256').toString('hex')}`;
+  return `pbkdf2-sha256:${iterations}:${salt.toString('hex')}:${pbkdf2Sync(password, salt, iterations, 32, 'sha256').toString('hex')}`;
 }
 
 /** Builds the mount path used by the standard `r2` mount (`r2/<path>`). */

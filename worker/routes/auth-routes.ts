@@ -1,10 +1,12 @@
 import { permissionsForRole } from '../../shared/access';
-import { assertDisplayName, assertPassword, assertUsername, normalizeUsername } from '../accounts';
+import { ADMIN_ACCOUNT_ID, assertDisplayName, assertPassword, assertUsername, normalizeUsername } from '../accounts';
 import {
   assertOrigin,
   createSession,
   getSession,
   hashPassword,
+  PBKDF2_ITERATIONS,
+  passwordHashIterations,
   requireSession,
   revokeSession,
   SESSION_COOKIE,
@@ -34,9 +36,24 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
       await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:u:${username}`, ...USER_LOGIN_LIMIT });
     }
     const account = username ? await driveState(env).getAccountWithSecret(username) : null;
-    const passwordOk = await verifyPassword(account?.passwordHash ?? null, password || 'invalid-password');
+    const storedIterations = passwordHashIterations(account?.passwordHash ?? null);
+    const bootstrapIterations = passwordHashIterations(env.ADMIN_PASSWORD_HASH);
+    const recoverBootstrapPassword =
+      account?.id === ADMIN_ACCOUNT_ID &&
+      storedIterations !== null &&
+      storedIterations !== PBKDF2_ITERATIONS &&
+      bootstrapIterations !== null &&
+      bootstrapIterations <= PBKDF2_ITERATIONS;
+    const passwordOk = await verifyPassword(
+      recoverBootstrapPassword ? env.ADMIN_PASSWORD_HASH : (account?.passwordHash ?? null),
+      password || 'invalid-password',
+    );
     if (!account || !passwordOk || account.status !== 'active') {
       throw new HttpError(401, 'INVALID_CREDENTIALS', '用户名或密码不正确');
+    }
+    // The bootstrap credential migrates legacy or unsupported administrator hashes.
+    if (recoverBootstrapPassword) {
+      await driveState(env).setAccountPassword(account.id, await hashPassword(password), account.mustChangePassword);
     }
     await driveState(env).updateLastLogin(account.id);
     const token = await createSession(env, account.id);

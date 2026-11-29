@@ -158,8 +158,7 @@ export class DriveState extends DurableObject<Env> {
       this.env.ADMIN_PASSWORD_HASH,
       seededAt,
     );
-    // The environment hash is only a bootstrap credential: once an account has
-    // its own hash, changes made through the account API are authoritative.
+    // The constructor only fills missing hashes; login migrates legacy administrator hashes.
     this.sql.exec(
       `UPDATE accounts SET password_hash = ? WHERE id = ? AND (password_hash IS NULL OR password_hash = '')`,
       this.env.ADMIN_PASSWORD_HASH,

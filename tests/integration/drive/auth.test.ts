@@ -113,7 +113,7 @@ describe('drive auth', () => {
 
     const cookie = await drive.login(username, password);
     const upgraded = await drive.accountHash(username);
-    expect(upgraded.hash).toMatch(/^pbkdf2-sha256:210000:/);
+    expect(upgraded.hash).toMatch(/^pbkdf2-sha256:100000:/);
     expect(upgraded.mustChangePassword).toBe(false);
 
     // The session created by the upgrading login is still valid.
@@ -195,6 +195,40 @@ describe('drive auth', () => {
     expect(browserList.status).toBe(200);
   });
 
+  it('rejects password hashes above the runtime PBKDF2 limit without failing the request', async () => {
+    const username = 'unsupported-hash-user';
+    const password = 'unsupported-hash-password-1';
+    await drive.seedSession({
+      id: 'unsupported-hash-user',
+      username,
+      role: 'member',
+      passwordHash: passwordHash(password, 210_000),
+      mustChangePassword: false,
+    });
+
+    const response = await drive.request('/api/admin/login', 401, {
+      method: 'POST',
+      data: { username, password },
+    });
+    expect((await response.json()).error).toBe('INVALID_CREDENTIALS');
+  });
+
+  it.each([10_000, 210_000])('recovers an administrator hash with %i iterations from the supported bootstrap hash', async (iterations) => {
+    await drive.seedSession({
+      id: 'owner',
+      username: 'admin',
+      role: 'administrator',
+      passwordHash: passwordHash('old-admin-password-1', iterations),
+      mustChangePassword: false,
+    });
+    await drive.restartDriveState();
+
+    const cookie = await drive.login();
+    const session = await (await drive.request('/api/admin/session', 200, { cookie })).json();
+    expect(session.authenticated).toBe(true);
+    expect((await drive.accountHash('admin')).hash).toMatch(/^pbkdf2-sha256:100000:/);
+  });
+
   it('returns 429 with Retry-After after repeated login attempts from one address', async () => {
     const ip = '198.51.100.7';
     for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -214,11 +248,18 @@ describe('drive auth', () => {
     expect((await limited.json()).error).toBe('RATE_LIMITED');
     expect(limited.headers.get('retry-after')).toBe('60');
 
-    // A different address is unaffected by the window.
+    // A different address and account are unaffected by the window.
+    await drive.seedSession({
+      id: 'rate-limit-user',
+      username: 'rate-limit-user',
+      role: 'member',
+      passwordHash: passwordHash(drive.password),
+      mustChangePassword: false,
+    });
     const otherIp = await drive.request('/api/admin/login', 200, {
       method: 'POST',
       ip: '198.51.100.8',
-      data: { username: 'admin', password: drive.password },
+      data: { username: 'rate-limit-user', password: drive.password },
     });
     expect(otherIp.headers.get('set-cookie')).toContain('md_session=');
   });

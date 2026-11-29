@@ -89,7 +89,7 @@
 - 私有空间根浏览游标绑定全部私有挂载的 `id/name/enabled/prefixRevision` 摘要，挂载集合变化返回 `400 BAD_CURSOR`，不会静默重复或漏项。
 - `PreviewDialog` 的网络/解析错误统一走 `errorMessage()` 中文兜底。
 - 空态统一使用 `EmptyState`（含 compact 变体）；`ConfirmDialog` busy 显示 spinner 和 `aria-busy`；管理 Dialog 和 `CopySecretDialog` 补 `aria-labelledby`/`aria-label`。
-- 密码哈希新写入 210,000 次迭代，旧哈希在成功登录后由 `createSession` 升级；`make-secrets.mjs` 同步生成 210,000 次哈希；改密接口按 IP + 账号限流。
+- 密码哈希新写入 100,000 次迭代，旧哈希在成功登录后由 `createSession` 升级；管理员账号的旧版或超限哈希可通过受支持的引导哈希在登录时恢复；`make-secrets.mjs` 同步生成 100,000 次哈希；改密接口按 IP + 账号限流。
 - 分享打开次数按 IP + 分享 10 分钟内只计一次；分享列表版本校验缓存 60 秒并按账号限流。
 - 公开 `/api/size` 匿名扫描限制 5 页，登录 20 页；匿名与登录使用不同缓存键。
 - 私有目录读取在受影响账号上等待 `recover()`；`private_cleanup` 增加 `retryAt`，失败项 1 小时后重试。
@@ -222,7 +222,7 @@
 | F-17 | 已修复 | 改密接口 IP + 账号双键限流 |
 | F-18 | 已修复 | 分享 views 同 IP + 分享 10 分钟去重 |
 | F-19 | 已修复 | `ARCHITECTURE.md` §4.1/§4.2 补私有搜索 |
-| F-20 | 已修复 | PBKDF2 210,000 + 渐进 rehash |
+| F-20 | 已修复 | PBKDF2 100,000（Workers 上限）+ 渐进 rehash；旧版或超限管理员哈希支持引导恢复 |
 | F-21 | 已修复 | 分享列表限流 + HEAD 结果缓存 60 秒 |
 | F-22 | 部分修复 | 见 P3-10：503 `BACKEND_SECRET_INVALID`，无自动重加密 |
 | F-23 | 已修复 | 匿名 `/api/size` 5 页 + 缓存键区分 audience |

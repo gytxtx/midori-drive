@@ -1,7 +1,7 @@
 # Local development values. Copy to .dev.vars and fill in real values.
 # Generate the hash and secrets with: node scripts/make-secrets.mjs
 ADMIN_USERNAME=admin
-ADMIN_PASSWORD_HASH=pbkdf2-sha256:210000:<salt-hex>:<hash-hex>
+ADMIN_PASSWORD_HASH=pbkdf2-sha256:100000:<salt-hex>:<hash-hex>
 SESSION_SECRET=<64-hex-chars>
 SITE_NAME=小绿网盘
 STORAGE_SECRET=<64-hex-chars>

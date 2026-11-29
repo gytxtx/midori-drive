@@ -12,9 +12,10 @@ export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
  * Iteration count for newly written hashes. The previous release used 10,000;
  * `parseHash` reads the count from every stored string, so old hashes keep
  * verifying after this changes. Bump deliberately (the hash string carries the
- * count) and keep it within what the login path can afford.
+ * count) and keep it within what the login path can afford. Workers Web Crypto
+ * rejects PBKDF2 iteration counts above 100,000.
  */
-const PBKDF2_ITERATIONS = 210_000;
+export const PBKDF2_ITERATIONS = 100_000;
 
 /**
  * Replacement hashes computed by `verifyPassword` for legacy iteration counts,
@@ -51,11 +52,18 @@ const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
   '/api/admin/sessions/revoke-others',
 ]);
 
-function parseHash(stored: string): { iterations: number; salt: Uint8Array; hash: Uint8Array } | null {
-  const [scheme, iterText, saltHex, hashHex] = stored.split(':');
-  if (scheme !== 'pbkdf2-sha256' || !saltHex || !hashHex) return null;
+export function passwordHashIterations(storedHash: string | null): number | null {
+  if (!storedHash) return null;
+  const [scheme, iterText, saltHex, hashHex, extra] = storedHash.split(':');
+  if (scheme !== 'pbkdf2-sha256' || !saltHex || !hashHex || extra !== undefined) return null;
   const iterations = Number(iterText);
-  if (!Number.isFinite(iterations) || iterations < 1) return null;
+  return Number.isSafeInteger(iterations) && iterations > 0 ? iterations : null;
+}
+
+function parseHash(stored: string): { iterations: number; salt: Uint8Array; hash: Uint8Array } | null {
+  const iterations = passwordHashIterations(stored);
+  if (iterations === null || iterations > PBKDF2_ITERATIONS) return null;
+  const [, , saltHex, hashHex] = stored.split(':');
   try {
     return { iterations, salt: hexToBytes(saltHex), hash: hexToBytes(hashHex) };
   } catch {

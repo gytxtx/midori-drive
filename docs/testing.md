@@ -1,7 +1,7 @@
 # 测试规范（Testing）
 
 > 适用于 `tests/**`、`scripts/*-selftest.mjs` 与 CI。新增测试前先读本文。
-> 当前计数为 2026-11-29 工作区实测；架构说明见 [ARCHITECTURE.md](../ARCHITECTURE.md)，当前问题见 [ISSUES.md](../ISSUES.md)。
+> 当前计数为 2026-11-30 工作区实测；架构说明见 [ARCHITECTURE.md](../ARCHITECTURE.md)，当前问题见 [ISSUES.md](../ISSUES.md)。
 
 ## 1. 分层
 
@@ -30,7 +30,7 @@ CI（`.github/workflows/ci.yml`）依次执行：`npm ci` → `npm run lint` →
 
 ### 2.1 密码限流用例
 
-`accounts.test.ts` 的「rate limits password changes by address and by account」会连续提交 15 次错误密码。密码哈希是 PBKDF2-SHA256 210,000 次迭代，因此该用例显式使用 30 秒超时；不要把它改回默认 5 秒，也不要通过降低迭代次数来提速。
+`accounts.test.ts` 的「rate limits password changes by address and by account」会连续提交 15 次错误密码。密码哈希是 PBKDF2-SHA256 100,000 次迭代，因此该用例显式使用 30 秒超时；不要把它改回默认 5 秒，也不要通过降低迭代次数来提速。
 
 ## 3. 目录
 
@@ -93,14 +93,14 @@ tests/
 
 ## 5. 当前覆盖与缺口
 
-实测（2026-11-29）：
+实测（2026-11-30）：
 
 | 项目 | 文件 | 用例 | 结果 |
 |---|---:|---:|---|
 | unit | 23 | 244 | ✅ |
-| integration | 14 | 71 | ✅ |
+| integration | 14 | 74 | ✅ |
 | web | 20 | 101 | ✅ |
-| Vitest 串联 | 57 | 416 | ✅ |
+| Vitest 串联 | 57 | 419 | ✅ |
 | backend 脚本 | 1 | 1 | ✅ |
 | S3 脚本 | 1 | 15 | ✅ |
 | drive 脚本 | 1 | 34 | ✅ |

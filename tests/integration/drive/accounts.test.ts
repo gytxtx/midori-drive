@@ -350,7 +350,7 @@ describe('drive accounts', () => {
       data: { currentPassword: 'wrong-password', newPassword: 'next-password-1' },
     });
     expect((await accountLimited.json()).error).toBe('RATE_LIMITED');
-    // PBKDF2 is intentionally expensive now (210k iterations), and this case
+    // PBKDF2 is intentionally expensive (100k iterations), and this case
     // performs fifteen failed verifications; the default 5s budget only holds
     // when the file runs alone.
   }, 30_000);

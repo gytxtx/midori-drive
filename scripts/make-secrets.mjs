@@ -7,7 +7,7 @@ const password = randomBytes(24).toString('base64url'); // 32 chars, ~192 bits
 const salt = randomBytes(16);
 // Must match `PBKDF2_ITERATIONS` in worker/auth.ts. Legacy 10k hashes still
 // verify and are upgraded on the next successful password login.
-const iterations = 210_000;
+const iterations = 100_000;
 const hash = pbkdf2Sync(password, salt, iterations, 32, 'sha256');
 const verifier = `pbkdf2-sha256:${iterations}:${salt.toString('hex')}:${hash.toString('hex')}`;
 const sessionSecret = randomBytes(32).toString('hex');

@@ -445,7 +445,7 @@ POST /api/admin/login
   → 更新 last_login_at，签发 HMAC session-v3 Cookie
 ```
 
-- 新哈希使用 210,000 次迭代；`parseHash` 从存储字符串读取迭代次数，旧哈希继续可用。
+- 新哈希使用 100,000 次迭代（Workers Web Crypto 上限）；`parseHash` 从存储字符串读取迭代次数，旧哈希继续可用。管理员账号的哈希迭代数不是当前值时，可使用受支持的 `ADMIN_PASSWORD_HASH` 在登录成功后迁移并升级；其他账号不使用引导凭据。
 - 升级只在登录成功且后续检查通过时落库；不保存明文，也不因失败登录改写凭据。
 - 临时密码登录后，`must_change_password = 1`；`requireSession()` 在服务端强制门禁（`requirePermission()` 也经过它），只放行 `/api/admin/password`、`/api/admin/session`、`/api/admin/logout`、`/api/admin/profile`、`/api/admin/sessions/revoke-others`，其他接口返回 `403 PASSWORD_CHANGE_REQUIRED`。前端跳转 `/account?force=1` 只是提示，不是唯一防线。
 
@@ -810,7 +810,7 @@ PUBLISH_QUEUE.cleanup(now)
 
 | 面 | 措施 |
 |---|---|
-| 认证 | PBKDF2-SHA256（新哈希 210,000 次，旧哈希登录后升级）；WebAuthn（ES256/RS256/Ed25519）；7 天服务端会话 |
+| 认证 | PBKDF2-SHA256（新哈希 100,000 次，旧哈希登录后升级）；WebAuthn（ES256/RS256/Ed25519）；7 天服务端会话 |
 | 授权 | 角色 → 权限位；每个私有/管理接口单独 `requirePermission`；临时密码只放行改密相关接口 |
 | CSRF | 所有写接口校验 `Origin`；Cookie `SameSite=Lax` |
 | 会话 | HMAC 签名 + 服务端 `sessions` 记录；登出删除当前会话；改密/重置/禁用按账号吊销会话 |
@@ -891,7 +891,7 @@ npm run build
 ### 9.5 运维注意
 
 - **SESSION_SECRET 轮换**会使登录会话、分享解锁 Cookie、旧版签名上传 token 和 WebAuthn challenge 失效。重新登录后可恢复仍有效的服务端上传会话。
-- **ADMIN_PASSWORD_HASH 修改**只在 `accounts.password_hash` 为空时作为 bootstrap 生效（`DriveState` 构造时补写）；运行期改 env 既不改变已有账号密码，也不会吊销会话。吊销会话请用 `/api/admin/password`（改密并保留当前会话）或 `/api/admin/sessions/revoke-others`；管理员重置成员密码会吊销该账号全部会话。
+- **ADMIN_PASSWORD_HASH 修改**只在 `accounts.password_hash` 为空时由 `DriveState` 构造时补写；对迭代数不是当前值的管理员账号，登录路由还会接受受支持的引导哈希，并在验证成功后把账号哈希迁移为当前格式。运行期改 env 不会直接改写其他账号密码，也不会吊销会话。吊销会话请用 `/api/admin/password`（改密并保留当前会话）或 `/api/admin/sessions/revoke-others`；管理员重置成员密码会吊销该账号全部会话。
 - **STORAGE_SECRET 轮换**会让已保存的 S3 凭证无法解密；需要在管理页重新录入所有 S3 凭证。
 - **DO schema 在构造函数中自建/ALTER**；新增字段需要兼容旧实例。
 - **未完成 multipart 上传**：每日 Cron 的 `UploadSessions.cleanup()` 分批 abort 过期/取消中的会话（每批 200、8 并发、20 秒预算；失败 1m → 5m → 30m → 2h → 6h 退避，8 次或过期/取消后 24 小时放弃）。放弃的会话、发布失败/重试/清理留下的 `uploadId` 都进入 `PUBLISH_QUEUE.multipart_aborts`，由 alarm 继续 abort。桶生命周期规则仍作为升级前签发的上传和跨存储写入中断的兜底。

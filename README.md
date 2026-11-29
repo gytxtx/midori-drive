@@ -17,7 +17,7 @@
 - **上传**：25 MiB 分片、单文件最多 10,000 片（约 244 GiB），创建后 6 小时内可续传；同一文件重复入队会被去重。取消/失败/过期的 multipart 会分批 abort，失败项进入持久化重试队列。
 - **分享**：单文件链接，支持密码、1/7/30 天有效期和撤销。移动文件不失效；覆盖或删除后旧链接失效。
 - **发布**：把私有文件后台复制到公开区，支持进度、失败重试和同后端服务端直拷。
-- **认证**：密码使用 PBKDF2-SHA256（新哈希 210,000 次迭代，旧哈希在成功登录后自动升级），通行密钥按账号分区，会话 7 天且可由服务端吊销。
+- **认证**：密码使用 PBKDF2-SHA256（新哈希 100,000 次迭代，旧哈希在成功登录后自动升级），通行密钥按账号分区，会话 7 天且可由服务端吊销。
 
 ## 技术栈
 
@@ -49,7 +49,7 @@ npm run dev -- --infer-origin-from-routes=false
 
 `--infer-origin-from-routes=false` 让 Worker 收到浏览器的本地请求来源，避免 Wrangler 按部署域名改写来源后触发登录和写操作的校验。详见 [Wrangler 本地开发命令](https://developers.cloudflare.com/workers/wrangler/commands/workers/#dev)。
 
-`make-secrets.mjs` 会写入并覆盖 `.dev.vars`，同时打印管理员明文密码、`SESSION_SECRET` 和 `STORAGE_SECRET`。脚本使用与运行时一致的 210,000 次 PBKDF2 迭代；旧实例的兼容哈希会在首次成功登录后自动升级。引导密码只在创建管理员账号时写入，之后请在「账号」页面改密。
+`make-secrets.mjs` 会写入并覆盖 `.dev.vars`，同时打印管理员明文密码、`SESSION_SECRET` 和 `STORAGE_SECRET`。脚本使用与运行时一致的 100,000 次 PBKDF2 迭代；旧实例的兼容哈希会在首次成功登录后自动升级。引导密码只在创建管理员账号时写入，之后请在「账号」页面改密。若管理员仍使用旧版或超限迭代次数的哈希，可重新生成受支持的 `ADMIN_PASSWORD_HASH`；管理员用引导密码首次登录后，数据库哈希会迁移为 100,000 次。
 
 开发前端时，保持 Worker 运行，在另一个终端执行：
 
@@ -93,7 +93,7 @@ npx wrangler kv namespace create AUTH
 
 | JSON 键 | 脚本输出字段 | 用途 |
 | --- | --- | --- |
-| `ADMIN_PASSWORD_HASH` | `verifier` | 初始化管理员的密码校验值；仅在账号密码为空时作为 bootstrap 写入。 |
+| `ADMIN_PASSWORD_HASH` | `verifier` | 初始化管理员的密码校验值；账号密码为空时作为 bootstrap 写入，也可在管理员使用旧版或超限哈希时用于登录迁移。 |
 | `SESSION_SECRET` | `sessionSecret` | 签名会话、分享解锁 Cookie 和其他应用令牌。 |
 | `STORAGE_SECRET` | `storageSecret` | 加密保存 S3 凭证。 |
 
