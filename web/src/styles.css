@@ -76,17 +76,16 @@ a {
 
 @media (prefers-reduced-motion: no-preference) {
   .skip-link {
-    transition: transform 160ms ease;
+    transition: transform var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-emphasized-decelerate);
   }
 
   .md-morph {
     transition:
-      border-radius 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
-      transform 0.25s cubic-bezier(0.2, 0, 0, 1),
-      background-color 0.16s ease,
-      border-color 0.16s ease,
-      box-shadow 0.16s ease,
-      color 0.16s ease;
+      transform var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-emphasized),
+      background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+      border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+      box-shadow var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+      color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
   }
 
   .md-morph:active {
@@ -94,13 +93,13 @@ a {
   }
 
   .md-fade-in {
-    animation: md-fade-in 0.22s cubic-bezier(0.2, 0, 0, 1);
+    animation: md-fade-in var(--md-sys-motion-duration-medium2) var(--md-sys-motion-easing-emphasized-decelerate) both;
   }
 
   @keyframes md-fade-in {
     from {
       opacity: 0;
-      transform: translateY(4px) scale(0.985);
+      transform: translateY(4px);
     }
     to {
       opacity: 1;

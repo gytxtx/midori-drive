@@ -46,6 +46,41 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "PingFang SC
 
 export const motionAllowed = '@media (prefers-reduced-motion: no-preference)';
 
+export const mdMotion = {
+  duration: {
+    short1: 50,
+    short2: 100,
+    short3: 150,
+    short4: 200,
+    medium1: 250,
+    medium2: 300,
+    medium3: 350,
+    medium4: 400,
+    long1: 450,
+    long2: 500,
+    long3: 550,
+    long4: 600,
+  },
+  easing: {
+    standard: 'cubic-bezier(0.2, 0, 0, 1)',
+    emphasized: 'cubic-bezier(0.2, 0, 0, 1)',
+    standardDecelerate: 'cubic-bezier(0, 0, 0, 1)',
+    standardAccelerate: 'cubic-bezier(0.3, 0, 1, 1)',
+    emphasizedDecelerate: 'cubic-bezier(0.05, 0.7, 0.1, 1)',
+    emphasizedAccelerate: 'cubic-bezier(0.3, 0, 0.8, 0.15)',
+  },
+} as const;
+
+export const mdFadeTransition = {
+  timeout: { enter: mdMotion.duration.medium2, exit: mdMotion.duration.short4 },
+  easing: { enter: mdMotion.easing.emphasizedDecelerate, exit: mdMotion.easing.emphasizedAccelerate },
+} as const;
+
+const mdMotionCssVars = Object.fromEntries([
+  ...Object.entries(mdMotion.duration).map(([name, value]) => [`--md-sys-motion-duration-${name}`, `${value}ms`]),
+  ...Object.entries(mdMotion.easing).map(([name, value]) => [`--md-sys-motion-easing-${kebab(name)}`, value]),
+]);
+
 export const mdSafeArea = {
   top: 'env(safe-area-inset-top, 0px)',
   right: 'env(safe-area-inset-right, 0px)',
@@ -111,6 +146,23 @@ export function applyScheme(mode: ColorMode): void {
 function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
   return createTheme({
     motion: { reducedMotion: 'system' },
+    transitions: {
+      duration: {
+        shortest: mdMotion.duration.short2,
+        shorter: mdMotion.duration.short3,
+        short: mdMotion.duration.short4,
+        standard: mdMotion.duration.medium2,
+        complex: mdMotion.duration.medium4,
+        enteringScreen: mdMotion.duration.medium2,
+        leavingScreen: mdMotion.duration.short4,
+      },
+      easing: {
+        easeInOut: mdMotion.easing.standard,
+        easeOut: mdMotion.easing.emphasizedDecelerate,
+        easeIn: mdMotion.easing.emphasizedAccelerate,
+        sharp: mdMotion.easing.emphasizedAccelerate,
+      },
+    },
     palette: {
       mode,
       primary: {
@@ -164,6 +216,7 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
+          ':root': mdMotionCssVars,
           body: {
             backgroundColor: mode === 'dark' ? c.surfaceContainerLowest : c.surface,
             color: c.onSurface,
@@ -215,7 +268,8 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
             '@media (pointer: coarse)': { minHeight: 44 },
             gap: 8,
             [motionAllowed]: {
-              transition: 'background-color 160ms ease, transform 140ms ease, border-color 160ms ease',
+              transition:
+                'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard), transform var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard), border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)',
               '&:active': { transform: 'scale(0.98)' },
             },
             variants: [

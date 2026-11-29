@@ -19,7 +19,7 @@ const crumbSx = {
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   textDecoration: 'none',
-  [motionAllowed]: { transition: 'background-color 160ms ease' },
+  [motionAllowed]: { transition: 'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)' },
   '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
 } as const;
 

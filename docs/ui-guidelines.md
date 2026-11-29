@@ -62,6 +62,7 @@
 - **圆角**：`mdRadius` 为 `panel 28px / card 24px / tile 22px / control 14px / badge 12px / pill 999px`。新增代码优先使用主题默认值；需要字面量时从 `theme.ts` 的 `mdRadius` 取，不要新增散落数值。
 - **间距**：以 8px 网格为主；`0.5` 的倍数可接受。避免 `0.35`、`0.85`、`1.15` 这类一次性数值。
 - **字号**：优先使用 MUI 变体（`h6`、`subtitle1`、`body2`、`caption`），不要在 `sx` 里重复写 `fontSize`。
+- **动效**：`theme.ts` 的 `mdMotion` 是经典 M3 duration/easing token 的唯一来源，同时映射到 MUI transitions 与 `--md-sys-motion-*`。状态反馈使用 short token；空间进入使用 medium2 + emphasized decelerate，退出使用 short4 + emphasized accelerate。组件优先用 MUI `Fade` 并展开 `mdFadeTransition`，不要新增散落时长、`ease` 或回弹曲线。
 - **主题色 meta**：`index.html` 的 `theme-color` 与 `m3.light.surface` 保持同源；由 `theme.ts` 在运行时更新。
 
 ## 6. 响应式与移动端
@@ -85,7 +86,7 @@
 - 动态结果（搜索条数、上传完成、删除结果）使用 `aria-live="polite"`；不要只依赖视觉提示。
 - 表单错误需与字段关联（`aria-invalid` + `aria-describedby` 或 `helperText`）。
 - 忙碌的 Dialog/按钮使用 `aria-busy`，并显示可感知的进度。
-- 尊重 `prefers-reduced-motion`；动画只用于 `md-morph` / `md-fade-in`。
+- 尊重 `prefers-reduced-motion`；CSS 动效包在 `motionAllowed` 内，MUI 动效由主题的 `motion.reducedMotion: 'system'` 自动归零，不要用 `disablePrefersReducedMotion` 绕过。
 - 跳过链接（skip link）保持在 Layout 顶部。
 
 ## 8. 状态与事件契约（不要改）

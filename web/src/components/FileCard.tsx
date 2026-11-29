@@ -225,7 +225,10 @@ export default function FileCard({
     color: selected ? 'var(--md-sys-color-on-secondary-container)' : 'text.primary',
     touchAction: 'manipulation',
     '@media (any-pointer: coarse)': { WebkitTouchCallout: 'none', userSelect: 'none' },
-    [motionAllowed]: { transition: 'background-color 150ms ease' },
+    [motionAllowed]: {
+      transition:
+        'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard), color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)',
+    },
     '&:hover': {
       bgcolor: selected
         ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'

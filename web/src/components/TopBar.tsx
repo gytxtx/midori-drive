@@ -157,7 +157,9 @@ export default function TopBar({ onOpenNav }: Props) {
                 bgcolor: mdSurface.elevated,
                 color: 'var(--md-sys-color-on-surface-variant)',
                 cursor: 'text',
-                [motionAllowed]: { transition: 'background-color 160ms ease' },
+                [motionAllowed]: {
+                  transition: 'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)',
+                },
                 '&:focus-within': {
                   bgcolor: mdSurface.highest,
                   outline: '2px solid var(--md-sys-color-primary)',

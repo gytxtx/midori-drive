@@ -801,7 +801,7 @@ PUBLISH_QUEUE.cleanup(now)
   - ≥md：固定侧栏 264px；顶栏 ≥md 70px、<md 64px；内容区自适应。
   - ≥lg：详情面板 316px 吸顶；<lg 改为 Dialog。
   - <md：侧栏变 Drawer（288px，最大 86vw）；底部导航固定（≥64px + safe-area）；网格 2 列；≥md 网格按可用宽度自适应列数。
-- **动效**：`md-morph`（圆角/缩放）、`md-fade-in`；`prefers-reduced-motion` 下关闭。
+- **动效**：`mdMotion` 统一经典 M3 duration/easing token，并映射到 MUI transitions 与 `--md-sys-motion-*`；`md-morph` 提供按压/状态反馈，`mdFadeTransition` 统一浮层进入/退出；`prefers-reduced-motion` 下关闭或归零。
 - **无障碍**：skip link、`aria-label`、`aria-current`、`aria-pressed`、focus-visible 轮廓、状态 role、键盘 Enter/Space 打开/选择；Dialog 用 `useId` + `aria-labelledby`；忙碌按钮显示 `CircularProgress` 和 `aria-busy`。
 - **主题模式**：提供 light / dark / system 三档；`system` 跟随 `prefers-color-scheme` 并写入 `md-mode`，未设置时默认 `system`。
 - 详细规则见 [界面规范](./docs/ui-guidelines.md)。

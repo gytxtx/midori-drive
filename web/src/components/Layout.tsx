@@ -74,7 +74,10 @@ function BottomIcon({ active, children }: { active: boolean; children: ReactNode
         placeItems: 'center',
         bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
         color: active ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
-        [motionAllowed]: { transition: 'background-color 160ms ease, color 160ms ease' },
+        [motionAllowed]: {
+          transition:
+            'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard), color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)',
+        },
       }}
     >
       {children}

@@ -70,7 +70,10 @@ const navSx = (active: boolean) => ({
     lineHeight: 1.25,
     fontWeight: active ? 600 : 500,
   },
-  [motionAllowed]: { transition: 'background-color 160ms ease, color 160ms ease' },
+  [motionAllowed]: {
+    transition:
+      'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard), color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)',
+  },
   '&:hover': {
     bgcolor: active
       ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
@@ -210,7 +213,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
           borderRadius: 999,
           textDecoration: 'none',
           color: 'inherit',
-          [motionAllowed]: { transition: 'background-color 160ms ease' },
+          [motionAllowed]: { transition: 'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)' },
           '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
         }}
       >
