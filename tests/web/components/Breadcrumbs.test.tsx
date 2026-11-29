@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import type { Space } from '@/types';
 
@@ -47,6 +47,22 @@ describe('Breadcrumbs navigation', () => {
     await waitFor(() => expect(screen.getByText('middle')).toHaveFocus());
     expect(screen.getByText('middle')).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByText('leaf')).not.toBeInTheDocument();
+  });
+
+  it('scrolls the current crumb into view without scrolling the page through focus', async () => {
+    const user = userEvent.setup();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    scrollIntoView.mockClear();
+    renderCrumbs('/browse/A/B/C');
+
+    await user.click(screen.getByRole('link', { name: 'B' }));
+
+    const currentCrumb = await screen.findByText('B');
+    await waitFor(() => expect(currentCrumb).toHaveFocus());
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    focus.mockRestore();
   });
 
   it('returns to the root and focuses the root crumb', async () => {

@@ -34,3 +34,7 @@ if (!window.ResizeObserver) {
 if (!window.scrollTo) {
   Object.defineProperty(window, 'scrollTo', { writable: true, value: vi.fn() });
 }
+
+if (!HTMLElement.prototype.scrollIntoView) {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, writable: true, value: vi.fn() });
+}

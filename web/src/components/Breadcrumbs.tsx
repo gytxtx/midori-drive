@@ -38,7 +38,10 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
   useEffect(() => {
     if (previousScope.current === scope) return;
     previousScope.current = scope;
-    currentCrumb.current?.focus();
+    const crumb = currentCrumb.current;
+    if (!crumb) return;
+    crumb.focus({ preventScroll: true });
+    crumb.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [scope]);
   const parts = path ? path.split('/').filter(Boolean) : [];
   // Pull the first crumb into the nav's reserved gutter so its label lines up with the content below.
