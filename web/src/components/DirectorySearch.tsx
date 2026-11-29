@@ -78,7 +78,7 @@ export default function DirectorySearch({
   }
 
   return (
-    <Box sx={{ px: { xs: 0, md: 2 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 2.5 } }}>
+    <Box sx={{ px: { xs: 0, md: 3 }, pt: { xs: 0, md: 1.5 }, pb: { xs: 'calc(88px + env(safe-area-inset-bottom))', md: 2.5 } }}>
       <Box
         component="section"
         aria-labelledby="search-results-title"
@@ -87,7 +87,6 @@ export default function DirectorySearch({
           minHeight: { xs: 'calc(100dvh - 148px)', md: 'calc(100dvh - 96px)' },
           borderRadius: { xs: 0, md: mdRadius.panel },
           bgcolor: mdSurface.pane,
-          border: { md: '1px solid var(--md-sys-color-outline-variant)' },
         }}
       >
         <Stack spacing={2}>
@@ -161,7 +160,6 @@ export default function DirectorySearch({
                         component={Link}
                         to={browseUrl(parentPath(file.path), space, accountId)}
                         size="small"
-                        variant="outlined"
                         startIcon={<FolderOpenOutlinedIcon fontSize="small" />}
                       >
                         所在目录
@@ -170,7 +168,7 @@ export default function DirectorySearch({
                         component="a"
                         href={fileUrl(file.path, false, space, accountId)}
                         size="small"
-                        variant="outlined"
+                        variant="tonal"
                         startIcon={<DownloadRoundedIcon fontSize="small" />}
                       >
                         下载

@@ -22,7 +22,7 @@ export default function PageHeader({ title, subtitle, badge, actions }: PageHead
     >
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-          <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '1.5rem', sm: '1.875rem' } }}>
+          <Typography component="h1" variant="h4" sx={{ typography: { xs: 'h5', sm: 'h4' }, minWidth: 0, overflowWrap: 'anywhere' }}>
             {title}
           </Typography>
           {badge}

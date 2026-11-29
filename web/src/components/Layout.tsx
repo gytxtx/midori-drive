@@ -187,8 +187,7 @@ export default function Layout() {
           bottom: 0,
           height: 'auto',
           zIndex: mdLayer.bottomNav,
-          bgcolor: mdSurface.card,
-          borderTop: '1px solid var(--md-sys-color-outline-variant)',
+          bgcolor: mdSurface.elevated,
           pb: 'env(safe-area-inset-bottom)',
         }}
       >

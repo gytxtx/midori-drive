@@ -48,10 +48,8 @@ function Row({ label, value }: { label: string; value: string }) {
       sx={{
         display: 'flex',
         gap: 2,
-        py: 1.15,
-        borderBottom: '1px solid var(--md-sys-color-outline-variant)',
-        fontSize: '0.84375rem',
-        '&:last-of-type': { borderBottom: 0 },
+        py: 1,
+        typography: 'body2',
       }}
     >
       <Box component="span" sx={{ color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}>

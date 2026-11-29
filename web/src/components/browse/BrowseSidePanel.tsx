@@ -42,7 +42,6 @@ export default function BrowseSidePanel({ open, stacked, ...details }: BrowseSid
             maxHeight: 'calc(100dvh - 104px)',
             overflowY: 'auto',
             borderRadius: mdRadius.panel,
-            border: '1px solid var(--md-sys-color-outline-variant)',
             scrollbarWidth: 'none',
             bgcolor: mdSurface.pane,
           }}

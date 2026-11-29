@@ -421,7 +421,6 @@ export default function Sidebar({ total, privateTotal, onNavigate, onClose }: Pr
             py: 1.5,
             borderRadius: '18px',
             bgcolor: 'var(--md-sys-color-surface-container)',
-            border: '1px solid var(--md-sys-color-outline-variant)',
           }}
         >
           {hasQuota && (

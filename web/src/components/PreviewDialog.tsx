@@ -282,9 +282,8 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
     zIndex: 4,
     width: 44,
     height: 44,
-    bgcolor: 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 86%, transparent)',
-    border: '1px solid var(--md-sys-color-outline-variant)',
-    backdropFilter: 'blur(6px)',
+    bgcolor: 'var(--md-sys-color-surface-container-high)',
+    boxShadow: 1,
     '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-highest)' },
   } as const;
 
@@ -318,7 +317,6 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           gap: 1.5,
           px: { xs: 1.5, sm: 2.5 },
           py: 1.5,
-          borderBottom: '1px solid var(--md-sys-color-outline-variant)',
           bgcolor: 'var(--md-sys-color-surface-container)',
           flexWrap: 'wrap',
         }}
@@ -336,24 +334,21 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
           {isCsv && text !== null && (
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<TableChartOutlinedIcon />}
-              onClick={() => setTableView((current) => !current)}
-            >
+            <Button size="small" startIcon={<TableChartOutlinedIcon />} onClick={() => setTableView((current) => !current)}>
               {tableView ? '原文' : '表格'}
             </Button>
           )}
           {copyUrl && (
-            <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={copyLink}>
+            <Button size="small" startIcon={<ContentCopyRoundedIcon />} onClick={copyLink}>
               {copied ? '已复制' : '复制链接'}
             </Button>
           )}
           {actions}
-          <Button size="small" variant="contained" startIcon={<DownloadRoundedIcon />} href={downloadUrl} download>
-            下载
-          </Button>
+          {downloadUrl && (
+            <Button size="small" variant="contained" startIcon={<DownloadRoundedIcon />} href={downloadUrl} download>
+              下载
+            </Button>
+          )}
           <Tooltip title="关闭 (Esc)">
             <IconButton onClick={onClose} aria-label="关闭预览" size="small">
               <CloseRoundedIcon />

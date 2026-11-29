@@ -1,7 +1,7 @@
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
-import { Box, Tab, Tabs } from '@mui/material';
+import { Tab, Tabs } from '@mui/material';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { hasPermission, useSession } from '../session';
@@ -32,38 +32,36 @@ export default function AdminShell({ title, subtitle, actions, children }: Admin
     <PageContainer>
       <PageHeader title={title} subtitle={subtitle} actions={actions} />
 
-      <Box sx={{ borderBottom: '1px solid var(--md-sys-color-outline-variant)' }}>
-        <Tabs value={currentTab} variant="scrollable" scrollButtons="auto" aria-label="管理后台导航">
+      <Tabs value={currentTab} variant="scrollable" scrollButtons="auto" aria-label="管理后台导航">
+        <Tab
+          value="/admin"
+          label="概览"
+          icon={<DashboardOutlinedIcon fontSize="small" />}
+          iconPosition="start"
+          component={Link}
+          to="/admin"
+        />
+        {canAccounts && (
           <Tab
-            value="/admin"
-            label="概览"
-            icon={<DashboardOutlinedIcon fontSize="small" />}
+            value="/admin/users"
+            label="账号与邀请"
+            icon={<GroupOutlinedIcon fontSize="small" />}
             iconPosition="start"
             component={Link}
-            to="/admin"
+            to="/admin/users"
           />
-          {canAccounts && (
-            <Tab
-              value="/admin/users"
-              label="账号与邀请"
-              icon={<GroupOutlinedIcon fontSize="small" />}
-              iconPosition="start"
-              component={Link}
-              to="/admin/users"
-            />
-          )}
-          {canStorage && (
-            <Tab
-              value="/admin/storage"
-              label="存储与挂载"
-              icon={<StorageOutlinedIcon fontSize="small" />}
-              iconPosition="start"
-              component={Link}
-              to="/admin/storage"
-            />
-          )}
-        </Tabs>
-      </Box>
+        )}
+        {canStorage && (
+          <Tab
+            value="/admin/storage"
+            label="存储与挂载"
+            icon={<StorageOutlinedIcon fontSize="small" />}
+            iconPosition="start"
+            component={Link}
+            to="/admin/storage"
+          />
+        )}
+      </Tabs>
 
       {children}
     </PageContainer>

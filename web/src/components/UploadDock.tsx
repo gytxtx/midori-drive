@@ -64,7 +64,7 @@ export default function UploadDock() {
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !busy) setHidden(true);
       }}
-      elevation={0}
+      elevation={8}
       className="md-fade-in"
       sx={{
         position: 'fixed',
@@ -76,8 +76,6 @@ export default function UploadDock() {
         borderRadius: mdRadius.card,
         overflow: 'hidden',
         bgcolor: mdSurface.elevated,
-        border: '1px solid var(--md-sys-color-outline-variant)',
-        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.2)',
       }}
     >
       <Box
@@ -138,8 +136,6 @@ export default function UploadDock() {
                     alignItems: 'center',
                     gap: 1,
                     py: 1,
-                    borderBottom: '1px solid var(--md-sys-color-outline-variant)',
-                    '&:last-of-type': { borderBottom: 0 },
                   }}
                 >
                   <Box sx={{ flex: 1, minWidth: 0 }}>

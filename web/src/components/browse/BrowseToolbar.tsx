@@ -13,6 +13,7 @@ import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded';
 import { Box, Button, Divider, IconButton, Menu, MenuItem, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material';
 import { useState } from 'react';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
+import { mdRadius, mdSurface } from '../../theme';
 import type { ViewMode } from '../FileCard';
 
 export const BROWSE_FILTERS: { key: FilterKey; label: string }[] = [
@@ -90,25 +91,33 @@ export default function BrowseToolbar({
             if (next) onFilterChange(next);
           }}
           aria-label="按类型筛选"
-          sx={{ display: { xs: 'none', md: 'flex' }, gap: 0.75, flexWrap: 'wrap', flex: '1 1 280px', py: 0.25 }}
+          sx={{
+            display: { xs: 'none', md: 'flex' },
+            gap: 1,
+            flexWrap: 'wrap',
+            flex: '1 1 280px',
+            '&& .MuiToggleButtonGroup-grouped': {
+              m: 0,
+              border: 0,
+              borderRadius: mdRadius.badge,
+              minHeight: 32,
+              px: 1.5,
+              py: 0.5,
+              fontSize: '0.875rem',
+              fontWeight: 500,
+              whiteSpace: 'nowrap',
+              '@media (pointer: coarse)': { minHeight: 44 },
+              '&:not(.Mui-selected)': {
+                bgcolor: mdSurface.card,
+                '&:hover': { bgcolor: mdSurface.elevated },
+              },
+            },
+          }}
         >
           {BROWSE_FILTERS.map((item) => {
             const active = filter === item.key;
             return (
-              <ToggleButton
-                key={item.key}
-                value={item.key}
-                sx={{
-                  height: 34,
-                  minHeight: 34,
-                  px: 1.75,
-                  flexShrink: 0,
-                  borderColor: active ? 'transparent' : 'var(--md-sys-color-outline-variant)',
-                  fontSize: '0.8125rem',
-                  fontWeight: active ? 600 : 500,
-                  whiteSpace: 'nowrap',
-                }}
-              >
+              <ToggleButton key={item.key} value={item.key}>
                 {active && <CheckRoundedIcon sx={{ fontSize: 16 }} />}
                 {item.label}
               </ToggleButton>
@@ -135,7 +144,14 @@ export default function BrowseToolbar({
               新建
             </Button>
           )}
-          <Button size="small" variant="outlined" startIcon={<TuneRoundedIcon />} aria-haspopup="dialog" onClick={onOpenMobileOptions}>
+          <Button
+            size="small"
+            variant="tonal"
+            startIcon={<TuneRoundedIcon />}
+            aria-haspopup="dialog"
+            onClick={onOpenMobileOptions}
+            sx={{ minHeight: 44 }}
+          >
             {BROWSE_FILTERS.find(({ key }) => key === filter)?.label} / {SORT_LABELS[sort]}
           </Button>
         </Box>
@@ -143,7 +159,7 @@ export default function BrowseToolbar({
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0, ml: 'auto' }}>
           <Button
             size="small"
-            variant="outlined"
+            variant="text"
             onClick={(event) => setSortAnchor(event.currentTarget)}
             aria-label={`排序：${SORT_LABELS[sort]}，${order === 'asc' ? '升序' : '降序'}`}
             aria-haspopup="menu"
@@ -151,13 +167,10 @@ export default function BrowseToolbar({
             endIcon={order === 'asc' ? <ArrowUpwardRoundedIcon /> : <ArrowDownwardRoundedIcon />}
             sx={{
               display: { xs: 'none', md: 'inline-flex' },
-              height: 36,
               minHeight: 36,
+              '@media (pointer: coarse)': { minHeight: 44 },
               px: 1.75,
-              bgcolor: 'var(--md-sys-color-surface-container)',
-              color: 'var(--md-sys-color-on-surface)',
-              fontSize: '0.8125rem',
-              fontWeight: 500,
+              color: 'text.secondary',
               flexShrink: 0,
               '& svg': { fontSize: 16 },
             }}
@@ -178,15 +191,11 @@ export default function BrowseToolbar({
               '& .MuiToggleButton-root': {
                 width: 48,
                 minWidth: 48,
-                height: 36,
-                minHeight: 36,
+                minHeight: { xs: 44, md: 36 },
+                '@media (pointer: coarse)': { minHeight: 44 },
                 px: 0,
-                gap: 0.35,
-                borderColor: 'var(--md-sys-color-outline-variant)',
+                gap: 0.5,
               },
-              '& .MuiToggleButton-root:first-of-type': { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
-              '& .MuiToggleButton-root:last-of-type': { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
-              '& .MuiToggleButton-root:not(:first-of-type)': { ml: -1 },
             }}
           >
             <ToggleButton value="list" aria-label="列表视图">

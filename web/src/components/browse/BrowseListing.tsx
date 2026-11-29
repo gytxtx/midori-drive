@@ -1,7 +1,7 @@
-import { Box, Button, Skeleton, Typography } from '@mui/material';
+import { Box, Button, Skeleton, Typography, useMediaQuery } from '@mui/material';
 import type { ReactNode } from 'react';
 import { entryKey } from '../../browse-directory';
-import { mdRadius } from '../../theme';
+import { mdRadius, mdSurface } from '../../theme';
 import type { Entry, Space } from '../../types';
 import FileCard, { type ViewMode } from '../FileCard';
 import { BrowseEmptyState } from './BrowseEmptyState';
@@ -65,6 +65,7 @@ export default function BrowseListing({
   onClearFilters,
   onLoadMore,
 }: BrowseListingProps) {
+  const touchPointer = useMediaQuery('(pointer: coarse)', { noSsr: true });
   const folders = entries.filter((entry) => entry.type === 'folder');
   const files = entries.filter((entry) => entry.type === 'file');
   const showMore = privateSpace ? Boolean(cursor) : matchedCount > displayLimit;
@@ -78,6 +79,7 @@ export default function BrowseListing({
       view={cardView}
       selected={selected.has(entryKey(entry))}
       selectionMode={selected.size > 0}
+      touchSelection={touchPointer}
       onOpen={() => onOpen(entry)}
       onToggleSelect={() => onToggleSelect(entryKey(entry))}
       onOpenMenu={(anchorEl) => onOpenMenu(entry, anchorEl)}
@@ -127,10 +129,10 @@ export default function BrowseListing({
               gap: 1.5,
               px: 1.25,
               py: 1,
-              color: 'var(--md-sys-color-on-surface-variant)',
-              fontSize: 12,
-              fontWeight: 600,
-              borderBottom: '1px solid var(--md-sys-color-outline-variant)',
+              color: 'text.secondary',
+              typography: 'subtitle2',
+              borderRadius: mdRadius.badge,
+              bgcolor: mdSurface.card,
               mb: 0.5,
             }}
           >

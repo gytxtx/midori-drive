@@ -1,10 +1,15 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import FileCard from '@/components/FileCard';
 import type { Entry } from '@/types';
 
-function renderCard(entry: Entry, view: 'grid' | 'list' = 'grid') {
+function renderCard(
+  entry: Entry,
+  view: 'grid' | 'list',
+  selection?: Partial<Pick<ComponentProps<typeof FileCard>, 'selected' | 'selectionMode' | 'touchSelection'>>,
+) {
   const onOpen = vi.fn();
   const onToggleSelect = vi.fn();
   const onOpenMenu = vi.fn();
@@ -21,36 +26,36 @@ function renderCard(entry: Entry, view: 'grid' | 'list' = 'grid') {
       onToggleSelect={onToggleSelect}
       onOpenMenu={onOpenMenu}
       onContextMenu={onContextMenu}
+      {...selection}
     />,
   );
   return { onOpen, onToggleSelect, onOpenMenu, onContextMenu };
 }
 
 const file: Entry = { type: 'file', name: 'report.txt', size: 12, modified: '2026-01-01T00:00:00Z', contentType: 'text/plain' };
+const folder: Entry = { type: 'folder', name: 'archive' };
+const touch = { pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0, clientX: 20, clientY: 20 };
 
-describe('FileCard', () => {
-  it.each(['grid', 'list'] as const)('keeps open, select, and menu as independent controls in %s view', async (view) => {
+describe.each(['grid', 'list'] as const)('FileCard in %s view', (view) => {
+  it('opens the desktop entry and its menu independently', async () => {
     const user = userEvent.setup();
     const { onOpen, onToggleSelect, onOpenMenu } = renderCard(file, view);
 
     const open = screen.getByRole('button', { name: '打开文件 report.txt' });
     expect(open).not.toHaveAttribute('aria-pressed');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     await user.click(open);
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onToggleSelect).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('checkbox', { name: '选择 report.txt' }));
-    expect(onToggleSelect).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'report.txt 更多操作' }));
     expect(onOpenMenu).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('opens with Enter and selects with Space using native button behavior', async () => {
+  it('opens a desktop entry with Enter and Space', async () => {
     const user = userEvent.setup();
-    const { onOpen, onToggleSelect } = renderCard(file);
+    const { onOpen, onToggleSelect } = renderCard(file, view);
 
     screen.getByRole('button', { name: '打开文件 report.txt' }).focus();
     await user.keyboard('{Enter}');
@@ -63,10 +68,72 @@ describe('FileCard', () => {
 
   it('opens the context menu with Shift+F10', async () => {
     const user = userEvent.setup();
-    const { onContextMenu } = renderCard(file);
+    const { onContextMenu } = renderCard(file, view);
 
     screen.getByRole('button', { name: '打开文件 report.txt' }).focus();
     await user.keyboard('{Shift>}{F10}{/Shift}');
     expect(onContextMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([file, folder])('exposes a selected desktop entry without rendering a checkbox for $name', (entry) => {
+    renderCard(entry, view, { selected: true, selectionMode: true });
+
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    const openLabel = `${entry.type === 'folder' ? '打开文件夹' : '打开文件'} ${entry.name}`;
+    expect(screen.getByRole('button', { name: openLabel })).toHaveAccessibleDescription('已选中');
+  });
+
+  it('hides the file checkbox before touch selection mode and long-presses without opening the file', () => {
+    vi.useFakeTimers();
+    try {
+      const { onOpen, onToggleSelect, onContextMenu } = renderCard(file, view, { touchSelection: true });
+      const tile = screen.getByRole('button', { name: '打开文件 report.txt' });
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+      fireEvent.pointerDown(tile, touch);
+      vi.advanceTimersByTime(500);
+      fireEvent.contextMenu(tile);
+      fireEvent.pointerUp(tile, touch);
+      fireEvent.click(tile, { detail: 1 });
+
+      expect(onToggleSelect).toHaveBeenCalledTimes(1);
+      expect(onContextMenu).not.toHaveBeenCalled();
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { entry: file, selected: true },
+    { entry: folder, selected: false },
+  ])('shows a checkbox and toggles $entry.name in touch selection mode', async ({ entry, selected }) => {
+    const user = userEvent.setup();
+    const { onOpen, onToggleSelect } = renderCard(entry, view, { touchSelection: true, selectionMode: true, selected });
+
+    const tile = screen.getByRole('button', { name: entry.name, pressed: selected });
+    const checkbox = screen.getByRole('checkbox', { name: `${selected ? '取消选择' : '选择'} ${entry.name}` });
+    expect(checkbox).toHaveProperty('checked', selected);
+    await user.click(checkbox);
+    await user.click(tile);
+    expect(onToggleSelect).toHaveBeenCalledTimes(2);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending touch selection when the finger moves', () => {
+    vi.useFakeTimers();
+    try {
+      const { onToggleSelect } = renderCard(folder, view, { touchSelection: true });
+      const tile = screen.getByRole('button', { name: '打开文件夹 archive' });
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+      fireEvent.pointerDown(tile, touch);
+      fireEvent.pointerMove(tile, { ...touch, clientY: 40 });
+      vi.advanceTimersByTime(500);
+
+      expect(onToggleSelect).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

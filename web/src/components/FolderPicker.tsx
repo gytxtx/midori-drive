@@ -83,7 +83,6 @@ export default function FolderPicker({
           mt: 1,
           borderRadius: '14px',
           bgcolor: 'var(--md-sys-color-surface-container)',
-          border: '1px solid var(--md-sys-color-outline-variant)',
           '& .MuiListItemButton-root': {
             borderRadius: '10px',
             mx: 0.5,

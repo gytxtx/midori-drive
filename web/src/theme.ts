@@ -2,6 +2,12 @@ import { alpha, createTheme, type Theme } from '@mui/material/styles';
 import { createContext, useContext } from 'react';
 import { type M3Scheme, m3 } from './m3';
 
+declare module '@mui/material/Button' {
+  interface ButtonPropsVariantOverrides {
+    tonal: true;
+  }
+}
+
 export type ColorMode = 'light' | 'dark';
 export type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -101,17 +107,18 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         main: c.primary,
         contrastText: c.onPrimary,
         light: c.primaryContainer,
-        dark: c.primaryContainer,
+        dark: c.primary,
       },
       secondary: {
         main: c.secondary,
         contrastText: c.onSecondary,
         light: c.secondaryContainer,
-        dark: c.secondaryContainer,
+        dark: c.secondary,
       },
       error: {
         main: c.error,
         contrastText: c.onError,
+        dark: c.error,
       },
       background: {
         default: mode === 'dark' ? c.surfaceContainerLowest : c.surface,
@@ -133,16 +140,16 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
     shape: { borderRadius: 14 },
     typography: {
       fontFamily: FONT,
-      h4: { fontSize: '1.875rem', lineHeight: 1.24, fontWeight: 600, letterSpacing: '-0.015em' },
-      h5: { fontSize: '1.375rem', lineHeight: 1.3, fontWeight: 600, letterSpacing: '-0.01em' },
-      h6: { fontSize: '1.125rem', lineHeight: 1.35, fontWeight: 600 },
-      subtitle1: { fontSize: '1rem', lineHeight: 1.5, fontWeight: 500 },
-      subtitle2: { fontSize: '0.875rem', lineHeight: 1.43, fontWeight: 600 },
-      body1: { fontSize: '0.9375rem', lineHeight: 1.55 },
-      body2: { fontSize: '0.875rem', lineHeight: 1.45 },
-      button: { fontSize: '0.875rem', lineHeight: 1.4, fontWeight: 500, textTransform: 'none' },
-      caption: { fontSize: '0.75rem', lineHeight: 1.35 },
-      overline: { fontSize: 11, lineHeight: '16px', letterSpacing: '0.5px', fontWeight: 600 },
+      h4: { fontSize: '2rem', lineHeight: 1.25, fontWeight: 400, letterSpacing: 0 },
+      h5: { fontSize: '1.5rem', lineHeight: 4 / 3, fontWeight: 400, letterSpacing: 0 },
+      h6: { fontSize: '1.375rem', lineHeight: 14 / 11, fontWeight: 400, letterSpacing: 0 },
+      subtitle1: { fontSize: '1rem', lineHeight: 1.5, fontWeight: 500, letterSpacing: '0.15px' },
+      subtitle2: { fontSize: '0.875rem', lineHeight: 10 / 7, fontWeight: 500, letterSpacing: '0.1px' },
+      body1: { fontSize: '1rem', lineHeight: 1.5, letterSpacing: '0.5px' },
+      body2: { fontSize: '0.875rem', lineHeight: 10 / 7, letterSpacing: '0.25px' },
+      button: { fontSize: '0.875rem', lineHeight: 10 / 7, fontWeight: 500, letterSpacing: '0.1px', textTransform: 'none' },
+      caption: { fontSize: '0.75rem', lineHeight: 4 / 3, letterSpacing: '0.4px' },
+      overline: { fontSize: '0.6875rem', lineHeight: 16 / 11, letterSpacing: '0.5px', fontWeight: 500 },
     },
     components: {
       MuiCssBaseline: {
@@ -177,7 +184,6 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           root: {
             backgroundColor: c.surfaceContainerLow,
             backgroundImage: 'none',
-            borderBottom: `1px solid ${c.outlineVariant}`,
           },
         },
       },
@@ -193,16 +199,28 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: {
-            borderRadius: 999,
-            paddingInline: 18,
-            minHeight: 38,
+            borderRadius: mdRadius.pill,
+            paddingInline: 20,
+            minHeight: 40,
             '@media (pointer: coarse)': { minHeight: 44 },
             gap: 8,
-            lineHeight: 1.25,
             [motionAllowed]: {
               transition: 'background-color 160ms ease, transform 140ms ease, border-color 160ms ease',
               '&:active': { transform: 'scale(0.98)' },
             },
+            variants: [
+              {
+                props: { variant: 'tonal' },
+                style: {
+                  backgroundColor: c.secondaryContainer,
+                  color: c.onSecondaryContainer,
+                  '&:hover': {
+                    backgroundColor: `color-mix(in srgb, ${c.onSecondaryContainer} 8%, ${c.secondaryContainer})`,
+                  },
+                  '&.Mui-disabled': { backgroundColor: alpha(c.onSurface, 0.12) },
+                },
+              },
+            ],
           },
           sizeSmall: {
             minHeight: 32,
@@ -223,9 +241,13 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           },
           contained: {
             boxShadow: 'none',
-            '&:hover': { boxShadow: 'none' },
+            '&:hover': {
+              boxShadow: 'none',
+              backgroundColor: 'color-mix(in srgb, currentColor 8%, var(--variant-containedBg))',
+            },
+            '&.Mui-focusVisible': { outlineColor: 'currentColor' },
           },
-          outlined: { borderColor: c.outlineVariant },
+          outlined: { borderColor: c.outline },
           text: { paddingInline: 12 },
         },
       },
@@ -233,10 +255,9 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         defaultProps: { elevation: 0 },
         styleOverrides: {
           root: {
-            borderRadius: 24,
+            borderRadius: mdRadius.card,
             backgroundImage: 'none',
             backgroundColor: c.surfaceContainerLow,
-            border: `1px solid ${alpha(c.outlineVariant, 0.55)}`,
           },
         },
       },
@@ -257,24 +278,25 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiDialog: {
         styleOverrides: {
-          paper: {
-            borderRadius: 28,
+          paper: ({ theme }) => ({
+            borderRadius: mdRadius.panel,
             backgroundColor: c.surfaceContainerHigh,
             backgroundImage: 'none',
-            border: `1px solid ${alpha(c.outlineVariant, 0.5)}`,
-          },
+            boxShadow: theme.shadows[8],
+          }),
           paperFullScreen: {
             borderRadius: 0,
-            border: 'none',
+            boxShadow: 'none',
           },
         },
       },
       MuiDialogTitle: {
         styleOverrides: {
           root: {
-            fontSize: '1.25rem',
-            fontWeight: 600,
-            padding: '22px 24px 10px',
+            fontSize: '1.5rem',
+            lineHeight: 4 / 3,
+            fontWeight: 400,
+            padding: '24px 24px 12px',
             overflowWrap: 'anywhere',
           },
         },
@@ -290,9 +312,9 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
-            borderRadius: 14,
-            '& .MuiOutlinedInput-notchedOutline': { borderColor: c.outlineVariant },
-            '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: c.outline },
+            borderRadius: mdRadius.control,
+            '&:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': { borderColor: c.outline },
+            '&:hover:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': { borderColor: c.onSurface },
           },
         },
       },
@@ -308,13 +330,12 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiMenu: {
         styleOverrides: {
-          paper: {
-            borderRadius: 18,
-            border: `1px solid ${alpha(c.outlineVariant, 0.8)}`,
+          paper: ({ theme }) => ({
+            borderRadius: mdRadius.badge,
             backgroundColor: c.surfaceContainerHigh,
             backgroundImage: 'none',
-            boxShadow: mode === 'dark' ? '0 12px 32px rgba(0,0,0,0.45)' : '0 10px 28px rgba(0,0,0,0.12)',
-          },
+            boxShadow: theme.shadows[8],
+          }),
           list: { padding: 6 },
         },
       },
@@ -322,7 +343,7 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         styleOverrides: {
           root: {
             borderRadius: 12,
-            minHeight: 40,
+            minHeight: 44,
             gap: 10,
             fontSize: '0.875rem',
             lineHeight: 1.25,
@@ -376,7 +397,7 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiTabs: {
         styleOverrides: {
-          root: { minHeight: 44 },
+          root: { minHeight: 48 },
           indicator: {
             height: 3,
             borderRadius: '3px 3px 0 0',
@@ -386,7 +407,7 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       MuiTab: {
         styleOverrides: {
           root: {
-            minHeight: 44,
+            minHeight: 48,
             minWidth: 'auto',
             gap: 8,
             lineHeight: 1.25,

@@ -21,7 +21,6 @@ export default function ReadmePanel({ content, title }: { content: string; title
         p: { xs: 2, sm: 3 },
         borderRadius: mdRadius.card,
         bgcolor: mdSurface.card,
-        border: '1px solid var(--md-sys-color-outline-variant)',
       }}
     >
       <Stack direction="row" spacing={1} sx={{ mb: 1.5, alignItems: 'center' }}>

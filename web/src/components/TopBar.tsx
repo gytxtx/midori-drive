@@ -121,7 +121,6 @@ export default function TopBar({ onOpenNav }: Props) {
           zIndex: mdLayer.topBar,
           height: { xs: 64, md: 70 },
           bgcolor: mdSurface.canvas,
-          borderBottom: 0,
           flexShrink: 0,
         }}
       >
@@ -152,14 +151,14 @@ export default function TopBar({ onOpenNav }: Props) {
                 minWidth: 0,
                 maxWidth: 720,
                 borderRadius: 999,
-                bgcolor: 'var(--md-sys-color-surface-container-high)',
+                bgcolor: mdSurface.elevated,
                 color: 'var(--md-sys-color-on-surface-variant)',
                 cursor: 'text',
-                border: '1px solid transparent',
-                [motionAllowed]: { transition: 'background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease' },
+                [motionAllowed]: { transition: 'background-color 160ms ease' },
                 '&:focus-within': {
-                  bgcolor: 'var(--md-sys-color-surface-container-highest)',
-                  borderColor: 'var(--md-sys-color-primary)',
+                  bgcolor: mdSurface.highest,
+                  outline: '2px solid var(--md-sys-color-primary)',
+                  outlineOffset: -2,
                 },
               }}
             >

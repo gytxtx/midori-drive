@@ -13,14 +13,20 @@ const crumbSx = {
   py: 0.75,
   borderRadius: 999,
   color: 'var(--md-sys-color-on-surface-variant)',
-  fontSize: { xs: '1rem', md: '1.125rem' },
-  lineHeight: 1.4,
+  typography: 'body2',
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   textDecoration: 'none',
   [motionAllowed]: { transition: 'background-color 160ms ease' },
   '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
+} as const;
+
+const currentCrumbSx = {
+  ...crumbSx,
+  typography: 'h6',
+  color: 'text.primary',
+  '&:hover': { bgcolor: 'transparent' },
 } as const;
 
 export default function Breadcrumbs({ path, space, accountId }: { path: string; space: Space; accountId?: string }) {
@@ -44,6 +50,7 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
         display: 'flex',
         alignItems: 'center',
         gap: 0.25,
+        minWidth: 0,
         overflowX: 'auto',
         minHeight: 40,
         mx: -1.5,
@@ -53,7 +60,7 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
       }}
     >
       {parts.length === 0 ? (
-        <Box component="span" aria-current="page" sx={{ ...firstCrumbSx, color: 'text.primary', fontWeight: 500 }}>
+        <Box component="span" aria-current="page" sx={{ ...currentCrumbSx, ml: -1.5 }}>
           {label}
         </Box>
       ) : (
@@ -66,7 +73,7 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
         const last = index === parts.length - 1;
 
         return last ? (
-          <Box key={target} component="span" aria-current="page" sx={{ ...crumbSx, color: 'text.primary', fontWeight: 500 }} title={part}>
+          <Box key={target} component="span" aria-current="page" sx={currentCrumbSx} title={part}>
             {part}
           </Box>
         ) : (
