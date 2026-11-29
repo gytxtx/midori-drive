@@ -13,7 +13,7 @@ const crumbSx = {
   py: 0.75,
   borderRadius: 999,
   color: 'var(--md-sys-color-on-surface-variant)',
-  typography: 'body2',
+  typography: 'h6',
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -24,7 +24,6 @@ const crumbSx = {
 
 const currentCrumbSx = {
   ...crumbSx,
-  typography: 'h6',
   color: 'text.primary',
   '&:hover': { bgcolor: 'transparent' },
 } as const;
