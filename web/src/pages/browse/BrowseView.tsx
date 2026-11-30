@@ -130,12 +130,12 @@ export default function BrowseView({
           previous: previewIndex > 0 ? () => dialogs.openPreview(previewFiles[previewIndex - 1]) : undefined,
           next: previewIndex + 1 < previewFiles.length ? () => dialogs.openPreview(previewFiles[previewIndex + 1]) : undefined,
         };
+  const canMoveEntry = (entry: Entry) =>
+    privateSpace && canManage && (entry.type === 'folder' ? !isMountEntry(entry) : Boolean(entry.version));
   const canMoveSelection =
-    privateSpace &&
-    canManage &&
     selectedEntries.length > 0 &&
     selectedEntries.length <= MAX_BULK_ACTIONS &&
-    selectedEntries.every((entry) => entry.type === 'file' && entry.version);
+    selectedEntries.every((entry) => (selectedEntries.length === 1 || entry.type === 'file') && canMoveEntry(entry));
   const canDeleteSelection = canManage && selectedEntries.length > 0 && selectedEntries.every((entry) => !isMountEntry(entry));
   const hasSelection = selectedEntries.length > 0;
 
@@ -176,7 +176,7 @@ export default function BrowseView({
       onOpen={actions.openEntry}
       onDownload={actions.downloadEntry}
       onInfo={dialogs.openInfo}
-      onMove={() => dialogs.openMove(selectedEntries as FileEntry[])}
+      onMove={() => dialogs.openMove(selectedEntries)}
       onDelete={() => requestDelete(selectedEntries)}
     />
   );
@@ -372,7 +372,7 @@ export default function BrowseView({
             requestDelete(items);
           }}
           onCopyLink={(entry) => void actions.copyLink(entry)}
-          onShare={canShare ? actions.shareFile : undefined}
+          onShare={canShare ? actions.shareEntry : undefined}
           onPublish={canPublish ? actions.publishFile : undefined}
         />
       </Box>
@@ -387,16 +387,14 @@ export default function BrowseView({
         contextMenu={dialogs.contextMenu}
         selected={selected}
         contextMenuCanDelete={Boolean(dialogs.contextMenu && canManage && !isMountEntry(dialogs.contextMenu.entry))}
-        contextMenuCanShare={Boolean(canShare && dialogs.contextMenu?.entry.type === 'file')}
+        contextMenuCanShare={Boolean(canShare && dialogs.contextMenu && !isMountEntry(dialogs.contextMenu.entry))}
         contextMenuCanPublish={Boolean(canPublish && dialogs.contextMenu?.entry.type === 'file')}
-        contextMenuCanMove={Boolean(
-          privateSpace && canManage && dialogs.contextMenu?.entry.type === 'file' && dialogs.contextMenu.entry.version,
-        )}
+        contextMenuCanMove={Boolean(dialogs.contextMenu && canMoveEntry(dialogs.contextMenu.entry))}
         preview={dialogs.preview}
         adjacentPreview={adjacentPreview}
         shareTarget={dialogs.shareTarget}
         publishTarget={dialogs.publishTarget}
-        moveFiles={dialogs.moveFiles}
+        moveEntries={dialogs.moveEntries}
         pendingDelete={dialogs.pendingDelete?.entries ?? null}
         deleting={dialogs.deleting}
         mkdirOpen={dialogs.mkdirOpen}
@@ -408,7 +406,7 @@ export default function BrowseView({
         onOpen={actions.openEntry}
         onDownload={actions.downloadEntry}
         onCopyLink={(entry) => void actions.copyLink(entry)}
-        onShare={actions.shareFile}
+        onShare={actions.shareEntry}
         onPublish={actions.publishFile}
         onMove={dialogs.openMove}
         onToggleSelect={(entry) => selection.toggleSelect(entryKey(entry), touchPointer)}
@@ -425,7 +423,7 @@ export default function BrowseView({
         onMoved={() => {
           dialogs.closeMove();
           clearSelection();
-          dialogs.setSnack({ message: '文件位置已更新', severity: 'success' });
+          dialogs.setSnack({ message: '位置已更新', severity: 'success' });
           actions.reload();
         }}
         onPublishQueued={() => {

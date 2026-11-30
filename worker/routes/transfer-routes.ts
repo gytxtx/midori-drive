@@ -3,7 +3,7 @@ import { quotaExceeded } from '../accounts';
 import { assertOrigin, requirePermission } from '../auth';
 import { driveState } from '../drive-state';
 import { HttpError, json } from '../http';
-import { MAX_PARTS, PART_SIZE } from '../limits';
+import { encoder, MAX_PARTS, PART_SIZE } from '../limits';
 import {
   catalogMountPath,
   logicalCatalogPath,
@@ -13,7 +13,7 @@ import {
   ROOT_MOUNT_NAME,
   splitMountPath,
 } from '../mounts';
-import { assertObjectName, keyFor, normalizeRel, parentRel } from '../paths';
+import { assertObjectName, baseName, keyFor, MAX_KEY_BYTES, normalizeRel, parentRel } from '../paths';
 import { publishQueue } from '../publish';
 import { abortMultipart, deleteEntry, makeFolder, uploadPart } from '../r2';
 import { readJson, requireMethod } from '../request';
@@ -196,10 +196,16 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
     assertOrigin(request, env);
     const account = await requirePermission(request, env, 'private:manage');
     const owner = await resolvePrivateOwner(env, account, url);
-    const { files, folder } = await readJson<{ files?: Array<{ path?: string; version?: string; name?: string }>; folder?: string }>(
-      request,
-    );
-    if (!Array.isArray(files) || !files.length || files.length > 100 || typeof folder !== 'string') {
+    type MoveItem = { path?: string; name?: string; version?: string };
+    const { files, directory, folder } = await readJson<{ files?: MoveItem[]; directory?: MoveItem; folder?: string }>(request);
+    const items = directory === undefined ? files : [directory];
+    if (
+      typeof folder !== 'string' ||
+      (directory !== undefined && (!directory || files !== undefined)) ||
+      !Array.isArray(items) ||
+      !items.length ||
+      items.length > 100
+    ) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
     const dir = normalizeRel(folder);
@@ -209,23 +215,41 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
         ? new Set((await driveState(env).listMounts('private', true)).map(({ name }) => name))
         : new Set<string>();
     const prefix = mountKeyPrefix(mount, owner.username);
-    const moves = files.map((file) => {
-      if (
-        typeof file?.path !== 'string' ||
-        typeof file.version !== 'string' ||
-        !file.version ||
-        (file.name !== undefined && typeof file.name !== 'string')
-      )
+    const resolveMove = (item: MoveItem) => {
+      if (typeof item?.path !== 'string' || (item.name !== undefined && typeof item.name !== 'string')) {
         throw new HttpError(400, 'BAD_REQUEST');
-      const source = normalizeRel(file.path);
+      }
+      const source = normalizeRel(item.path);
       if (!source) throw new HttpError(400, 'BAD_PATH');
       const sourceRel = mountRelativePath(mount.name, source);
       if (!sourceRel || reserved.has(splitMountPath(source)?.mountName ?? '')) {
         throw new HttpError(400, 'CROSS_MOUNT_MOVE', '暂不支持跨存储位置移动。');
       }
-      const name = file.name === undefined ? source.slice(source.lastIndexOf('/') + 1) : assertObjectName(file.name);
+      const name = item.name === undefined ? baseName(source) : assertObjectName(item.name);
       const destination = destinationFolder ? `${destinationFolder}/${name}` : name;
       if (!dir && reserved.has(name)) throw new HttpError(409, 'ALREADY_EXISTS', '该路径已用于其他挂载。');
+      return { sourceRel, destination };
+    };
+    const state = driveState(env);
+    if (directory) {
+      const { sourceRel, destination } = resolveMove(directory);
+      const key = keyFor(prefix, destination, true);
+      const result = await state.movePrivateDirectory(
+        owner.id,
+        {
+          source: catalogMountPath(mount.name, sourceRel),
+          destination: catalogMountPath(mount.name, destination),
+          availableSuffixBytes: MAX_KEY_BYTES - encoder.encode(key).byteLength + 1,
+        },
+        mount.id,
+        mount.prefixRevision,
+      );
+      if (result !== 'OK') throw new HttpError(result === 'FOLDER_NOT_FOUND' ? 404 : 409, result);
+      return json({ ok: true });
+    }
+    const moves = items.map((file) => {
+      if (typeof file?.version !== 'string' || !file.version) throw new HttpError(400, 'BAD_REQUEST');
+      const { sourceRel, destination } = resolveMove(file);
       keyFor(prefix, destination);
       return {
         source: catalogMountPath(mount.name, sourceRel),
@@ -239,7 +263,7 @@ export async function handleTransferRoutes(c: RouteContext): Promise<Response | 
     ) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
-    const result = await driveState(env).movePrivateFiles(owner.id, moves, mount.id, mount.prefixRevision);
+    const result = await state.movePrivateFiles(owner.id, moves, mount.id, mount.prefixRevision);
     if (result !== 'OK') throw new HttpError(result === 'FOLDER_NOT_FOUND' ? 404 : 409, result);
     return json({ ok: true });
   }

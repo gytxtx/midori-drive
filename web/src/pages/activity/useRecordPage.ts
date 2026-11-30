@@ -18,7 +18,8 @@ export function useRecordPage<T extends { cursor: number | null }>(endpoint: str
     let timer: number | undefined;
     const load = async () => {
       try {
-        const next = await api<T>(before === null ? endpoint : `${endpoint}?before=${before}`, { signal: controller.signal });
+        const url = before === null ? endpoint : `${endpoint}${endpoint.includes('?') ? '&' : '?'}before=${before}`;
+        const next = await api<T>(url, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setResult({ before, page: next });
         setFailedRevision(undefined);

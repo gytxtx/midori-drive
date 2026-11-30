@@ -25,9 +25,9 @@ interface BrowseOverlaysProps {
   contextMenuCanMove: boolean;
   preview: FileEntry | null;
   adjacentPreview: { previous?: () => void; next?: () => void } | undefined;
-  shareTarget: { file: FileEntry; path: string } | null;
+  shareTarget: { entry: Entry; path: string } | null;
   publishTarget: { file: FileEntry; path: string } | null;
-  moveFiles: FileEntry[] | null;
+  moveEntries: Entry[] | null;
   pendingDelete: Entry[] | null;
   deleting: boolean;
   mkdirOpen: boolean;
@@ -39,9 +39,9 @@ interface BrowseOverlaysProps {
   onOpen: (entry: Entry) => void;
   onDownload: (entry: Entry) => void;
   onCopyLink: (entry: Entry) => void;
-  onShare: (file: FileEntry) => void;
+  onShare: (entry: Entry) => void;
   onPublish: (file: FileEntry) => void;
-  onMove: (files: FileEntry[]) => void;
+  onMove: (entries: Entry[]) => void;
   onToggleSelect: (entry: Entry) => void;
   onInfo: (entry: Entry) => void;
   onDelete: (entry: Entry) => void;
@@ -77,7 +77,7 @@ export default function BrowseOverlays({
   adjacentPreview,
   shareTarget,
   publishTarget,
-  moveFiles,
+  moveEntries,
   pendingDelete,
   deleting,
   mkdirOpen,
@@ -156,7 +156,7 @@ export default function BrowseOverlays({
 
       {canShare && shareTarget && <ShareDialog {...shareTarget} onClose={onCloseShare} />}
 
-      {privateSpace && canManage && moveFiles && <MoveDialog path={path} files={moveFiles} onClose={onCloseMove} onMoved={onMoved} />}
+      {privateSpace && canManage && moveEntries && <MoveDialog path={path} entries={moveEntries} onClose={onCloseMove} onMoved={onMoved} />}
 
       {canPublish && publishTarget && <PublishDialog {...publishTarget} onClose={onClosePublish} onQueued={onPublishQueued} />}
 
@@ -171,6 +171,7 @@ export default function BrowseOverlays({
       />
 
       <DeleteConfirmDialog
+        space={space}
         entries={canManage ? pendingDelete : null}
         deleting={deleting}
         onClose={onCloseDelete}

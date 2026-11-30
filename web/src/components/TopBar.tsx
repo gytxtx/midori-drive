@@ -44,6 +44,7 @@ function pageHeading(pathname: string, siteName: string): string {
   if (pathname.startsWith('/admin')) return '管理控制台';
   if (pathname === '/account') return '个人账号与安全';
   if (pathname === '/shortcuts') return '收藏与最近';
+  if (pathname === '/trash') return '回收站';
   if (pathname === '/shares') return '我的分享';
   if (pathname === '/publish') return '发布任务';
   return siteName;

@@ -44,6 +44,24 @@ describe('SharePage', () => {
     expect(screen.getByText('正在读取分享信息…')).toBeInTheDocument();
   });
 
+  it('browses a shared directory and downloads from the share endpoint', async () => {
+    const user = userEvent.setup();
+    mocks.api
+      .mockResolvedValueOnce({ directory: { name: '资料' } })
+      .mockResolvedValueOnce({ entries: [{ type: 'folder', name: 'nested' }], cursor: null })
+      .mockResolvedValueOnce({ entries: [{ type: 'file', name: 'notes.txt', size: 12 }], cursor: null });
+
+    render(<SharePage />);
+    expect(await screen.findByRole('heading', { name: '资料' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: '打开文件夹 nested' }));
+    expect(await screen.findByRole('link', { name: '下载 notes.txt' })).toHaveAttribute(
+      'href',
+      '/api/v1/shares/abc123/content?path=nested%2Fnotes.txt',
+    );
+    expect(screen.getByRole('button', { name: '上一级' })).toBeInTheDocument();
+    expect(mocks.api).toHaveBeenLastCalledWith('/api/v1/shares/abc123/entries?path=nested', expect.anything());
+  });
+
   it('explains when the share link is unavailable', async () => {
     mocks.api.mockRejectedValue(new ApiError(404, 'SHARE_NOT_FOUND'));
 

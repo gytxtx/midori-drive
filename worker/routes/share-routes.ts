@@ -6,15 +6,17 @@ import { LIST_LIMIT, LOGIN_LIMIT } from '../limits';
 import { normalizeRel } from '../paths';
 import { enforceLimit } from '../ratelimit';
 import { limitFile, readJson, recordCursor, requireMethod } from '../request';
-import { createShare, isRecordId, listShares, openShare, unlockShare } from '../shares';
+import { createShare, downloadShare, isRecordId, listDirectoryShare, listShares, openShare, unlockShare } from '../shares';
 import type { RouteContext } from './context';
 
+const noIndex = { 'x-robots-tag': 'noindex, nofollow' };
+
 export async function handleShareRoutes(c: RouteContext): Promise<Response | null> {
-  const { request, env, pathname } = c;
+  const { request, env, pathname, url } = c;
 
   if (pathname.startsWith(`${apiRoutes.shares}/`)) {
     const [id, resource, ...rest] = pathname.slice(`${apiRoutes.shares}/`.length).split('/');
-    if (rest.length || !isRecordId(id) || (resource !== undefined && resource !== 'content' && resource !== 'unlock')) {
+    if (rest.length || !isRecordId(id) || (resource !== undefined && !['content', 'entries', 'unlock'].includes(resource))) {
       throw new HttpError(404, 'LINK_UNAVAILABLE');
     }
     if (resource === 'unlock') {
@@ -29,7 +31,12 @@ export async function handleShareRoutes(c: RouteContext): Promise<Response | nul
     if (resource === 'content') {
       requireMethod(request, ['GET', 'HEAD']);
       await limitFile(request, env, c.ip);
-      return openShare(env, id, request, true);
+      return downloadShare(env, id, request, url.searchParams.get('path'));
+    }
+    if (resource === 'entries') {
+      requireMethod(request, ['GET']);
+      await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
+      return json(await listDirectoryShare(env, id, request, url.searchParams), { headers: noIndex });
     }
     if (request.method === 'DELETE') {
       assertOrigin(request, env);
@@ -45,7 +52,7 @@ export async function handleShareRoutes(c: RouteContext): Promise<Response | nul
     }
     requireMethod(request, ['GET']);
     await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
-    return json({ file: await openShare(env, id, request) }, { headers: { 'x-robots-tag': 'noindex, nofollow' } });
+    return json(await openShare(env, id, request), { headers: noIndex });
   }
 
   if (pathname === apiRoutes.shares) {
@@ -56,19 +63,21 @@ export async function handleShareRoutes(c: RouteContext): Promise<Response | nul
       return json<SharePage>(await listShares(env, recordCursor(c.url), account));
     }
     assertOrigin(request, env);
-    const body = await readJson<{ path?: string; version?: string; days?: number; password?: string }>(request);
-    const path = normalizeRel(String(body.path ?? ''));
+    const body = await readJson<{ kind?: string; path?: string; version?: string; days?: number; password?: string }>(request);
+    const path = typeof body.path === 'string' ? normalizeRel(body.path) : '';
     const days = body.days ?? 7;
     if (
       !path ||
-      typeof body.version !== 'string' ||
-      !body.version ||
+      (body.kind !== undefined && body.kind !== 'file' && body.kind !== 'directory') ||
       ![1, 7, 30].includes(days) ||
       (body.password !== undefined && (typeof body.password !== 'string' || body.password.length > 128))
     ) {
       throw new HttpError(400, 'BAD_REQUEST');
     }
-    return json(await createShare(env, account.id, path, body.version, days, account.id, account.username, body.password), { status: 201 });
+    const input = { path, days, password: body.password };
+    if (body.kind === 'directory') return json(await createShare(env, account, { ...input, kind: 'directory' }), { status: 201 });
+    if (typeof body.version !== 'string' || !body.version) throw new HttpError(400, 'BAD_REQUEST');
+    return json(await createShare(env, account, { ...input, version: body.version }), { status: 201 });
   }
 
   return null;

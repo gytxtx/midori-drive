@@ -38,8 +38,8 @@ export function fileUrl(path: string, inline = false, space: Space = 'public', a
   return withAccount(`${apiRoutes.file(space, encodePath(path))}${inline ? '?inline=1' : ''}`, accountId);
 }
 
-export function shareContentUrl(id: string): string {
-  return `${apiRoutes.share(id)}/content`;
+export function shareContentUrl(id: string, path?: string): string {
+  return `${apiRoutes.share(id)}/content${path ? `?path=${encodeURIComponent(path)}` : ''}`;
 }
 
 export function joinPath(base: string, name: string): string {

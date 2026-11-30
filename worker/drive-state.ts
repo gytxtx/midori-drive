@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { AccountRole } from '../shared/access';
+import type { RestoreTrashInput, TrashPage } from '../shared/api';
 import type { BrowseOptions, EntryPosition } from '../shared/browse';
 import { type Account, type AccountStatus, type AccountWithSecret, ADMIN_ACCOUNT_ID, addAccountColumn } from './accounts';
 import { decryptBackendSecret, encryptBackendSecret } from './backend-secrets';
@@ -16,6 +17,7 @@ import {
   catalogMountPath,
   ensurePrefix,
   LEGACY_PRIVATE_MOUNT_ID,
+  logicalCatalogPath,
   logicalMountPath,
   type MountInput,
   type MountRecord,
@@ -24,7 +26,8 @@ import {
   ROOT_MOUNT_NAME,
   splitMountPath,
 } from './mounts';
-import { PrivateCatalog, type PrivateCursor, type PrivateMove, type PrivateUpload } from './private-catalog';
+import { baseName, keyFor, normalizeRel, parentRel } from './paths';
+import { PrivateCatalog, type PrivateCursor, type PrivateDirectoryMove, type PrivateMove, type PrivateUpload } from './private-catalog';
 import { ensureColumn } from './sql';
 import {
   backendConfig,
@@ -45,6 +48,8 @@ export type ShareRecord = {
   ownerId: string;
   path: string;
   objectKey: string | null;
+  directoryId: string | null;
+  directoryPath?: string | null;
   mountId: string;
   version: string;
   createdAt: number;
@@ -60,7 +65,11 @@ export type ShareRecord = {
 export type AccountUsage = { bytes: number; files: number };
 export type AccountSummary = Account & { createdAt: number; lastLoginAt: number | null; usage: AccountUsage };
 const ACCOUNT_FILES = `SELECT ownerId, size FROM private_entries WHERE type = 'file'
-  UNION ALL SELECT ownerId, size FROM private_inactive_entries WHERE type = 'file'`;
+  UNION ALL SELECT ownerId, size FROM private_inactive_entries WHERE type = 'file'
+  UNION ALL SELECT ownerId, size FROM private_trash`;
+const SHARE_DIRECTORY_JOIN = `LEFT JOIN private_entries AS directory
+  ON shares.directoryId IS NOT NULL AND directory.ownerId = shares.ownerId AND directory.mountId = shares.mountId
+  AND directory.directoryId = shares.directoryId AND directory.type = 'folder'`;
 
 /**
  * F-15: a private browse cursor at the space root spans every named mount, not
@@ -102,6 +111,9 @@ const ROOT_SHORTCUTS = `path <> '' AND NOT EXISTS (
   SELECT 1 FROM mounts WHERE mounts.space = folder_shortcuts.space
   AND mounts.name = substr(folder_shortcuts.path, 1, instr(folder_shortcuts.path || '/', '/') - 1)
 )`;
+const MERGE_SHORTCUT_TIMESTAMPS = `ON CONFLICT (accountId, space, path) DO UPDATE SET
+  starredAt = NULLIF(MAX(COALESCE(starredAt, 0), COALESCE(excluded.starredAt, 0)), 0),
+  visitedAt = NULLIF(MAX(COALESCE(visitedAt, 0), COALESCE(excluded.visitedAt, 0)), 0)`;
 type PrivateImportCursor = {
   typ: 'private-import';
   mountId: string;
@@ -200,6 +212,7 @@ export class DriveState extends DurableObject<Env> {
     }
     if (!shareColumns.has('passwordProof')) this.sql.exec('ALTER TABLE shares ADD COLUMN passwordProof TEXT');
     if (!shareColumns.has('views')) this.sql.exec('ALTER TABLE shares ADD COLUMN views INTEGER NOT NULL DEFAULT 0');
+    if (!shareColumns.has('directoryId')) this.sql.exec('ALTER TABLE shares ADD COLUMN directoryId TEXT');
     ensureColumn(this.sql, 'shares', 'ownerId', `TEXT NOT NULL DEFAULT '${ADMIN_ACCOUNT_ID}'`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS shares_path ON shares (path)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS shares_owner ON shares (ownerId, seq)');
@@ -249,7 +262,12 @@ export class DriveState extends DurableObject<Env> {
   }
 
   findUploadSession(resumeKey: string) {
-    return this.uploads.find(resumeKey, Date.now());
+    const session = this.uploads.find(resumeKey, Date.now());
+    return this.currentUploadDirectory(session?.target.privateUpload) ? session : null;
+  }
+
+  private currentUploadDirectory(upload: Omit<PrivateUpload, 'objectKey'> | undefined): boolean {
+    return !upload || this.files.uploadDirectoryRevision(upload.ownerId, upload.mountId, upload.path) === (upload.directoryRevision ?? 0);
   }
 
   createUploadSession(input: NewUploadSession, mountName: string) {
@@ -259,7 +277,8 @@ export class DriveState extends DurableObject<Env> {
       !mount.writable ||
       mount.backendId !== input.backendId ||
       mount.name !== mountName ||
-      mount.prefixRevision !== input.target.prefixRevision
+      mount.prefixRevision !== input.target.prefixRevision ||
+      !this.currentUploadDirectory(input.target.privateUpload)
     )
       return null;
     return this.uploads.create(input);
@@ -759,7 +778,7 @@ export class DriveState extends DurableObject<Env> {
     );
   }
 
-  async deleteBackend(id: string): Promise<'OK' | 'IN_USE' | 'NOT_FOUND'> {
+  async deleteBackend(id: string): Promise<'OK' | 'IN_USE' | 'TRASH_IN_USE' | 'NOT_FOUND'> {
     return this.files.runExclusive(() =>
       this.ctx.storage.transactionSync(() => {
         if (!this.backendView(id)) return 'NOT_FOUND';
@@ -770,6 +789,13 @@ export class DriveState extends DurableObject<Env> {
           )
           .toArray();
         if (mounts.some((mount) => mount.enabled) || this.uploads.hasActiveForBackend(id)) return 'IN_USE';
+        if (
+          this.sql
+            .exec('SELECT 1 FROM private_trash JOIN mounts ON mounts.id = private_trash.mountId WHERE mounts.backendId = ? LIMIT 1', id)
+            .toArray().length
+        ) {
+          return 'TRASH_IN_USE' as const;
+        }
         for (const mount of mounts) this.deleteMountRecord(mount.id, mount);
         this.deleteBackendRecord(id);
         return 'OK';
@@ -780,6 +806,7 @@ export class DriveState extends DurableObject<Env> {
   private deleteMountRecord(id: string, mount?: Pick<MountRecord, 'space' | 'name'>): void {
     this.sql.exec('DELETE FROM private_entries WHERE mountId = ?', id);
     this.sql.exec('DELETE FROM private_inactive_entries WHERE mountId = ?', id);
+    this.sql.exec('DELETE FROM private_directory_moves WHERE mountId = ?', id);
     this.sql.exec('DELETE FROM private_pending WHERE mountId = ?', id);
     this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ?', id);
     this.sql.exec('DELETE FROM shares WHERE mountId = ?', id);
@@ -895,7 +922,12 @@ export class DriveState extends DurableObject<Env> {
       .exec<{ rootPrefix: string; kind: BackendKind; config: string }>(
         `SELECT mounts.rootPrefix, backends.kind, backends.config
        FROM mounts JOIN backends ON backends.id = mounts.backendId
+       WHERE (? IS NULL OR mounts.id <> ?)
+       UNION SELECT private_trash.rootPrefix, backends.kind, backends.config
+       FROM private_trash JOIN mounts ON mounts.id = private_trash.mountId JOIN backends ON backends.id = mounts.backendId
        WHERE (? IS NULL OR mounts.id <> ?)`,
+        excludeId ?? null,
+        excludeId ?? null,
         excludeId ?? null,
         excludeId ?? null,
       )
@@ -921,7 +953,9 @@ export class DriveState extends DurableObject<Env> {
            UNION ALL SELECT 1 FROM private_inactive_entries WHERE mountId = ?
            UNION ALL SELECT 1 FROM private_pending WHERE mountId = ?
            UNION ALL SELECT 1 FROM private_cleanup WHERE mountId = ?
+           UNION ALL SELECT 1 FROM private_trash WHERE mountId = ?
            LIMIT 1`,
+                id,
                 id,
                 id,
                 id,
@@ -1129,9 +1163,7 @@ export class DriveState extends DurableObject<Env> {
       if (reserved?.has(splitMountPath(rel)?.mountName ?? '')) continue;
       this.sql.exec(
         `INSERT INTO folder_shortcuts (accountId, space, path, starredAt, visitedAt) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (accountId, space, path) DO UPDATE SET
-           starredAt = NULLIF(MAX(COALESCE(starredAt, 0), COALESCE(excluded.starredAt, 0)), 0),
-           visitedAt = NULLIF(MAX(COALESCE(visitedAt, 0), COALESCE(excluded.visitedAt, 0)), 0)`,
+         ${MERGE_SHORTCUT_TIMESTAMPS}`,
         shortcut.accountId,
         row.space,
         logicalMountPath(name, rel),
@@ -1288,7 +1320,9 @@ export class DriveState extends DurableObject<Env> {
       folder: this.files.hasFolder(ownerId, path),
       parentFile: this.files.hasFileAncestor(ownerId, path),
       owner: this.files.objectOwner(ownerId, mountId, key),
+      inTrash: this.files.trashReservesKey(mountId, key),
       exceedsQuota: size - (file?.size ?? 0) > this.remainingQuota(ownerId),
+      directoryRevision: this.files.uploadDirectoryRevision(ownerId, mountId, path),
     };
   }
 
@@ -1309,6 +1343,43 @@ export class DriveState extends DurableObject<Env> {
       mountId,
       prefixRevision,
     );
+  }
+
+  movePrivateDirectory(ownerId: string, move: PrivateDirectoryMove, mountId: string, prefixRevision: number) {
+    const { source, destination } = move;
+    return this.files.moveDirectory(ownerId, move, mountId, prefixRevision, () => {
+      const oldPath = logicalCatalogPath(source);
+      const newPath = logicalCatalogPath(destination);
+      // Recheck both paths after queued mount changes, including newly reserved names under the root mount.
+      if (this.locatePath('private', oldPath)?.mount.id !== mountId || this.locatePath('private', newPath)?.mount.id !== mountId) {
+        return false;
+      }
+      this.sql.exec(
+        `UPDATE shares SET path = ? || substr(path, length(?) + 1)
+         WHERE ownerId = ? AND mountId = ? AND path >= ? AND path < ?
+           AND EXISTS (SELECT 1 FROM private_entries AS file
+             WHERE file.ownerId = shares.ownerId AND file.mountId = shares.mountId AND file.path = shares.path
+               AND file.type = 'file' AND file.objectKey = shares.objectKey AND file.version = shares.version)`,
+        destination,
+        source,
+        ownerId,
+        mountId,
+        `${source}/`,
+        `${source}0`,
+      );
+      const subtree = "accountId = ? AND space = 'private' AND (path = ? OR (path >= ? AND path < ?))";
+      const args = [ownerId, oldPath, `${oldPath}/`, `${oldPath}0`];
+      this.sql.exec(
+        `INSERT INTO folder_shortcuts (accountId, space, path, starredAt, visitedAt)
+         SELECT accountId, space, ? || substr(path, length(?) + 1), starredAt, visitedAt FROM folder_shortcuts WHERE ${subtree}
+         ${MERGE_SHORTCUT_TIMESTAMPS}`,
+        newPath,
+        oldPath,
+        ...args,
+      );
+      this.sql.exec(`DELETE FROM folder_shortcuts WHERE ${subtree}`, ...args);
+      return true;
+    });
   }
 
   async listPrivate(ownerId: string, path: string, after: PrivateCursor | null) {
@@ -1382,7 +1453,60 @@ export class DriveState extends DurableObject<Env> {
   }
 
   deletePrivate(ownerId: string, path: string, folder: boolean, mountId: string, prefixRevision: number) {
-    return this.files.delete(ownerId, path, folder, mountId, prefixRevision);
+    return this.files.delete(ownerId, path, folder, mountId, prefixRevision, (file) => {
+      const mount = this.mountById(mountId);
+      if (!mount || this.locatePath('private', logicalCatalogPath(path))?.mount.id !== mountId) {
+        throw new HttpError(409, 'DESTINATION_CHANGED');
+      }
+      this.sql.exec(
+        'UPDATE shares SET revoked = 1 WHERE ownerId = ? AND mountId = ? AND objectKey = ? AND version = ?',
+        ownerId,
+        mountId,
+        file.objectKey,
+        file.version,
+      );
+      return mount.rootPrefix;
+    });
+  }
+
+  listPrivateTrash(ownerId: string, before: number | null): Omit<TrashPage, 'owner'> {
+    const { items, ...page } = this.files.listTrash(ownerId, before);
+    const mounts = new Map(this.listMounts('private', true).map((mount) => [mount.id, mount]));
+    return {
+      ...page,
+      items: items.map(({ id, mountId, rootPrefix, path, size, deletedAt, expiresAt }) => {
+        const mount = mounts.get(mountId);
+        return {
+          id,
+          path: logicalMountPath(mount?.name ?? ROOT_MOUNT_NAME, path),
+          size,
+          deletedAt,
+          expiresAt,
+          canRestore: Boolean(mount?.enabled && mount.writable && mount.rootPrefix === rootPrefix),
+        };
+      }),
+    };
+  }
+
+  restorePrivateTrash(ownerId: string, id: string, input: RestoreTrashInput) {
+    return this.files.restoreTrash(ownerId, id, ({ mountId, rootPrefix, path }) => {
+      const mount = this.mountById(mountId);
+      if (!mount?.enabled || mount.rootPrefix !== rootPrefix) throw new HttpError(409, 'TRASH_MOUNT_UNAVAILABLE');
+      if (!mount.writable) throw new HttpError(403, 'MOUNT_READ_ONLY');
+      const owner = this.getAccount(ownerId);
+      if (!owner) throw new HttpError(404, 'ACCOUNT_NOT_FOUND');
+      const folder = input.folder ?? parentRel(logicalMountPath(mount.name, path));
+      const name = input.name ?? baseName(path);
+      const destination = folder ? `${folder}/${name}` : name;
+      const target = this.locatePath('private', destination);
+      if (target?.mount.id !== mountId || !target.rel) throw new HttpError(409, 'TRASH_RESTORE_MOUNT');
+      keyFor(mountKeyPrefix(mount, owner.username), target.rel);
+      return catalogMountPath(mount.name, target.rel);
+    });
+  }
+
+  clearPrivateTrash(ownerId: string) {
+    return this.files.clearTrash(ownerId);
   }
 
   completePrivateUpload(upload: PrivateUpload, uploadId: string, parts: UploadedPart[], prefixRevision: number) {
@@ -1572,17 +1696,57 @@ export class DriveState extends DurableObject<Env> {
     if (objectKey !== null) {
       await this.files.recoverBeforeRead(ownerId);
       const file = this.files.file(ownerId, path);
-      if (file?.objectKey !== objectKey || file.version !== version) return null;
+      if (file?.objectKey !== objectKey || file.version !== version || file.mountId !== mountId) return null;
     }
+    return this.insertShare({ id, ownerId, path, objectKey, directoryId: null, mountId, version, createdBy, passwordProof }, days);
+  }
+
+  createDirectoryShare(ownerId: string, logicalPath: string, days: number, id: string, passwordProof: string | null) {
+    return this.files.runExclusive(async () => {
+      await this.files.recover();
+      return this.ctx.storage.transactionSync(() => {
+        const target = this.locatePath('private', logicalPath);
+        if (!target?.rel) return null;
+        const { mount, rel } = target;
+        const path = catalogMountPath(mount.name, rel);
+        const directoryId = this.files.bindShareDirectory(ownerId, mount.id, path);
+        if (!directoryId) return null;
+        return this.insertShare(
+          {
+            id,
+            ownerId,
+            path,
+            objectKey: null,
+            directoryId,
+            mountId: mount.id,
+            version: '',
+            createdBy: ownerId,
+            passwordProof,
+          },
+          days,
+        );
+      });
+    });
+  }
+
+  private insertShare(
+    input: Pick<
+      ShareRecord,
+      'id' | 'ownerId' | 'path' | 'objectKey' | 'directoryId' | 'mountId' | 'version' | 'createdBy' | 'passwordProof'
+    >,
+    days: number,
+  ): ShareRecord {
     const createdAt = Date.now();
     const expiresAt = createdAt + days * 86_400_000;
+    const { id, ownerId, path, objectKey, directoryId, mountId, version, createdBy, passwordProof } = input;
     this.sql.exec(
-      `INSERT INTO shares (id, ownerId, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, revoked, passwordProof)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      `INSERT INTO shares (id, ownerId, path, objectKey, directoryId, mountId, version, createdAt, createdBy, expiresAt, revoked, passwordProof)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       id,
       ownerId,
       path,
       objectKey,
+      directoryId,
       mountId,
       version,
       createdAt,
@@ -1590,27 +1754,66 @@ export class DriveState extends DurableObject<Env> {
       expiresAt,
       passwordProof,
     );
-    return { id, ownerId, path, objectKey, mountId, version, createdAt, createdBy, expiresAt, revoked: 0, passwordProof, views: 0 };
+    return { ...input, createdAt, expiresAt, revoked: 0, views: 0 };
   }
 
   async getShare(id: string): Promise<ShareRecord | null> {
+    return this.withShare(id, (share) => (share.directoryId && !this.directoryShareMount(share) ? null : share));
+  }
+
+  private async withShare<T>(id: string, read: (share: ShareRecord) => T | null): Promise<T | null> {
     const ownerId = this.shareOwner(id);
     if (!ownerId) return null;
     await this.files.recoverBeforeRead(ownerId);
-    return (
-      this.sql
-        .exec<ShareRecord>(
-          `SELECT shares.*, accounts.username AS ownerUsername FROM shares
-       JOIN private_entries AS file
-         ON file.ownerId = shares.ownerId AND file.path = shares.path AND file.type = 'file'
+    const share = this.sql
+      .exec<ShareRecord>(
+        `SELECT shares.*, accounts.username AS ownerUsername, directory.path AS directoryPath FROM shares
+       LEFT JOIN private_entries AS file
+         ON shares.directoryId IS NULL AND file.ownerId = shares.ownerId AND file.path = shares.path AND file.type = 'file'
          AND file.objectKey = shares.objectKey AND file.version = shares.version
          AND file.mountId = shares.mountId
+       ${SHARE_DIRECTORY_JOIN}
        JOIN accounts ON accounts.id = shares.ownerId AND accounts.status = 'active'
-       WHERE shares.id = ?`,
-          id,
-        )
-        .toArray()[0] ?? null
-    );
+       WHERE shares.id = ? AND (file.path IS NOT NULL OR directory.path IS NOT NULL)`,
+        id,
+      )
+      .toArray()[0];
+    return share ? read(share) : null;
+  }
+
+  private directoryShareMount(share: ShareRecord) {
+    if (!share.directoryPath) return null;
+    const target = this.locatePath('private', logicalCatalogPath(share.directoryPath));
+    return target?.mount.id === share.mountId ? target.mount : null;
+  }
+
+  private withSharedDirectoryPath<T>(
+    id: string,
+    relativePath: string,
+    read: (share: ShareRecord, path: string, mount: ResolvedMount) => T | null,
+  ) {
+    return this.withShare(id, (share) => {
+      if (!share.directoryPath || share.revoked || share.expiresAt <= Date.now()) return null;
+      const mount = this.directoryShareMount(share);
+      if (!mount) return null;
+      const relative = normalizeRel(relativePath);
+      const path = relative ? `${share.directoryPath}/${relative}` : share.directoryPath;
+      return read(share, path, mount);
+    });
+  }
+
+  listSharedDirectory(id: string, relativePath: string, after: PrivateCursor | null) {
+    return this.withSharedDirectoryPath(id, relativePath, ({ ownerId, mountId }, path) => {
+      if (!this.files.hasFolder(ownerId, path, mountId)) return null;
+      return this.files.list(ownerId, path, after, mountId);
+    });
+  }
+
+  sharedDirectoryFile(id: string, relativePath: string) {
+    return this.withSharedDirectoryPath(id, relativePath, ({ ownerId, mountId }, path, mount) => {
+      const file = this.files.file(ownerId, path);
+      return file?.mountId === mountId ? { ...file, prefixRevision: mount.prefixRevision } : null;
+    });
   }
 
   shareOwner(id: string): string | null {
@@ -1624,15 +1827,19 @@ export class DriveState extends DurableObject<Env> {
   listShares(before: number | null, ownerId?: string): { shares: ShareRecord[]; cursor: number | null } {
     const rows = this.sql
       .exec<ShareRecord & { seq: number }>(
-        `SELECT shares.*, accounts.username AS ownerUsername, accounts.status AS ownerStatus FROM shares
+        `SELECT shares.*, accounts.username AS ownerUsername, accounts.status AS ownerStatus, directory.path AS directoryPath FROM shares
        JOIN accounts ON accounts.id = shares.ownerId
+       ${SHARE_DIRECTORY_JOIN}
        WHERE shares.seq < ? ${ownerId ? 'AND shares.ownerId = ?' : ''}
        ORDER BY shares.seq DESC LIMIT 21`,
         ...(ownerId ? [before ?? Number.MAX_SAFE_INTEGER, ownerId] : [before ?? Number.MAX_SAFE_INTEGER]),
       )
       .toArray();
     const page = rows.slice(0, 20);
-    return { shares: page.map(({ seq: _seq, ...share }) => share), cursor: rows.length > 20 ? page[19].seq : null };
+    const shares = page.map(({ seq: _seq, ...share }) =>
+      share.directoryId && !this.directoryShareMount(share) ? { ...share, directoryPath: null } : share,
+    );
+    return { shares, cursor: rows.length > 20 ? page[19].seq : null };
   }
 
   revokeShare(id: string, ownerId?: string): boolean {

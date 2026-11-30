@@ -2,6 +2,7 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import CloudQueueRoundedIcon from '@mui/icons-material/CloudQueueRounded';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import DriveFolderUploadOutlinedIcon from '@mui/icons-material/DriveFolderUploadOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
@@ -37,7 +38,7 @@ import { hasPermission, useSession } from '../session';
 import { mdRadius, motionAllowed } from '../theme';
 import type { AccountSummary, Stats } from '../types';
 import { useUploadQueue } from '../upload-queue';
-import { formatBytes } from '../util';
+import { formatBytes, withAccount } from '../util';
 
 interface Props {
   total: Stats | null;
@@ -158,8 +159,12 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
   const canManageStorage = hasPermission(session, 'storage:manage');
   const canManage = canManageAccounts || canManageStorage;
   const canUploadPrivate = hasPermission(session, 'private:upload');
+  const canManagePrivate = hasPermission(session, 'private:manage');
   const hasActivityLinks =
-    hasPermission(session, 'shortcuts:manage') || hasPermission(session, 'shares:manage') || hasPermission(session, 'publish:manage');
+    canManagePrivate ||
+    hasPermission(session, 'shortcuts:manage') ||
+    hasPermission(session, 'shares:manage') ||
+    hasPermission(session, 'publish:manage');
 
   useEffect(() => {
     if (!canManageAccounts) return;
@@ -399,6 +404,20 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
                     <StarOutlineRoundedIcon sx={{ fontSize: 21 }} />
                   </ListItemIcon>
                   <ListItemText primary="收藏与最近" />
+                </ListItemButton>
+              )}
+              {canManagePrivate && (
+                <ListItemButton
+                  component={RouterLink}
+                  to={withAccount('/trash', selectedAccount || (pathname === '/trash' ? (params.get('account') ?? undefined) : undefined))}
+                  onClick={onNavigate}
+                  aria-current={pathname === '/trash' ? 'page' : undefined}
+                  sx={navSx(pathname === '/trash')}
+                >
+                  <ListItemIcon>
+                    <DeleteOutlineRoundedIcon sx={{ fontSize: 21 }} />
+                  </ListItemIcon>
+                  <ListItemText primary="回收站" />
                 </ListItemButton>
               )}
               {hasPermission(session, 'shares:manage') && (

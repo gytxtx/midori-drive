@@ -20,6 +20,7 @@ const StoragePage = lazy(() => import('./pages/StoragePage'));
 const SharePage = lazy(() => import('./pages/SharePage'));
 const FolderShortcutsPage = lazy(() => import('./pages/FolderShortcutsPage'));
 const SharesPage = lazy(() => import('./pages/activity/SharesPage'));
+const TrashPage = lazy(() => import('./pages/activity/TrashPage'));
 const PublishJobsPage = lazy(() => import('./pages/activity/PublishJobsPage'));
 
 function PageFallback() {
@@ -98,6 +99,9 @@ export default function App() {
                     </Route>
                     <Route element={<PermissionRoute permission="private:read" />}>
                       <Route path="/private/*" element={<BrowsePage key="private" space="private" />} />
+                    </Route>
+                    <Route element={<PermissionRoute permission="private:manage" />}>
+                      <Route path="/trash" element={<TrashPage />} />
                     </Route>
                     <Route element={<PermissionRoute permission="shares:manage" />}>
                       <Route path="/shares" element={<SharesPage />} />

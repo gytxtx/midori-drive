@@ -44,16 +44,20 @@ describe('private mount cleanup and quota accounting', () => {
     await drive.uploadPrivateAt(owner, 'shared', '', 'kept.txt', 'share me');
     const shareId = await drive.createShare('shared/kept.txt', 7);
 
-    // The file (and its implicit parents) goes away, but the share row remains
-    // until the mount is unmounted. Before the fix unmount only deleted the
-    // mounts row, leaving an `invalid` share that deleteBackend() could no
-    // longer reach.
+    // The active index is gone, but the retained object keeps the mount in place.
     await drive.request('/api/v1/private/entries?path=shared%2Fkept.txt', 200, {
       method: 'DELETE',
       cookie: owner,
     });
 
-    const unmounted = await drive.request('/api/v1/admin/storage/mounts/shared-mount', 200, { method: 'DELETE', cookie: owner });
+    const mountRoute = '/api/v1/admin/storage/mounts/shared-mount';
+    const disabled = await drive.request(mountRoute, 200, { method: 'DELETE', cookie: owner });
+    expect(await disabled.json()).toEqual({ ok: true, disabled: true });
+    expect(await privateSize()).toMatchObject({ bytes: 8, files: 1 });
+
+    await drive.request('/api/v1/private/trash', 200, { method: 'DELETE', cookie: owner });
+    expect(await privateSize()).toMatchObject({ bytes: 0, files: 0 });
+    const unmounted = await drive.request(mountRoute, 200, { method: 'DELETE', cookie: owner });
     expect(await unmounted.json()).toEqual({ ok: true, disabled: false });
 
     const { shares } = (await (await drive.request('/api/v1/shares', 200, { cookie: owner })).json()) as { shares: ShareView[] };

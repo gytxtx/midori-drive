@@ -1,12 +1,14 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, sharingApi } from '../api';
-import type { FileEntry, Share } from '../types';
+import type { Entry, Share } from '../types';
 import { formatDate, shareUrl } from '../util';
 import CopyField from './ui/CopyField';
 
-export default function ShareDialog({ file, path, onClose }: { file: FileEntry; path: string; onClose: () => void }) {
+export default function ShareDialog({ entry, path, onClose }: { entry: Entry; path: string; onClose: () => void }) {
+  const titleId = useId();
+  const directory = entry.type === 'folder';
   const [days, setDays] = useState(7);
   const [password, setPassword] = useState('');
   const [link, setLink] = useState<Share | null>(null);
@@ -18,11 +20,14 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
     setBusy(true);
     setError('');
     try {
-      setLink(await sharingApi.create({ path, version: file.version ?? '', days, password: password || undefined }));
+      const details = { path, days, ...(password && { password }) };
+      setLink(
+        await sharingApi.create(entry.type === 'folder' ? { ...details, kind: 'directory' } : { ...details, version: entry.version ?? '' }),
+      );
       setPassword('');
     } catch (cause) {
       setError(
-        cause instanceof ApiError && cause.code === 'SOURCE_CHANGED' ? '文件已变更，请刷新目录后重新选择。' : '创建分享失败，请重试。',
+        cause instanceof ApiError && cause.code === 'SOURCE_CHANGED' ? '分享目标已变更，请刷新后重新选择。' : '创建分享失败，请重试。',
       );
     } finally {
       setBusy(false);
@@ -30,11 +35,11 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
   };
 
   return (
-    <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="xs" aria-labelledby="share-dialog-title">
-      <DialogTitle id="share-dialog-title">分享文件</DialogTitle>
+    <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="xs" aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>{directory ? '分享文件夹' : '分享文件'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
-          <Typography sx={{ overflowWrap: 'anywhere' }}>{file.name}</Typography>
+          <Typography sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Typography>
           {link ? (
             <>
               <Typography variant="body2" color="text.secondary">
@@ -53,7 +58,9 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
           ) : (
             <>
               <Typography variant="body2" color="text.secondary">
-                持有链接的人可预览和下载这个文件。
+                {directory
+                  ? '持有链接的人可以浏览此文件夹并下载文件。之后新增、移入或覆盖的文件也会出现在分享中。'
+                  : '持有链接的人可预览和下载这个文件。'}
               </Typography>
               <TextField select label="有效期" value={days} onChange={(event) => setDays(Number(event.target.value))}>
                 {[1, 7, 30].map((value) => (

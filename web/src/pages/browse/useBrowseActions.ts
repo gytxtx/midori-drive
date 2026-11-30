@@ -91,10 +91,10 @@ export function useBrowseActions({
     setSnack(ok ? { message: '链接已复制', severity: 'success' } : { message: '复制失败', severity: 'error' });
   };
 
-  const shareFile = (file: FileEntry) => {
+  const shareEntry = (entry: Entry) => {
     dialogs.closePreview();
     dialogs.closeInfo();
-    dialogs.openShare({ file, path: joinPath(path, file.name) });
+    dialogs.openShare({ entry, path: joinPath(path, entry.name) });
   };
 
   const publishFile = (file: FileEntry) => {
@@ -188,7 +188,7 @@ export function useBrowseActions({
     openEntry,
     downloadEntry,
     copyLink,
-    shareFile,
+    shareEntry,
     publishFile,
     clearFilters,
     chooseSort,

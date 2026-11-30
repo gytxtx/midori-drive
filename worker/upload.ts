@@ -55,18 +55,28 @@ export async function initUpload(c: RouteContext, account: Account): Promise<Res
   const fullPath = logicalMountPath(mount.name, rel);
   const catalogPath = catalogMountPath(mount.name, rel);
   const state = driveState(env);
+  const prefix = mountKeyPrefix(mount, space === 'private' ? owner.username : undefined);
+  let key = keyFor(prefix, rel);
+  const target = space === 'private' ? await state.privateUploadTarget(owner.id, catalogPath, key, mount.id, size) : null;
+  const directoryRevision = target?.directoryRevision ?? 0;
   const resumeKey =
     body.lastModified === undefined
       ? null
-      : JSON.stringify([account.id, owner.id, mount.id, mount.prefixRevision, fullPath, size, body.lastModified]);
+      : JSON.stringify([
+          account.id,
+          owner.id,
+          mount.id,
+          mount.prefixRevision,
+          fullPath,
+          size,
+          body.lastModified,
+          ...(directoryRevision ? [directoryRevision] : []),
+        ]);
   const resumed = resumeKey && (await state.findUploadSession(resumeKey));
   if (resumed) return json(await uploadSessionView(env, resumed));
 
-  const prefix = mountKeyPrefix(mount, space === 'private' ? owner.username : undefined);
   const backend = await backendForMount(env, mount);
   const store = { backend, prefix };
-  let key = keyFor(prefix, rel);
-  const target = space === 'private' ? await driveState(env).privateUploadTarget(owner.id, catalogPath, key, mount.id, size) : null;
   if (target ? target.parentFile : await hasFileAncestor(store, rel)) throw notADirectory();
   if (target?.folder) throw new HttpError(409, 'ALREADY_EXISTS', '同名文件夹已存在。');
   const folderProbe = target ? null : await backend.list({ prefix: keyFor(prefix, rel, true), limit: 1 });
@@ -75,7 +85,7 @@ export async function initUpload(c: RouteContext, account: Account): Promise<Res
   if (!body.overwrite && (target?.file || publicHead)) throw new HttpError(409, 'ALREADY_EXISTS');
   if (target?.exceedsQuota) throw quotaExceeded();
   const expectedVersion = target ? (target.file?.version ?? null) : (publicHead?.revision ?? null);
-  if (target?.owner && target.owner !== catalogPath) key = keyFor(prefix, `.versions/${crypto.randomUUID()}`);
+  if (target?.inTrash || (target?.owner && target.owner !== catalogPath)) key = keyFor(prefix, `.versions/${crypto.randomUUID()}`);
   const privateUpload =
     space === 'private'
       ? {
@@ -84,6 +94,7 @@ export async function initUpload(c: RouteContext, account: Account): Promise<Res
           expectedVersion,
           writeId: crypto.randomUUID(),
           mountId: mount.id,
+          directoryRevision,
           size,
         }
       : undefined;

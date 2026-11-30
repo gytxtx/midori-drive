@@ -120,6 +120,118 @@ describe('drive catalog', () => {
     ).toBe('keep this file');
   });
 
+  it('moves and renames a private directory without letting an in-flight upload recreate it', async () => {
+    const username = 'folder-mover';
+    const { cookie } = await drive.seedSession({ id: username, username, role: 'member' });
+    const source = mountPath('moving-tree');
+    const destination = mountPath('tree-destination/renamed-tree');
+    const file = await drive.uploadPrivate(cookie, username, 'moving-tree/child', 'shared.txt', 'shared file');
+    await drive.request('/api/v1/private/directories', 200, {
+      method: 'POST',
+      cookie,
+      data: { path: source, name: 'empty' },
+    });
+    await drive.request('/api/v1/private/directories', 200, {
+      method: 'POST',
+      cookie,
+      data: { path: mountPath(''), name: 'tree-destination' },
+    });
+    const share = await drive.request('/api/v1/shares', 201, {
+      method: 'POST',
+      cookie,
+      data: { path: `${source}/child/shared.txt`, version: file?.version },
+    });
+    const { id: shareId } = await share.json();
+    for (const path of [source, `${source}/child`]) {
+      await drive.request('/api/v1/folder-shortcuts/favorites', 200, {
+        method: 'PUT',
+        cookie,
+        data: { space: 'private', path },
+      });
+    }
+    const pending = await drive.prepareUpload(cookie, 'moving-tree/child/pending', 'new.txt', 'in flight');
+    const unrelated = await drive.prepareUpload(cookie, 'moving-tree-other', 'keep.txt', 'unrelated');
+
+    await drive.request('/api/v1/private/moves', 200, {
+      method: 'POST',
+      cookie,
+      data: { folder: mountPath('tree-destination'), directory: { path: source, name: 'renamed-tree' } },
+    });
+    await drive.restartDriveState();
+    expect(await (await drive.finishUpload(cookie, pending, 409)).json()).toMatchObject({ error: 'DESTINATION_CHANGED' });
+    await drive.finishUpload(cookie, unrelated);
+    expect(await drive.privateBucket.head(`uploads/${username}/moving-tree/child/pending/new.txt`)).toBeNull();
+    expect(await drive.privateBucket.head(`uploads/${username}/moving-tree/child/shared.txt`)).not.toBeNull();
+    await drive.request(`/api/v1/private/files/${source}/child/shared.txt`, 404, { cookie });
+    expect(await (await drive.request(`/api/v1/private/files/${destination}/child/shared.txt`, 200, { cookie })).text()).toBe(
+      'shared file',
+    );
+    expect(await (await drive.request(`/api/v1/shares/${shareId}/content`, 200)).text()).toBe('shared file');
+    const { entries } = await (await drive.request(`/api/v1/private/entries?path=${destination}`, 200, { cookie })).json();
+    expect(entries).toEqual([
+      { type: 'folder', name: 'child' },
+      { type: 'folder', name: 'empty' },
+    ]);
+    const root = await (await drive.request(`/api/v1/private/entries?path=${mountPath('')}`, 200, { cookie })).json();
+    expect(root.entries).not.toContainEqual({ type: 'folder', name: 'moving-tree' });
+    const { favorites } = await (await drive.request('/api/v1/folder-shortcuts', 200, { cookie })).json();
+    expect(favorites).toEqual(expect.arrayContaining([`${destination}/child`, destination].map((path) => ({ space: 'private', path }))));
+    expect(favorites).not.toContainEqual({ space: 'private', path: source });
+  });
+
+  it('refuses a private directory move into an existing target, its own tree, or another mount', async () => {
+    const source = mountPath('protected-tree');
+    await drive.uploadPrivate(owner, 'admin', 'protected-tree/child', 'keep.txt', 'original content');
+    await drive.uploadPrivate(owner, 'admin', '', 'occupied.txt', 'existing file');
+    await drive.request('/api/v1/private/directories', 200, {
+      method: 'POST',
+      cookie: owner,
+      data: { path: mountPath(''), name: 'occupied-folder' },
+    });
+    await drive.seedMount({
+      id: 'mount-tree-other',
+      space: 'private',
+      name: 'tree-other',
+      backendId: privateBackendId,
+      rootPrefix: 'tree-other/',
+    });
+    const move = (folder: string, name: string, status: number) =>
+      drive.request('/api/v1/private/moves', status, {
+        method: 'POST',
+        cookie: owner,
+        data: { folder, directory: { path: source, name } },
+      });
+    for (const name of ['occupied.txt', 'occupied-folder']) {
+      expect(await (await move(mountPath(''), name, 409)).json()).toMatchObject({ error: 'ALREADY_EXISTS' });
+    }
+    expect(await (await move(`${source}/child`, 'recursive', 409)).json()).toMatchObject({ error: 'DIRECTORY_MOVE_INTO_SELF' });
+    expect(await (await move('tree-other', 'new-tree', 400)).json()).toMatchObject({ error: 'CROSS_MOUNT_MOVE' });
+    expect(await (await drive.request(`/api/v1/private/files/${source}/child/keep.txt`, 200, { cookie: owner })).text()).toBe(
+      'original content',
+    );
+    expect(await (await drive.request(`/api/v1/private/files/${mountPath('occupied.txt')}`, 200, { cookie: owner })).text()).toBe(
+      'existing file',
+    );
+  });
+
+  it('renames a directory directly under the private root mount', async () => {
+    await drive.seedMount({ id: 'private-root', space: 'private', name: '/', backendId: privateBackendId, rootPrefix: 'root-private/' });
+    const key = await drive.uploadPrivateAt(owner, '/', 'root-tree/nested', 'keep.txt', 'root content');
+    const body = { folder: '', directory: { path: 'root-tree', name: 'r2' } };
+    const conflict = await drive.request('/api/v1/private/moves', 409, { method: 'POST', cookie: owner, data: body });
+    expect(await conflict.json()).toMatchObject({ error: 'ALREADY_EXISTS' });
+    await drive.request('/api/v1/private/moves', 200, {
+      method: 'POST',
+      cookie: owner,
+      data: { ...body, directory: { ...body.directory, name: 'root-renamed' } },
+    });
+    await drive.request('/api/v1/private/files/root-tree/nested/keep.txt', 404, { cookie: owner });
+    expect(await (await drive.request('/api/v1/private/files/root-renamed/nested/keep.txt', 200, { cookie: owner })).text()).toBe(
+      'root content',
+    );
+    expect(await drive.privateBucket.head(key)).not.toBeNull();
+  });
+
   it('serves a root mount directly without shadowing named mounts', async () => {
     const root = await drive.createR2Backend(owner, 201, 'Root public R2', 'BUCKET', {
       space: 'public',

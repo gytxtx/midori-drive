@@ -1,3 +1,4 @@
+import { TRASH_RETENTION_DAYS } from '../shared/api';
 import { type BrowseOptions, compareEntries, type EntryPosition, fileNameMatcher, matchesFilter } from '../shared/browse';
 import { quotaExceeded } from './accounts';
 import { metadataValue, type ObjectMeta, type StorageBackend, type UploadedPart, WRITE_ID_METADATA } from './backends/types';
@@ -10,6 +11,7 @@ import { ensureColumn } from './sql';
 export const PRIVATE_UPLOAD_ID = WRITE_ID_METADATA;
 
 export type PrivateFile = { objectKey: string; version: string; mountId: string; size: number };
+export type TrashedFile = PrivateFile & { id: string; path: string; rootPrefix: string; deletedAt: number; expiresAt: number };
 export type PrivateUpload = {
   ownerId: string;
   path: string;
@@ -17,9 +19,11 @@ export type PrivateUpload = {
   writeId: string;
   expectedVersion: string | null;
   mountId: string;
+  directoryRevision?: number;
   size?: number;
 };
 export type PrivateCursor = { name: string; type: Entry['type'] };
+export type PrivateDirectoryMove = { source: string; destination: string; availableSuffixBytes: number };
 export type PrivateMove = { source: string; destination: string; version: string };
 
 type CatalogEntry = PrivateCursor & { size: number; modified: string; contentType: string; version: string };
@@ -36,8 +40,12 @@ const PAGE_SIZE = 500;
 const BROWSE_PAGE_SIZE = 120;
 const SEARCH_PAGE_SIZE = 150;
 const STAT_LIMIT = 20_000;
+const DIRECTORY_MOVE_LIMIT = 2_000;
 const CLEANUP_BATCH = 100;
 const CLEANUP_RETRY_MS = 60 * 60_000;
+const TRASH_PAGE_SIZE = 50;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 86_400_000;
+const TRASH_CLEANUP_BUDGET_MS = 10_000;
 
 function catalogFile(row: CatalogEntry) {
   const { name, size, modified, contentType, version } = row;
@@ -69,6 +77,10 @@ export class PrivateCatalog {
     // rebuilt, and from the pre-mount schema before any index mentions mountId.
     ensureColumn(this.sql, 'private_entries', 'mountId', `TEXT NOT NULL DEFAULT '${LEGACY_PRIVATE_MOUNT_ID}'`);
     this.ensureOwnedSchema();
+    ensureColumn(this.sql, 'private_entries', 'directoryId', 'TEXT');
+    this.sql.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS private_directory_id ON private_entries (ownerId, mountId, directoryId) WHERE directoryId IS NOT NULL',
+    );
     const objectKeyIndex = this.sql.exec<{ name: string }>('PRAGMA index_info(private_object_keys)').toArray();
     if (objectKeyIndex.length && !objectKeyIndex.some(({ name }) => name === 'mountId')) {
       this.sql.exec('DROP INDEX private_object_keys');
@@ -89,8 +101,22 @@ export class PrivateCatalog {
       objectKey TEXT, version TEXT, size INTEGER, modified TEXT, contentType TEXT,
       PRIMARY KEY (mountId, rootPrefix, ownerId, path, type)
     )`);
+    ensureColumn(this.sql, 'private_inactive_entries', 'directoryId', 'TEXT');
     this.sql.exec(`CREATE INDEX IF NOT EXISTS private_inactive_usage
       ON private_inactive_entries (ownerId, size) WHERE type = 'file'`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS private_inactive_objects
+      ON private_inactive_entries (mountId, objectKey) WHERE objectKey IS NOT NULL`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS private_directory_moves (
+      revision INTEGER PRIMARY KEY AUTOINCREMENT, mountId TEXT NOT NULL, ownerId TEXT NOT NULL, path TEXT NOT NULL,
+      UNIQUE (mountId, ownerId, path)
+    )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS private_trash (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, ownerId TEXT NOT NULL, mountId TEXT NOT NULL,
+      rootPrefix TEXT NOT NULL, path TEXT NOT NULL, objectKey TEXT NOT NULL, version TEXT NOT NULL, size INTEGER NOT NULL,
+      deletedAt INTEGER NOT NULL, expiresAt INTEGER NOT NULL, purgeAt INTEGER, UNIQUE (mountId, objectKey)
+    )`);
+    this.sql.exec('CREATE INDEX IF NOT EXISTS private_trash_owner ON private_trash (ownerId, seq)');
+    this.sql.exec('CREATE INDEX IF NOT EXISTS private_trash_due ON private_trash (COALESCE(purgeAt, expiresAt), seq)');
   }
 
   private get sql() {
@@ -156,9 +182,33 @@ export class PrivateCatalog {
     );
   }
 
-  hasFolder(ownerId: string, path: string): boolean {
+  hasFolder(ownerId: string, path: string, mountId?: string): boolean {
     return (
-      this.sql.exec("SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder'", ownerId, path).toArray().length > 0
+      this.sql
+        .exec(
+          "SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'folder' AND (? IS NULL OR mountId = ?)",
+          ownerId,
+          path,
+          mountId ?? null,
+          mountId ?? null,
+        )
+        .toArray().length > 0
+    );
+  }
+
+  bindShareDirectory(ownerId: string, mountId: string, path: string): string | null {
+    // A shared implicit directory remains addressable when its last child is moved out.
+    return (
+      this.sql
+        .exec<{ directoryId: string }>(
+          `UPDATE private_entries SET directoryId = COALESCE(directoryId, ?), explicit = 1
+       WHERE ownerId = ? AND mountId = ? AND path = ? AND type = 'folder' RETURNING directoryId`,
+          crypto.randomUUID(),
+          ownerId,
+          mountId,
+          path,
+        )
+        .toArray()[0]?.directoryId ?? null
     );
   }
 
@@ -185,6 +235,189 @@ export class PrivateCatalog {
         )
         .toArray()[0]?.path ?? null
     );
+  }
+
+  trashReservesKey(mountId: string, key: string): boolean {
+    return this.sql.exec('SELECT 1 FROM private_trash WHERE mountId = ? AND objectKey = ?', mountId, key).toArray().length > 0;
+  }
+
+  listTrash(ownerId: string, before: number | null, now = Date.now()) {
+    const rows = this.sql
+      .exec<TrashedFile & { seq: number }>(
+        `SELECT * FROM private_trash WHERE ownerId = ? AND seq < ? AND purgeAt IS NULL AND expiresAt > ?
+       ORDER BY seq DESC LIMIT ?`,
+        ownerId,
+        before ?? Number.MAX_SAFE_INTEGER,
+        now,
+        TRASH_PAGE_SIZE + 1,
+      )
+      .toArray();
+    const usage = this.sql
+      .exec<{ bytes: number; purging: number }>(
+        `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(CASE WHEN purgeAt IS NOT NULL OR expiresAt <= ? THEN 1 END) AS purging
+       FROM private_trash WHERE ownerId = ?`,
+        now,
+        ownerId,
+      )
+      .one();
+    return {
+      ...usage,
+      items: rows.slice(0, TRASH_PAGE_SIZE),
+      cursor: rows.length > TRASH_PAGE_SIZE ? rows[TRASH_PAGE_SIZE - 1].seq : null,
+    };
+  }
+
+  restoreTrash(ownerId: string, id: string, destinationFor: (item: TrashedFile) => string) {
+    return this.write(async () => {
+      await this.recover();
+      const item = this.sql
+        .exec<TrashedFile>(
+          'SELECT * FROM private_trash WHERE id = ? AND ownerId = ? AND purgeAt IS NULL AND expiresAt > ?',
+          id,
+          ownerId,
+          Date.now(),
+        )
+        .toArray()[0];
+      if (!item) throw new HttpError(404, 'TRASH_NOT_FOUND');
+      const destination = destinationFor(item);
+      if (
+        this.file(ownerId, destination) ||
+        this.hasFolder(ownerId, destination) ||
+        this.hasFileAncestor(ownerId, destination) ||
+        this.objectOwner(ownerId, item.mountId, item.objectKey) !== null
+      ) {
+        throw new HttpError(409, 'ALREADY_EXISTS');
+      }
+      const backend = await this.resolveBackend(item.mountId);
+      const object = await storageCall(() => backend.head(item.objectKey));
+      if (!object || object.revision !== item.version || object.size !== item.size) throw new HttpError(409, 'TRASH_OBJECT_CHANGED');
+      this.storage.transactionSync(() => {
+        this.indexFile(ownerId, destination, item.mountId, object);
+        this.sql.exec('DELETE FROM private_trash WHERE id = ?', id);
+      });
+      return logicalCatalogPath(destination);
+    });
+  }
+
+  clearTrash(ownerId: string) {
+    return this.runExclusive(async () => {
+      const now = Date.now();
+      this.sql.exec('UPDATE private_trash SET purgeAt = ? WHERE ownerId = ? AND purgeAt IS NULL', now, ownerId);
+      await this.purgeTrash(now, ownerId);
+      return this.sql.exec<{ pending: number }>('SELECT COUNT(*) AS pending FROM private_trash WHERE ownerId = ?', ownerId).one().pending;
+    });
+  }
+
+  uploadDirectoryRevision(ownerId: string, mountId: string, path: string): number {
+    const ancestors = [];
+    for (let rel = pathInsideMount(path); rel; rel = catalogParent(rel)) ancestors.push(rel);
+    return this.sql
+      .exec<{ revision: number }>(
+        `SELECT COALESCE(MAX(revision), 0) AS revision FROM private_directory_moves
+         WHERE mountId = ? AND ownerId = ? AND path IN (SELECT value FROM json_each(?))`,
+        mountId,
+        ownerId,
+        JSON.stringify(ancestors),
+      )
+      .one().revision;
+  }
+
+  moveDirectory(
+    ownerId: string,
+    { source, destination, availableSuffixBytes }: PrivateDirectoryMove,
+    mountId: string,
+    prefixRevision: number,
+    moveReferences: () => boolean,
+  ) {
+    return this.write(async () => {
+      if (!this.canWrite(mountId, prefixRevision)) return 'DESTINATION_CHANGED';
+      await this.recover();
+      return this.storage.transactionSync(() => {
+        const folderExists = (path: string) =>
+          this.sql
+            .exec(
+              "SELECT 1 FROM private_entries WHERE ownerId = ? AND mountId = ? AND path = ? AND type = 'folder'",
+              ownerId,
+              mountId,
+              path,
+            )
+            .toArray().length > 0;
+        if (!folderExists(source)) return 'SOURCE_CHANGED';
+        if (source === destination) return 'OK';
+        if (destination.startsWith(`${source}/`)) return 'DIRECTORY_MOVE_INTO_SELF';
+        if (this.hasFileAncestor(ownerId, destination)) return 'ALREADY_EXISTS';
+        const parent = catalogParent(destination);
+        // An unused mount may not have a catalog row for its virtual root.
+        if (pathInsideMount(parent) && !folderExists(parent)) return 'FOLDER_NOT_FOUND';
+        if (
+          this.sql
+            .exec(
+              `SELECT 1 FROM private_entries WHERE ownerId = ? AND (path = ? OR (path >= ? AND path < ?)) LIMIT 1`,
+              ownerId,
+              destination,
+              `${destination}/`,
+              `${destination}0`,
+            )
+            .toArray().length
+        )
+          return 'ALREADY_EXISTS';
+
+        // Binary path range for descendants, excluding the directory itself.
+        const start = `${source}/`;
+        const end = `${source}0`;
+        const { count, longestSuffix } = this.sql
+          .exec<{ count: number; longestSuffix: number }>(
+            `SELECT COUNT(*) AS count, COALESCE(MAX(length(CAST(substr(path, length(?) + 1) AS BLOB))
+                  + CASE WHEN type = 'folder' THEN 1 ELSE 0 END), 0) AS longestSuffix
+           FROM (SELECT path, type FROM private_entries WHERE ownerId = ? AND mountId = ? AND path >= ? AND path < ? LIMIT ?)`,
+            source,
+            ownerId,
+            mountId,
+            start,
+            end,
+            DIRECTORY_MOVE_LIMIT,
+          )
+          .one();
+        if (count >= DIRECTORY_MOVE_LIMIT) return 'DIRECTORY_MOVE_TOO_LARGE';
+        if (longestSuffix > availableSuffixBytes) return 'BAD_PATH';
+
+        if (!moveReferences()) return 'DESTINATION_CHANGED';
+        this.sql.exec(
+          `UPDATE private_entries SET path = ? || substr(path, length(?) + 1),
+               parent = ? || substr(parent, length(?) + 1)
+           WHERE ownerId = ? AND mountId = ? AND path >= ? AND path < ?`,
+          destination,
+          source,
+          destination,
+          source,
+          ownerId,
+          mountId,
+          start,
+          end,
+        );
+        this.sql.exec(
+          "UPDATE private_entries SET path = ?, parent = ?, name = ? WHERE ownerId = ? AND mountId = ? AND path = ? AND type = 'folder'",
+          destination,
+          parent,
+          baseName(destination),
+          ownerId,
+          mountId,
+          source,
+        );
+        // Invalidate upload targets under both names, including targets whose parent has yet to be created.
+        this.sql.exec(
+          'INSERT OR REPLACE INTO private_directory_moves (mountId, ownerId, path) VALUES (?, ?, ?), (?, ?, ?)',
+          mountId,
+          ownerId,
+          pathInsideMount(source),
+          mountId,
+          ownerId,
+          pathInsideMount(destination),
+        );
+        if (catalogParent(source) !== parent) this.pruneParents(ownerId, source);
+        return 'OK';
+      });
+    });
   }
 
   moveFiles(
@@ -241,13 +474,15 @@ export class PrivateCatalog {
     });
   }
 
-  list(ownerId: string, path: string, after: PrivateCursor | null) {
+  list(ownerId: string, path: string, after: PrivateCursor | null, mountId?: string) {
     const rows = this.sql
       .exec<CatalogEntry>(
         `SELECT type, name, size, modified, contentType, version FROM private_entries
-       WHERE ownerId = ? AND parent = ? AND (name, type) > (?, ?) ORDER BY name, type LIMIT ?`,
+       WHERE ownerId = ? AND parent = ? AND (? IS NULL OR mountId = ?) AND (name, type) > (?, ?) ORDER BY name, type LIMIT ?`,
         ownerId,
         path,
+        mountId ?? null,
+        mountId ?? null,
         after?.name ?? '',
         after?.type ?? '',
         PAGE_SIZE + 1,
@@ -455,9 +690,9 @@ export class PrivateCatalog {
   switchPrefix(mountId: string, mountName: string, previous: string, next: string): void {
     this.sql.exec(
       `INSERT INTO private_inactive_entries
-       (mountId, rootPrefix, ownerId, path, type, parent, name, explicit, objectKey, version, size, modified, contentType)
+       (mountId, rootPrefix, ownerId, path, type, parent, name, explicit, objectKey, version, size, modified, contentType, directoryId)
        SELECT mountId, ?, ownerId, substr(path, length(?) + 2), type, substr(parent, length(?) + 2), name, explicit,
-              objectKey, version, size, modified, contentType
+              objectKey, version, size, modified, contentType, directoryId
        FROM private_entries WHERE mountId = ?`,
       previous,
       mountName,
@@ -468,10 +703,10 @@ export class PrivateCatalog {
     this.sql.exec("UPDATE private_cleanup SET rootPrefix = ? WHERE mountId = ? AND rootPrefix = ''", previous, mountId);
     this.sql.exec(
       `INSERT INTO private_entries
-       (mountId, ownerId, path, type, parent, name, explicit, objectKey, version, size, modified, contentType)
+       (mountId, ownerId, path, type, parent, name, explicit, objectKey, version, size, modified, contentType, directoryId)
        SELECT mountId, ownerId, CASE WHEN path = '' THEN ? ELSE ? || path END, type,
               CASE WHEN path = '' THEN '' WHEN parent = '' THEN ? ELSE ? || parent END,
-              CASE WHEN path = '' THEN ? ELSE name END, explicit, objectKey, version, size, modified, contentType
+              CASE WHEN path = '' THEN ? ELSE name END, explicit, objectKey, version, size, modified, contentType, directoryId
        FROM private_inactive_entries WHERE mountId = ? AND rootPrefix = ?`,
       mountName,
       `${mountName}/`,
@@ -540,7 +775,7 @@ export class PrivateCatalog {
         const pendingCleanup = this.sql
           .exec('SELECT 1 FROM private_cleanup WHERE mountId = ? AND objectKey = ?', mountId, object.key)
           .toArray().length;
-        if (occupied || pendingCleanup || this.hasFileAncestor(ownerId, path)) {
+        if (occupied || pendingCleanup || this.trashReservesKey(mountId, object.key) || this.hasFileAncestor(ownerId, path)) {
           counts.skipped++;
           continue;
         }
@@ -609,7 +844,63 @@ export class PrivateCatalog {
         console.error('Unable to recover interrupted private write', error);
       }
       await this.cleanup(now);
+      await this.purgeTrash(now);
     });
+  }
+
+  private async purgeTrash(now: number, ownerId?: string) {
+    const deadline = Date.now() + TRASH_CLEANUP_BUDGET_MS;
+    while (Date.now() < deadline && (await this.purgeTrashBatch(now, deadline, ownerId)) === CLEANUP_BATCH) {
+      // More due records may remain. Cron can pick up any left after the budget.
+    }
+  }
+
+  private async purgeTrashBatch(now: number, deadline: number, ownerId?: string) {
+    const rows = this.sql
+      .exec<Pick<TrashedFile, 'id' | 'mountId' | 'objectKey' | 'version'>>(
+        `SELECT id, mountId, objectKey, version FROM private_trash WHERE COALESCE(purgeAt, expiresAt) <= ?
+       ${ownerId === undefined ? '' : 'AND ownerId = ?'} ORDER BY COALESCE(purgeAt, expiresAt), seq LIMIT ?`,
+        now,
+        ...(ownerId === undefined ? [] : [ownerId]),
+        CLEANUP_BATCH,
+      )
+      .toArray();
+    if (!rows.length) return 0;
+    this.storage.transactionSync(() => {
+      for (const { id } of rows) this.sql.exec('UPDATE private_trash SET purgeAt = ? WHERE id = ?', now, id);
+    });
+    // Reserve keys through failures and crashes until the backend confirms deletion.
+    await this.storage.sync();
+    for (let offset = 0; offset < rows.length; offset += 4) {
+      if (Date.now() >= deadline) return offset;
+      await Promise.all(
+        rows.slice(offset, offset + 4).map(async ({ id, mountId, objectKey, version }) => {
+          try {
+            const referenced =
+              this.sql
+                .exec(
+                  `SELECT 1 FROM private_entries WHERE mountId = ? AND objectKey = ?
+             UNION ALL SELECT 1 FROM private_inactive_entries WHERE mountId = ? AND objectKey = ? LIMIT 1`,
+                  mountId,
+                  objectKey,
+                  mountId,
+                  objectKey,
+                )
+                .toArray().length > 0;
+            if (!referenced) {
+              const backend = await this.resolveBackend(mountId);
+              const object = await backend.head(objectKey);
+              if (object?.revision === version) await backend.delete(objectKey);
+            }
+            this.sql.exec('DELETE FROM private_trash WHERE id = ?', id);
+          } catch (error) {
+            this.sql.exec('UPDATE private_trash SET purgeAt = ? WHERE id = ?', now + CLEANUP_RETRY_MS, id);
+            console.error('Unable to purge private trash object', mountId, id, error);
+          }
+        }),
+      );
+    }
+    return rows.length;
   }
 
   private async cleanup(now = Date.now()) {
@@ -655,8 +946,12 @@ export class PrivateCatalog {
     return this.write(async () => {
       if (!this.canWrite(upload.mountId, prefixRevision)) return 'DESTINATION_CHANGED';
       await this.recover();
+      if (this.uploadDirectoryRevision(upload.ownerId, upload.mountId, upload.path) !== (upload.directoryRevision ?? 0)) {
+        return 'DESTINATION_CHANGED';
+      }
       const existing = this.file(upload.ownerId, upload.path);
       if (existing && existing.mountId !== upload.mountId) return 'DESTINATION_CHANGED';
+      if (this.trashReservesKey(upload.mountId, upload.objectKey)) return 'DESTINATION_CHANGED';
       const owner = this.objectOwner(upload.ownerId, upload.mountId, upload.objectKey);
       if (owner !== null && owner !== upload.path) return 'DESTINATION_CHANGED';
       const backend = await this.resolveBackend(upload.mountId);
@@ -690,13 +985,24 @@ export class PrivateCatalog {
 
   private finishDelete(ownerId: string, path: string, type: 'file' | 'folder') {
     this.storage.transactionSync(() => {
-      this.sql.exec('DELETE FROM private_entries WHERE ownerId = ? AND path = ? AND type = ?', ownerId, path, type);
-      this.pruneParents(ownerId, path);
+      this.removeEntry(ownerId, path, type);
       this.sql.exec('DELETE FROM private_pending');
     });
   }
 
-  delete(ownerId: string, path: string, folder: boolean, mountId: string, prefixRevision: number) {
+  private removeEntry(ownerId: string, path: string, type: 'file' | 'folder') {
+    this.sql.exec('DELETE FROM private_entries WHERE ownerId = ? AND path = ? AND type = ?', ownerId, path, type);
+    this.pruneParents(ownerId, path);
+  }
+
+  delete(
+    ownerId: string,
+    path: string,
+    folder: boolean,
+    mountId: string,
+    prefixRevision: number,
+    trashFile: (file: PrivateFile) => string,
+  ) {
     return this.write(async () => {
       if (!this.canWrite(mountId, prefixRevision)) return 'DESTINATION_CHANGED';
       await this.recover();
@@ -719,22 +1025,26 @@ export class PrivateCatalog {
       const existing = this.file(ownerId, path);
       if (!existing) return 'FILE_NOT_FOUND';
       if (existing.mountId !== mountId) return 'FILE_NOT_FOUND';
-      await this.prepare({
-        ownerId,
-        path,
-        objectKey: existing.objectKey,
-        writeId: null,
-        previousKey: null,
-        mountId: existing.mountId,
+      const now = Date.now();
+      this.storage.transactionSync(() => {
+        const rootPrefix = trashFile(existing);
+        this.sql.exec(
+          `INSERT INTO private_trash (id, ownerId, mountId, rootPrefix, path, objectKey, version, size, deletedAt, expiresAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          crypto.randomUUID(),
+          ownerId,
+          mountId,
+          rootPrefix,
+          pathInsideMount(path),
+          existing.objectKey,
+          existing.version,
+          existing.size,
+          now,
+          now + TRASH_RETENTION_MS,
+        );
+        this.sql.exec('DELETE FROM private_cleanup WHERE mountId = ? AND objectKey = ?', mountId, existing.objectKey);
+        this.removeEntry(ownerId, path, 'file');
       });
-      try {
-        const backend = await this.resolveBackend(existing.mountId);
-        await storageCall(() => backend.delete(existing.objectKey));
-        this.finishDelete(ownerId, path, 'file');
-      } catch (error) {
-        if (!(await this.recover())) throw error;
-      }
-      await this.cleanup();
       return 'OK';
     });
   }
@@ -769,4 +1079,10 @@ function importPath(mountName: string, prefix: string, key: string, reserved?: R
 
 function catalogParent(path: string): string {
   return path.slice(0, Math.max(0, path.lastIndexOf('/')));
+}
+
+function pathInsideMount(path: string): string {
+  // Named paths start with `name/`, and paths under the root mount start with `//`.
+  const separator = path.indexOf('/', 1);
+  return separator < 0 ? '' : path.slice(separator + 1);
 }

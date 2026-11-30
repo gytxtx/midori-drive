@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   deleteJson: vi.fn(),
   postJson: vi.fn(),
+  createShare: vi.fn(),
   setActiveTarget: vi.fn(),
   urls: [] as (string | null)[],
   directories: {} as Record<string, Entry[]>,
@@ -24,7 +25,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api')>();
-  return { ...actual, api: mocks.api, deleteJson: mocks.deleteJson, postJson: mocks.postJson };
+  return {
+    ...actual,
+    api: mocks.api,
+    deleteJson: mocks.deleteJson,
+    postJson: mocks.postJson,
+    sharingApi: { ...actual.sharingApi, create: mocks.createShare },
+  };
 });
 
 vi.mock('@/browse-directory', async (importOriginal) => {
@@ -93,6 +100,7 @@ describe('BrowsePage directory-scoped dialogs', () => {
     mocks.api.mockReset().mockResolvedValue({});
     mocks.deleteJson.mockReset().mockResolvedValue({});
     mocks.postJson.mockReset().mockResolvedValue({});
+    mocks.createShare.mockReset();
     mocks.setActiveTarget.mockClear();
     mocks.urls = [];
     mocks.directoryErrors = {};
@@ -149,6 +157,51 @@ describe('BrowsePage directory-scoped dialogs', () => {
     expect(await screen.findByRole('button', { name: '打开文件 only-b.txt' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mocks.deleteJson).not.toHaveBeenCalled();
+  });
+
+  it('renames a private directory from its action menu', async () => {
+    const user = userEvent.setup();
+    mocks.directories.A = [folder('archive')];
+    mocks.api.mockResolvedValue({ entries: mocks.directories.A, cursor: null });
+    render(
+      <MemoryRouter initialEntries={['/private/A']}>
+        <TestApp />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'archive 更多操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: '移动或重命名' }));
+    expect(await screen.findByRole('dialog', { name: '移动或重命名文件夹' })).toBeInTheDocument();
+    const name = screen.getByRole('textbox', { name: '文件夹名' });
+    await user.clear(name);
+    await user.type(name, 'renamed');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(mocks.postJson).toHaveBeenCalledWith('/api/v1/private/moves', {
+      folder: 'A',
+      directory: { path: 'A/archive', name: 'renamed' },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('warns that folder shares include later uploads before creating a link', async () => {
+    const user = userEvent.setup();
+    mocks.directories.A = [folder('archive')];
+    mocks.createShare.mockResolvedValue({ id: 'folder-link', expiresAt: Date.now() + 100_000 });
+    render(
+      <MemoryRouter initialEntries={['/private/A']}>
+        <TestApp />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'archive 更多操作' }));
+    await user.click(await screen.findByRole('menuitem', { name: '分享文件夹' }));
+    expect(await screen.findByText(/之后新增、移入或覆盖的文件也会出现在分享中/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '创建链接' }));
+    expect(mocks.createShare).toHaveBeenCalledWith({ path: 'A/archive', kind: 'directory', days: 7 });
+    expect(await screen.findByRole('textbox', { name: '分享链接' })).toHaveValue(
+      new URL('/share/folder-link', window.location.origin).href,
+    );
   });
 
   it('ignores ?account= for members and strips it from the URL', async () => {

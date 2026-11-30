@@ -1,24 +1,26 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { postJson } from '../api';
 import { errorMessage, moveErrorMessages } from '../errors';
-import type { FileEntry } from '../types';
+import type { Entry } from '../types';
 import { driveApi, joinPath, withAccount } from '../util';
 import FolderPicker from './FolderPicker';
 
 export default function MoveDialog({
   path,
-  files,
+  entries,
   onClose,
   onMoved,
 }: {
   path: string;
-  files: FileEntry[];
+  entries: Entry[];
   onClose: () => void;
   onMoved: () => void;
 }) {
-  const single = files.length === 1 ? files[0] : null;
+  const titleId = useId();
+  const single = entries.length === 1 ? entries[0] : null;
+  const directory = single?.type === 'folder' ? single : null;
   const accountId = useAccountScope();
   const [folder, setFolder] = useState(path);
   const [name, setName] = useState(single?.name ?? '');
@@ -29,14 +31,19 @@ export default function MoveDialog({
     setBusy(true);
     setError('');
     try {
-      await postJson(withAccount(driveApi('private', 'moves'), accountId), {
-        folder,
-        files: files.map((file) => ({
-          path: joinPath(path, file.name),
-          version: file.version,
-          ...(single && name !== file.name ? { name } : {}),
-        })),
-      });
+      const rename = single && name !== single.name ? { name } : {};
+      const target = directory
+        ? { directory: { path: joinPath(path, directory.name), ...rename } }
+        : {
+            files: entries
+              .filter((entry) => entry.type === 'file')
+              .map((file) => ({
+                path: joinPath(path, file.name),
+                version: file.version,
+                ...rename,
+              })),
+          };
+      await postJson(withAccount(driveApi('private', 'moves'), accountId), { folder, ...target });
       onMoved();
     } catch (cause) {
       setError(errorMessage(cause, '移动失败，请重试。', moveErrorMessages));
@@ -46,11 +53,18 @@ export default function MoveDialog({
   };
 
   return (
-    <Dialog open fullWidth maxWidth="sm" aria-labelledby="move-title" onClose={() => !busy && onClose()}>
-      <DialogTitle id="move-title">{single ? '移动或重命名文件' : `移动 ${files.length} 个文件`}</DialogTitle>
+    <Dialog open fullWidth maxWidth="sm" aria-labelledby={titleId} onClose={() => !busy && onClose()}>
+      <DialogTitle id={titleId}>{single ? `移动或重命名${directory ? '文件夹' : '文件'}` : `移动 ${entries.length} 个文件`}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
-          {single && <TextField label="文件名" value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />}
+          {single && (
+            <TextField
+              label={directory ? '文件夹名' : '文件名'}
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
           <FolderPicker space="private" folder={folder} onChange={setFolder} disabled={busy} />
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>

@@ -14,20 +14,24 @@ interface ActivityLayoutProps {
   older?: () => void;
   newer?: () => void;
   refresh: () => void;
+  actions?: ReactNode;
   children: ReactNode;
 }
 
 /** Shared shell for the shares and publish-job activity pages. */
-export default function ActivityLayout({ title, subtitle, loading, error, older, newer, refresh, children }: ActivityLayoutProps) {
+export default function ActivityLayout({ title, subtitle, loading, error, older, newer, refresh, actions, children }: ActivityLayoutProps) {
   return (
     <PageContainer maxWidth={980}>
       <PageHeader
         title={title}
         subtitle={subtitle}
         actions={
-          <Button startIcon={<RefreshRoundedIcon />} onClick={refresh}>
-            刷新
-          </Button>
+          <>
+            <Button startIcon={<RefreshRoundedIcon />} onClick={refresh}>
+              刷新
+            </Button>
+            {actions}
+          </>
         }
       />
 

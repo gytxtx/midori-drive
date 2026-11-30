@@ -15,9 +15,9 @@ export function useBrowseDialogs() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [preview, setPreview] = useState<FileEntry | null>(null);
-  const [shareTarget, setShareTarget] = useState<{ file: FileEntry; path: string } | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ entry: Entry; path: string } | null>(null);
   const [publishTarget, setPublishTarget] = useState<{ file: FileEntry; path: string } | null>(null);
-  const [moveFiles, setMoveFiles] = useState<FileEntry[] | null>(null);
+  const [moveEntries, setMoveEntries] = useState<Entry[] | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [mkdirOpen, setMkdirOpen] = useState(false);
@@ -37,14 +37,14 @@ export function useBrowseDialogs() {
   const openPreview = (file: FileEntry) => setPreview(file);
   const closePreview = () => setPreview(null);
 
-  const openShare = (target: { file: FileEntry; path: string }) => setShareTarget(target);
+  const openShare = (target: { entry: Entry; path: string }) => setShareTarget(target);
   const closeShare = () => setShareTarget(null);
 
   const openPublish = (target: { file: FileEntry; path: string }) => setPublishTarget(target);
   const closePublish = () => setPublishTarget(null);
 
-  const openMove = (files: FileEntry[]) => setMoveFiles(files);
-  const closeMove = () => setMoveFiles(null);
+  const openMove = (entries: Entry[]) => setMoveEntries(entries);
+  const closeMove = () => setMoveEntries(null);
 
   const openDelete = (path: string, entries: Entry[]) => setPendingDelete({ path, entries });
   const closeDelete = () => setPendingDelete(null);
@@ -77,7 +77,7 @@ export function useBrowseDialogs() {
     setPreview(null);
     setShareTarget(null);
     setPublishTarget(null);
-    setMoveFiles(null);
+    setMoveEntries(null);
     setPendingDelete(null);
     setDeleting(false);
     setMkdirOpen(false);
@@ -102,7 +102,7 @@ export function useBrowseDialogs() {
     publishTarget,
     openPublish,
     closePublish,
-    moveFiles,
+    moveEntries,
     openMove,
     closeMove,
     pendingDelete,

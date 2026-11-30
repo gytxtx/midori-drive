@@ -1,8 +1,9 @@
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
 import { useState } from 'react';
+import { TRASH_RETENTION_DAYS } from '../../../../shared/api';
 import type { BrowseOptions, FilterKey, FolderPlacement, SortKey, SortOrder } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
-import type { Entry } from '../../types';
+import type { Entry, Space } from '../../types';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { FOLDER_PLACEMENT_LABELS, SORT_KEYS, SORT_LABELS } from './BrowseSortMenu';
 import { BROWSE_FILTERS } from './BrowseToolbar';
@@ -134,11 +135,13 @@ export function MkdirDialog({
 }
 
 export function DeleteConfirmDialog({
+  space,
   entries,
   deleting,
   onClose,
   onConfirm,
 }: {
+  space: Space;
   entries: Entry[] | null;
   deleting: boolean;
   onClose: () => void;
@@ -147,10 +150,12 @@ export function DeleteConfirmDialog({
   const count = entries?.length ?? 0;
   const title = count > 1 ? `删除 ${count} 项` : entries?.[0]?.type === 'folder' ? '删除文件夹' : '删除文件';
   const hasFolder = entries?.some((entry) => entry.type === 'folder') ?? false;
+  const goesToTrash = space === 'private' && entries?.some((entry) => entry.type === 'file');
   const description = (
     <>
-      {count > 1 ? `确定要删除所选的 ${count} 项吗？此操作不可恢复。` : `确定要删除「${entries?.[0]?.name ?? ''}」吗？此操作不可恢复。`}
-      {hasFolder && ' 文件夹必须为空才能删除。'}
+      {count > 1 ? `确定要删除所选的 ${count} 项吗？` : `确定要删除「${entries?.[0]?.name ?? ''}」吗？`}
+      {goesToTrash ? ` 文件将在回收站保留 ${TRASH_RETENTION_DAYS} 天，现有分享链接会被撤销。` : ' 此操作不可恢复。'}
+      {hasFolder && ' 文件夹必须为空，删除时会直接移除。'}
     </>
   );
 
@@ -159,7 +164,7 @@ export function DeleteConfirmDialog({
       open={count > 0}
       title={title}
       description={description}
-      confirmLabel="删除"
+      confirmLabel={goesToTrash && !hasFolder ? '移入回收站' : '删除'}
       danger
       busy={deleting}
       onClose={onClose}

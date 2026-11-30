@@ -6,12 +6,14 @@ import {
   type Backend,
   type BackendConfig,
   type BackendKind,
+  type CreateShareInput,
   type FolderShortcut,
   type FolderShortcuts,
   type Invite,
   type Mount,
   type MutationResult,
   type PublishJob,
+  type RestoreTrashInput,
   type SessionInfo,
   type Share,
   type Space,
@@ -148,8 +150,17 @@ export const shortcutsApi = {
   clearRecent: () => deleteJson<MutationResult>(apiRoutes.recentFolders),
 };
 
+export const trashApi = {
+  restore: (id: string, body: RestoreTrashInput, accountId?: string) =>
+    postJson<MutationResult & { path: string }>(
+      withAccount(`${apiRoutes.privateTrash}/${encodeURIComponent(id)}/restore`, accountId),
+      body,
+    ),
+  clear: (accountId?: string) => deleteJson<MutationResult & { pending: number }>(withAccount(apiRoutes.privateTrash, accountId)),
+};
+
 export const sharingApi = {
-  create: (body: { path: string; version: string; days: number; password?: string | undefined }) => postJson<Share>(apiRoutes.shares, body),
+  create: (body: CreateShareInput) => postJson<Share>(apiRoutes.shares, body),
   remove: (id: string) => deleteJson<MutationResult>(apiRoutes.share(id)),
   unlock: (id: string, password: string) => postJson<MutationResult>(`${apiRoutes.share(id)}/unlock`, { password }),
 };

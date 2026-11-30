@@ -12,7 +12,7 @@
 
 - **公开区**：匿名可浏览、搜索、预览、下载；一个空间可以有根挂载和多个具名挂载。
 - **私有区**：登录后可读写；每个账号一棵独立目录树，管理员可以用 `?account=<id>` 查看成员空间。
-- **分享**：为私有区的单个文件生成免登录链接，支持密码、1/7/30 天有效期、撤销和打开次数。
+- **分享**：为私有文件和文件夹生成只读免登录链接，支持密码、1/7/30 天有效期、撤销和打开次数。
 - **发布**：把私有文件后台复制到公开区，带进度、失败重试和同后端服务端直拷。
 - **账号**：`administrator` / `member` 两种角色；邀请制注册、禁用、重置密码、角色调整和每账号容量限额。
 - **不使用 D1**：元数据放在 Durable Objects 的 SQLite 中，通行密钥放在 KV，文件放在 R2 或 S3 兼容后端。
@@ -188,9 +188,9 @@ const pathname = url.pathname;
 
 私有空间先过一道门禁：
 
-- `privateReadPaths`：`entries`、`search`、`statistics`、`readme` —— 需要 `private:read`。
+- `privateReadPaths`：`entries`、`search`、`statistics`、`readme`、`trash` —— 需要 `private:read`。
 - 私有文件读取 `/api/v1/private/files/*`：解析 `?account=` 目标账号、要求 `private:read`，按目录索引定位对象键后流式返回。
-- `directories`、`moves`、`entries` 的 DELETE 以及全部 `uploads` 路由（含会话查询）：跳过读权限，由具体处理器要求 `private:manage` / `private:upload` 并校验 token。
+- `directories`、`moves`、`entries` 的 DELETE、回收站写操作和全部 `uploads` 路由（含会话查询）由具体处理器要求 `private:manage` 或 `private:upload`。
 - 其余私有路径：需要 `private:read`，然后只允许已知读路由，否则 404。
 
 ### 4.2 路由表
@@ -200,6 +200,9 @@ const pathname = url.pathname;
 | `/api/v1/config` | GET | 无 | 无 | 站点名、密码最小长度、上传上限、分片大小；不返回 `adminUsername` |
 | `/api/v1/{space}/entries` | GET | 公开 / `private:read` | list 60/min/IP | 列目录或私有索引分页；`browse=1` 走服务端排序/筛选 |
 | `/api/v1/{space}/entries` | DELETE | `{space}:manage` + 同源 | 无 | 按查询参数 `path` 删除文件或空目录；目录需 `type=folder` |
+| `/api/v1/private/trash` | GET | `private:read` | list 60/min/IP | 分页列出可恢复文件和回收站占用 |
+| `/api/v1/private/trash` | DELETE | `private:manage` + 同源 | 无 | 将当前账号的回收站整体标记清理，返回待清理数 |
+| `/api/v1/private/trash/:id/restore` | POST | `private:manage` + 同源 | 无 | 恢复至原路径或同一挂载内的指定路径，拒绝覆盖 |
 | `/api/v1/{space}/search` | GET | 公开 / `private:read` | search 20/min/IP | 公开区递归扫描或私有索引递归文件名搜索，签名游标续扫 |
 | `/api/v1/{space}/statistics` | GET | 公开 / `private:read` | size 60/min/IP | 公开递归统计（Cache API 10 分钟；匿名 5 页、登录 20 页）或私有 SQL 统计 |
 | `/api/v1/{space}/readme` | GET | 公开 / `private:read` | list 60/min/IP | 读取当前目录 `README.md`（≤64 KB，私有按对象版本校验） |
@@ -219,18 +222,19 @@ const pathname = url.pathname;
 | `/api/v1/account/passkeys/:id` | DELETE | `passkeys:manage` + 同源 | 无 | 删除当前账号的通行密钥 |
 | `/api/v1/private/entries` | GET | `private:read` | list 60/min/IP | 私有目录索引分页；`browse=1` 时服务端排序/筛选，空间根游标绑定挂载集合摘要 |
 | `/api/v1/private/search` | GET | `private:read` | search 20/min/IP | 账号目录索引内递归搜索；空间根包含可访问挂载 |
-| `/api/v1/private/statistics` | GET | `private:read` | size 60/min/IP | 空间根 bytes/files 与配额同源（`accountUsage`，含 inactive），folders 按启用挂载累加；每挂载最多 20,000 行 |
+| `/api/v1/private/statistics` | GET | `private:read` | size 60/min/IP | 空间根 bytes/files 与配额同源，计入停用索引和回收站。folders 按启用挂载累加，每挂载最多 20,000 行 |
 | `/api/v1/private/readme` | GET | `private:read` | list 60/min/IP | 私有 README（按对象版本校验） |
 | `/api/v1/private/directories` | POST | `private:manage` + 同源 | 无 | 创建显式目录（自动补隐式父目录） |
-| `/api/v1/private/moves` | POST | `private:manage` + 同源 | 无 | 批量移动/重命名（≤100），同步分享路径 |
+| `/api/v1/private/moves` | POST | `private:manage` + 同源 | 每次最多 100 个文件，或一个最多含 2,000 项的子树 | 同挂载移动或重命名。目标已存在时拒绝覆盖，保留分享与目录收藏 |
 | `/api/v1/{space}/uploads` | POST | `{space}:upload` + 同源 | upload 60/min/IP | 恢复匹配的上传会话，或检查覆盖并创建 multipart |
 | `/api/v1/{space}/uploads/{token}` | GET/DELETE | `{space}:upload`；DELETE 同源 | 无 | 查询已确认分片及完成状态 / 中止 multipart |
 | `/api/v1/{space}/uploads/{token}/parts/{partNumber}` | PUT | upload token + `{space}:upload` + 同源 | 无（token/claim 保护） | 上传 25 MiB 分片 |
 | `/api/v1/{space}/uploads/{token}/completion` | POST | upload token + `{space}:upload` + 同源 | 无 | 完成 multipart，写入对应空间索引/元数据 |
-| `/api/v1/shares` | GET/POST | `shares:manage` + 写操作同源 | 列表 60/min/账号 | 分享列表（版本 HEAD 结果缓存 60 秒）/ 创建 |
+| `/api/v1/shares` | GET/POST | `shares:manage` + 写操作同源 | 列表 60/min/账号 | 列出或创建文件与目录分享，文件版本检查缓存 60 秒 |
 | `/api/v1/shares/:id` | GET/DELETE | owner/admin；DELETE 同源 | GET list 60/min/IP | 分享元数据 + 打开次数 / 撤销 |
 | `/api/v1/shares/:id/unlock` | POST | 同源 | 20/min/IP + 5/min/IP/链接 | 校验分享密码，签发路径受限 Cookie |
-| `/api/v1/shares/:id/content` | GET/HEAD | 可选分享密码 Cookie | download/range | 按分享绑定的版本流式读取 |
+| `/api/v1/shares/:id/entries` | GET | 可选分享密码 Cookie | list 60/min/IP | 用 `path` 指定相对目录，分页浏览当前子树 |
+| `/api/v1/shares/:id/content` | GET/HEAD | 可选分享密码 Cookie | download/range | 读取单文件分享绑定的版本，或按相对 `path` 读取目录里的当前文件 |
 | `/api/v1/publish-jobs` | GET/POST | `publish:manage` + 写操作同源 | 无 | 发布任务列表 / 入队 |
 | `/api/v1/publish-jobs/:id/retries` | POST | `publish:manage` + 同源 | 无 | 仅允许 `COPY_FAILED` 重试 |
 | `/api/v1/folder-shortcuts` | GET | `shortcuts:manage` | 无 | 收藏与最近目录列表 |
@@ -248,7 +252,7 @@ const pathname = url.pathname;
 | `/api/v1/admin/invites/:id` | DELETE | `accounts:manage` + 同源 | 无 | 撤销邀请 |
 | `/api/v1/admin/storage` | GET | `storage:manage` | 无 | 后端与挂载快照（含 `mountCount`，不含密钥） |
 | `/api/v1/admin/storage/backends` | POST | `storage:manage` + 同源 | 无 | 同事务写入后端配置、加密凭证和可选挂载 |
-| `/api/v1/admin/storage/backends/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 更新/删除后端；有挂载时锁定连接配置；删除要求挂载全部卸载且无未过期 active 上传会话，并级联清理私有索引与分享 |
+| `/api/v1/admin/storage/backends/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 有挂载时锁定连接配置。删除要求挂载全部卸载、未完成上传和回收站文件均已处理，并级联清理私有索引与分享 |
 | `/api/v1/admin/storage/backends/:id/tests` | POST | `storage:manage` + 同源 | 无 | 列一次桶根验证连通性 |
 | `/api/v1/admin/storage/mounts` | POST | `storage:manage` + 同源 | 无 | 创建挂载并校验空间/根前缀 |
 | `/api/v1/admin/storage/mounts/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 改名、只读设置、切换根前缀及卸载，均与私有写队列串行 |
@@ -303,7 +307,7 @@ accounts(id PK, username UNIQUE, role CHECK IN ('administrator','member'),
 sessions(id PK, expires, accountId)
 invites(id PK, code_hash UNIQUE, created_by, created_at, expires_at,
         used_at, used_by, revoked_at)
-shares(seq PK AUTOINCREMENT, id UNIQUE, path, objectKey, mountId, version,
+shares(seq PK AUTOINCREMENT, id UNIQUE, path, objectKey, directoryId, mountId, version,
        createdAt, createdBy, expiresAt, revoked, passwordProof, views, ownerId)
 folder_shortcuts(accountId, space, path, starredAt, visitedAt,
                  PRIMARY KEY(accountId, space, path))
@@ -324,11 +328,15 @@ upload_claims(sessionId, partNumber, claimId, expiresAt,
               PRIMARY KEY(sessionId, partNumber))
 
 private_entries(ownerId, path, type, parent, name, explicit, objectKey,
-                version, size, modified, contentType, mountId,
+                version, size, modified, contentType, mountId, directoryId,
                 PRIMARY KEY(ownerId, path, type))
+private_directory_moves(revision PK AUTOINCREMENT, mountId, ownerId, path,
+                        UNIQUE(mountId, ownerId, path))
+private_trash(seq PK AUTOINCREMENT, id UNIQUE, ownerId, mountId, rootPrefix, path,
+              objectKey, version, size, deletedAt, expiresAt, purgeAt, UNIQUE(mountId, objectKey))
 private_pending(id=1, ownerId, path, objectKey, writeId, previousKey, mountId)
 private_inactive_entries(mountId, rootPrefix, ownerId, path, type, parent, name,
-                         explicit, objectKey, version, size, modified, contentType,
+                         explicit, objectKey, version, size, modified, contentType, directoryId,
                          PRIMARY KEY(mountId, rootPrefix, ownerId, path, type))
 private_cleanup(mountId, objectKey, retryAt, rootPrefix,
                 PRIMARY KEY(mountId, objectKey))
@@ -393,8 +401,8 @@ queue_meta(key PK, value)
 
 1. **前缀隔离**：公开对象键必须以公开挂载的 `rootPrefix` 开头；私有对象键必须以私有挂载的 `rootPrefix + URL 编码账号/` 开头。
 2. **路径即身份**：私有区以 `private_entries.path` 为唯一逻辑路径；移动只改索引，不改对象键。
-3. **版本绑定**：分享和发布都绑定创建时的 `objectKey + version`；覆盖/删除后自动失效。
-4. **移动不破坏分享**：移动事务内把 `shares.path` 更新到新路径，旧链接继续可用。
+3. **绑定目标**：单文件分享和发布绑定创建时的 `objectKey + version`。目录分享绑定 `ownerId + mountId + directoryId`，每次浏览或下载都检查当前子树。
+4. **移动保留分享**：移动事务内更新单文件分享的路径。目录移动保留 `directoryId`，分享随目录索引解析至新路径。
 5. **覆盖避让**：如果目标键仍被另一个路径引用，则新上传写到 `.versions/<uuid>`，避免覆盖别人的对象。
 6. **写入串行化**：私有写操作经 `PrivateCatalog.write()` 串行；公开分片完成与文件删除经 `PublishQueue.serializePublicWrite()` 串行。
 7. **先持久化意图再改后端**：私有覆盖/删除先写 `private_pending` 并 `sync()`，再动对象存储；崩溃后 `recover()` 根据对象是否存在补完或回滚。
@@ -403,7 +411,7 @@ queue_meta(key PK, value)
 10. **挂载改名必须是二进制前缀匹配**：不能用 `LIKE`（大小写不敏感且 `_`/`%` 是通配符），并要处理根行的 `path/parent/name`。
 11. **改名意图持久化**：`DriveState` 提交改名时同时写 `mount_rename_pending`；`PublishQueue` 必须消费后才删除意图，跨 DO 调用丢失不会永久遗留旧路径。
 12. **凭证 ID 原子唯一**：WebAuthn 凭据 ID 由客户端提供，`DRIVE_STATE.webauthn_credentials.id` 全局主键配合冲突插入保证不会被其他账号覆盖。
-13. **用量口径一致**：配额检查、账号页和私有空间根的 `/api/v1/private/statistics` 都基于 `accountUsage()`（`private_entries ∪ private_inactive_entries`）；只统计启用挂载会低估卸载/切前缀后的用量。
+13. **用量口径一致**：配额检查、账号页和私有空间根统计共用 `accountUsage()`，计入活跃索引、切换前缀时暂存的文件以及尚未永久清理的回收站文件。
 14. **根游标绑定挂载集合**：私有空间根的浏览游标绑定全部私有挂载的 `id/name/enabled/prefixRevision` 摘要；挂载增删、启停或改前缀后旧游标返回 `400 BAD_CURSOR`，不得静默续页。
 
 ---
@@ -547,9 +555,11 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 | 建目录 | `addParents` 补隐式父目录；插入 `type='folder', explicit=1` |
 | 列目录 | `WHERE parent=? AND (name,type) > (?,?) ORDER BY name,type LIMIT 501` |
 | 统计 | `path >= path/ AND path < path0` 范围扫描，最多 20,001 行 |
-| 移动 | 事务内校验源版本/目标父目录/目标不存在；更新 `path/parent/name`；同步匹配的 `shares.path`；清理源侧空隐式父目录 |
-| 删除文件 | `private_pending(writeId=null)` → 对象删除 → 删索引 |
+| 移动文件 | 在事务内检查源版本、目标父目录和同名冲突，更新 `path/parent/name` 与匹配的 `shares.path`，清理源侧空隐式父目录。请求使用 `{ folder, files }` |
+| 移动目录 | 在同一挂载内重写整个子树的路径、有效分享、收藏和最近访问。目标不得存在，也不得位于源子树内。请求使用 `{ folder, directory: { path, name? } }` |
+| 删除文件 | 同一事务中写入 `private_trash`、撤销该对象版本的分享并移除活跃索引，保留对象 |
 | 删除目录 | 仅当没有直接子项；删索引并清理空隐式父目录 |
+| 恢复文件 | 在同一账号、挂载和根前缀内校验对象修订和目标冲突，事务内重建活跃索引并移除回收站记录 |
 
 - **用量统计**：空间根 `/api/v1/private/statistics` 的 bytes/files 复用 `accountUsage()`（与配额、账号页同源，含 `private_inactive_entries`）；folders 仍按各启用挂载的索引累加，因此卸载或切前缀后进度条不会突然变空。
 - **游标绑定**：私有浏览游标在目录内绑定单个挂载的 `id + prefixRevision`；在空间根绑定全部私有挂载的 `id/name/enabled/prefixRevision` 摘要。挂载集合变化时返回 `400 BAD_CURSOR`，避免续页重复或漏项。
@@ -558,8 +568,11 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 
 - **对象键不变**，只改索引路径。
 - 同一版本移动后，分享记录仍指向该文件（`shares.path` 同步更新）。
+- 移动目录同一事务记录源及目标的挂载内路径修订。私有上传会话绑定其目标祖先路径的最新修订，注册和完成时重新校验。移动发生前开始的相关上传会被拒绝，其他路径和账号的会话可以继续。
 - 如果之后向“已释放的旧路径”上传，且旧键仍被移动后的文件引用，则新文件改用 `.versions/<uuid>`，不会覆盖旧对象。
 - `PublishQueue` 的在途任务不会被移动同步；复制前会重新校验 `sourceKey + version`，移动后通常得到 `SOURCE_CHANGED`。
+
+回收站保留原始挂载内路径，用当前挂载名计算默认恢复路径。回收期间，原对象键由 `private_trash` 占用。同名上传避让到 `.versions/<uuid>`，上传完成和 R2 导入也会检查占用。手动清空和到期清理先持久化 `purgeAt`，文件随即停止恢复。回收站记录保留到后端确认删除或原对象已不存在。回收站引用的前缀不能分配给其他挂载，且后端需等回收站清理后再删除。旧版硬删除留下的 `private_pending(writeId=null)` 仍按原逻辑补完。
 
 ### 6.5 分享
 
@@ -585,7 +598,7 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
   → 签发路径受限 Cookie，过期时间取 min(分享到期, 1 小时)
 ```
 
-- 分享列表的每页最多 20 条，每条要用后端 HEAD 校验版本；校验结果按 `backendId + objectKey + version` 缓存 60 秒，避免重复拉取放大读请求。
+- 分享列表每页最多 20 条。单文件用后端 HEAD 校验版本，结果按 `backendId + objectKey + version` 缓存 60 秒。目录从当前索引解析路径。
 - 分享列表按账号限流 60/min。
 - 打开次数通过 Cache API 标记去重；Cache API 不可用时退回无条件计数，不影响分享可用性。
 
@@ -594,9 +607,11 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 - 撤销 / 到期 → 链接不可用。
 - 覆盖文件（版本变化）→ 旧链接不可用。
 - 移动文件（同一对象版本）→ 链接继续可用。
-- 删除文件 → 索引 JOIN 失败 → 链接不可用。
+- 删除文件 → 同事务撤销旧分享并移除活跃索引，恢复文件后旧分享仍保持撤销。
 - 挂载卸载 → 分享状态显示 `invalid`，文件不可访问；恢复挂载后按原版本重新可用。
-- 分享只支持单个文件，不支持目录分享。
+- 目录分享用 `POST /api/v1/shares { kind: 'directory', path, days, password? }` 创建。`DriveState` 在写入分享时给目录分配稳定 `directoryId`，并保留成为空目录后的索引行。删除目录会移除 ID，重建的同名目录有自己的身份。
+- 目录打开返回 `{ directory: { name } }`。浏览和下载都校验密码、撤销状态、有效期和挂载状态，再将相对路径拼入由目录 ID 定位的当前子树。匿名访客只能读取当前目录索引中的条目。子目录列表和下载均禁止共享缓存，分页游标绑定分享 ID 与相对路径。
+- 分享里的内容随目录变化。新增、移入和覆盖的文件会出现在分享里，移出或软删除的文件立即离开分享。挂载前缀变更时目录 ID 随索引暂存，恢复原前缀后链接可继续访问原目录。
 
 ### 6.6 发布（私有 → 公开）
 
@@ -644,6 +659,7 @@ DRIVE_STATE.cleanup(now)
   → PrivateCatalog.maintain(now)
        → recover() 中断的私有写入
        → cleanup(now)：每批 100 个 private_cleanup（含切换前缀暂存的行），失败项 retryAt = now + 1h
+       → 清理已到期和已手动清空的回收站文件，失败项 purgeAt = now + 1h
   → UploadSessions.cleanup(now)
        → 删除已完成且过期的会话（每批 512）
        → 每批 200 个过期/取消中的会话，8 并发，20 秒预算；失败按 1m → 6h 退避，最多 8 次或过期/取消后 24h
@@ -681,6 +697,7 @@ PUBLISH_QUEUE.cleanup(now)
 | `/admin/users` | `AdminUsersPage` | `accounts:manage` | 账号、邀请、配额 |
 | `/admin/storage` | `StoragePage` | `storage:manage` | 后端与挂载 |
 | `/shortcuts` | `FolderShortcutsPage` | `shortcuts:manage` | 收藏与最近目录 |
+| `/trash` | `TrashPage` | `private:manage` | 查看、恢复和清空私有文件回收站 |
 | `/shares` | `SharesPage` | `shares:manage` | 分享管理 |
 | `/publish` | `PublishJobsPage` | `publish:manage` | 发布任务 |
 | `/share/:id` | `SharePage` | 无 | 独立分享落地页（不在主 Layout 内） |
@@ -905,8 +922,8 @@ npm run build
 |---|---|---|
 | 账号间目录共享/ACL | 只有管理员可跨账号查看；成员只能看自己 | 增加 ACL 表与共享链接 |
 | 私有区服务端搜索 | 在账号目录索引内按文件名匹配并分页 | 目录索引量级增大时可评估全文索引 |
-| 目录分享 | 只支持单文件 | 分享记录增加 `type`/目录根，访问时做前缀校验 |
-| 目录移动/重命名 | 只支持文件 | 在事务内批量更新子路径、分享路径、隐式父目录 |
+| 目录分享 | 支持带密码和有效期的实时只读链接 | 目录快照和按账号授权可单独扩展 |
+| 目录移动/重命名 | 支持私有区同一挂载内移动单个子树，最多 2,000 项（含根目录） | 跨挂载移动需要可重试的对象复制和删除流程 |
 | 大目录排序/筛选 | 私有区服务端分页，公开区有上限地扫描并可手动继续 | 通过公开文件索引减少大目录扫描 |
 | 多账号并发写 | 单 DO 串行 | 按账号/路径分片 DO，或引入 D1/队列 |
 | 缩略图 | 原图直出 | R2 + Images/外部缩略图服务；或客户端生成 |
@@ -1007,7 +1024,7 @@ S3 客户端对可重放请求（无 body、字符串/字节 body、已缓冲 bo
 - `POST /api/v1/admin/storage/mounts`、`PUT/DELETE .../:id`、`POST .../:id/restorations`、`POST .../:id/imports`
 - `import` 仅支持已启用的私有 R2 挂载：按页扫描 `<rootPrefix><账号>/` 下已有对象并重建 `private_entries`，游标绑定挂载、账号与前缀修订。
 - 权限 `storage:manage`（仅管理员）；所有写操作校验同源。
-- 有挂载引用后端时，`PUT` 只能改名称、凭证和 `signPayload`；endpoint/bucket/binding/region/addressingMode 会返回 `BACKEND_IN_USE`。删除后端要求其挂载全部已卸载，并且没有未过期的 `active` 上传会话（`hasActiveForBackend` 忽略 `canceling` 与已过期行）；确认后级联清理私有索引、分享、快捷方式、pending 与 cleanup。
+- 有挂载引用后端时，`PUT` 只能改名称、凭证和 `signPayload`。修改 endpoint/bucket/binding/region/addressingMode 会返回 `BACKEND_IN_USE`。删除后端要求挂载全部卸载、无未过期的 `active` 上传会话，也无回收站记录。删除后级联清理私有索引、分享、快捷方式、pending 与 cleanup。
 - UI：`/admin/storage`（`web/src/pages/StoragePage.tsx`），入口在 `/admin`；后端列表显示挂载数，连接配置在挂载存在时禁用编辑。
 
 ### 12.6 代码落点

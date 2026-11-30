@@ -1,12 +1,15 @@
-import { apiRoutes } from '../shared/api';
+import { apiRoutes, type CreateShareInput, type SharedDirectoryPage, type ShareLanding } from '../shared/api';
 import type { Account } from './accounts';
 import type { StorageBackend } from './backends/types';
 import { bytesToHex, hexToBytes, hmac, sha256, signJson, timingSafeEqual, verifyJson } from './crypto';
+import { readBrowseCursor, writeBrowseCursor } from './cursors';
 import { driveState, type ShareRecord } from './drive-state';
 import { getCookie, HttpError, serializeCookie } from './http';
 import { encoder } from './limits';
 import { catalogMountPath, logicalCatalogPath } from './mounts';
-import { type FileEntry, serveObject, toFileEntry } from './r2';
+import { baseName, normalizeRel } from './paths';
+import type { PrivateCursor } from './private-catalog';
+import { serveObject, toFileEntry } from './r2';
 import { clientIp } from './ratelimit';
 import { backendForMount } from './storage-runtime';
 import type { Env } from './types';
@@ -94,37 +97,36 @@ async function headMatchesVersion(backendId: string, backend: StorageBackend, ob
   return current;
 }
 
-export async function createShare(
-  env: Env,
-  ownerId: string,
-  path: string,
-  version: string,
-  days: number,
-  createdBy: string,
-  ownerUsername: string,
-  password?: string,
-) {
+export async function createShare(env: Env, owner: Account, input: CreateShareInput) {
+  const { path, days, password } = input;
   const state = driveState(env);
+  const id = crypto.randomUUID();
+  const proof = password ? bytesToHex(await passwordProof(env, id, password)) : null;
+  if (input.kind === 'directory') {
+    const share = await state.createDirectoryShare(owner.id, path, days, id, proof);
+    if (!share) throw new HttpError(409, 'SOURCE_CHANGED');
+    return shareView({ ...share, ownerUsername: owner.username }, 'active');
+  }
+  const { version } = input;
   const target = await state.locatePath('private', path);
   if (!target?.rel) throw new HttpError(409, 'SOURCE_CHANGED');
   const { mount, rel } = target;
   const catalogPath = catalogMountPath(mount.name, rel);
-  const reference = await state.privateFile(ownerId, catalogPath);
+  const reference = await state.privateFile(owner.id, catalogPath);
   if (!reference || reference.mountId !== mount.id || reference.version !== version) throw new HttpError(409, 'SOURCE_CHANGED');
   const file = await (await backendForMount(env, mount)).head(reference.objectKey);
   if (file?.revision !== version) throw new HttpError(409, 'SOURCE_CHANGED');
-  const id = crypto.randomUUID();
-  const proof = password ? bytesToHex(await passwordProof(env, id, password)) : null;
-  const share = await state.createShare(ownerId, catalogPath, version, days, createdBy, reference.objectKey, reference.mountId, id, proof);
+  const share = await state.createShare(owner.id, catalogPath, version, days, owner.id, reference.objectKey, reference.mountId, id, proof);
   if (!share) throw new HttpError(409, 'SOURCE_CHANGED');
-  return shareView({ ...share, ownerUsername }, 'active');
+  return shareView({ ...share, ownerUsername: owner.username }, 'active');
 }
 
 function shareView(share: ShareRecord, status: 'active' | 'revoked' | 'expired' | 'invalid') {
   const { id, path, createdAt, createdBy, expiresAt, views, passwordProof, ownerUsername } = share;
   return {
     id,
-    path: logicalCatalogPath(path),
+    ...(share.directoryId && { kind: 'directory' as const }),
+    path: logicalCatalogPath(share.directoryPath ?? path),
     createdAt,
     createdBy,
     owner: ownerUsername ?? createdBy,
@@ -148,6 +150,7 @@ export async function listShares(env: Env, before: number | null, viewer: Accoun
           const inactive = inactiveStatus(share);
           if (inactive) return shareView(share, inactive);
           if (share.ownerStatus === 'disabled') return shareView(share, 'invalid');
+          if (share.directoryId) return shareView(share, share.directoryPath ? 'active' : 'invalid');
           const reference = share.objectKey ? await state.privateFile(share.ownerId, share.path) : null;
           if (!reference || reference.objectKey !== share.objectKey || reference.version !== share.version) {
             return shareView(share, 'invalid');
@@ -181,12 +184,12 @@ function passwordProof(env: Env, id: string, password: string) {
 async function activeShare(env: Env, id: string) {
   if (!isRecordId(id)) throw unavailable();
   const share = await driveState(env).getShare(id);
-  if (!share?.objectKey || inactiveStatus(share)) throw unavailable();
-  return { share, objectKey: share.objectKey };
+  if (!share || inactiveStatus(share)) throw unavailable();
+  return share;
 }
 
 export async function unlockShare(env: Env, id: string, password: string) {
-  const { share } = await activeShare(env, id);
+  const share = await activeShare(env, id);
   if (!share.passwordProof) throw unavailable();
   const candidate = await passwordProof(env, id, password);
   if (!timingSafeEqual(candidate, hexToBytes(share.passwordProof))) {
@@ -198,10 +201,8 @@ export async function unlockShare(env: Env, id: string, password: string) {
   return serializeCookie(accessCookie(id), token, { path: apiRoutes.share(id), maxAge: exp - now });
 }
 
-export function openShare(env: Env, id: string, request: Request): Promise<Pick<FileEntry, 'name' | 'size' | 'contentType'>>;
-export function openShare(env: Env, id: string, request: Request, file: true): Promise<Response>;
-export async function openShare(env: Env, id: string, request: Request, fileRequest = false) {
-  const { share, objectKey } = await activeShare(env, id);
+async function readableShare(env: Env, id: string, request: Request) {
+  const share = await activeShare(env, id);
   if (share.passwordProof) {
     const cookie = getCookie(request, accessCookie(id));
     const access = cookie && /^[\w-]+\.[\w-]{43}$/.test(cookie) ? await verifyJson<ShareAccess>(env.SESSION_SECRET, cookie) : null;
@@ -209,22 +210,51 @@ export async function openShare(env: Env, id: string, request: Request, fileRequ
       throw new HttpError(401, 'SHARE_PASSWORD_REQUIRED', '此分享需要密码');
     }
   }
-  if (fileRequest) {
-    try {
-      const mount = await driveState(env).mountById(share.mountId);
-      if (!mount?.enabled) throw unavailable();
-      return await serveObject(request, await backendForMount(env, mount), objectKey, share.path, 'private', share.version);
-    } catch (error) {
-      if (error instanceof HttpError && error.status === 404) throw unavailable();
-      throw error;
-    }
-  }
+  return share;
+}
+
+export async function openShare(env: Env, id: string, request: Request): Promise<ShareLanding> {
+  const share = await readableShare(env, id, request);
+  const landing = share.directoryPath ? { directory: { name: baseName(share.directoryPath) } } : await fileShareLanding(env, share);
+  if (await countShareView(env, request, id)) await driveState(env).recordShareView(id);
+  return landing;
+}
+
+async function fileShareLanding(env: Env, share: ShareRecord): Promise<ShareLanding> {
   const mount = await driveState(env).mountById(share.mountId);
-  if (!mount?.enabled) throw unavailable();
-  const backend = await backendForMount(env, mount);
-  const file = await backend.head(objectKey);
+  if (!mount?.enabled || !share.objectKey) throw unavailable();
+  const file = await (await backendForMount(env, mount)).head(share.objectKey);
   if (!file || file.revision !== share.version) throw unavailable();
   const { name, size, contentType } = toFileEntry(share.path, file);
-  if (await countShareView(env, request, id)) await driveState(env).recordShareView(id);
-  return { name, size, contentType };
+  return { file: { name, size, contentType } };
+}
+
+export async function listDirectoryShare(env: Env, id: string, request: Request, params: URLSearchParams): Promise<SharedDirectoryPage> {
+  const share = await readableShare(env, id, request);
+  if (!share.directoryId) throw unavailable();
+  const relative = normalizeRel(params.get('path') ?? '');
+  const scope = JSON.stringify(['directory-share', id, relative]);
+  const after = await readBrowseCursor<PrivateCursor>(env, scope, params.get('cursor'));
+  const result = await driveState(env).listSharedDirectory(id, relative, after);
+  if (!result) throw unavailable();
+  return {
+    entries: result.entries.map((entry) => (entry.type === 'folder' ? entry : { type: entry.type, name: entry.name, size: entry.size })),
+    cursor: await writeBrowseCursor(env, scope, result.cursor),
+  };
+}
+
+export async function downloadShare(env: Env, id: string, request: Request, relativePath: string | null) {
+  const share = await readableShare(env, id, request);
+  const state = driveState(env);
+  const path = share.directoryId ? normalizeRel(relativePath ?? '') : share.path;
+  const file = share.directoryId ? (path ? await state.sharedDirectoryFile(id, path) : null) : share;
+  if (!file?.objectKey) throw unavailable();
+  const mount = await state.mountById(share.mountId);
+  if (!mount?.enabled || ('prefixRevision' in file && mount.prefixRevision !== file.prefixRevision)) throw unavailable();
+  try {
+    return await serveObject(request, await backendForMount(env, mount), file.objectKey, path, 'private', file.version);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) throw unavailable();
+    throw error;
+  }
 }

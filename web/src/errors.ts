@@ -56,6 +56,11 @@ const messages: Record<string, string> = {
   SHARE_PASSWORD_REQUIRED: '此分享需要密码。',
   SOURCE_CHANGED: '源文件已变更，请刷新目录后重试。',
   SOURCE_UNAVAILABLE: '源存储位置已被卸载或删除。',
+  TRASH_IN_USE: '该后端仍有回收站文件，请清理相关账号的回收站或等待到期。',
+  TRASH_MOUNT_UNAVAILABLE: '请启用原存储位置并恢复原前缀后再试。',
+  TRASH_NOT_FOUND: '此文件已恢复、到期或进入清理流程，请刷新回收站。',
+  TRASH_OBJECT_CHANGED: '存储中的文件已变化或丢失，无法恢复。',
+  TRASH_RESTORE_MOUNT: '请选择原存储位置内的目录。',
   STORAGE_SECRET_MISSING: 'STORAGE_SECRET 未配置，无法保存或读取存储凭证。',
   UNAUTHORIZED: '登录状态已失效，请重新登录。',
   UPLOAD_BUSY: '上传正在处理，请稍后重试。',
@@ -87,10 +92,12 @@ export function errorCodeMessage(code: string, fallback: string, overrides?: Rec
  */
 export const moveErrorMessages: Record<string, string> = {
   ALREADY_EXISTS: '目标目录已有同名项目，请更换名称或目录。',
-  SOURCE_CHANGED: '源文件已变更，请刷新目录后重试。',
+  SOURCE_CHANGED: '原位置已变更，请刷新目录后重试。',
   FOLDER_NOT_FOUND: '目标目录已不存在，请重新选择。',
-  BAD_NAME: '请输入有效的文件名。',
+  BAD_NAME: '请输入有效的名称。',
   BAD_PATH: '目标路径无效或过长。',
+  DIRECTORY_MOVE_INTO_SELF: '不能将文件夹移动到自己的子目录。',
+  DIRECTORY_MOVE_TOO_LARGE: '文件夹内的项目过多，请分批移动其中的内容。',
 };
 
 export const publishErrorMessages: Record<string, string> = {

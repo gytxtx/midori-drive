@@ -17,6 +17,7 @@ import { handlePasskeyRoutes } from './routes/passkey-routes';
 import { handlePublishRoutes } from './routes/publish-routes';
 import { handleShareRoutes } from './routes/share-routes';
 import { handleTransferRoutes } from './routes/transfer-routes';
+import { handleTrashRoutes } from './routes/trash-routes';
 import { backendForMount } from './storage-runtime';
 import { requireLocatedPath, resolvePrivateOwner } from './targets';
 import type { Env } from './types';
@@ -32,11 +33,14 @@ const privateReadPaths = new Set([
   apiRoutes.drive('private', 'search'),
   apiRoutes.drive('private', 'statistics'),
   apiRoutes.drive('private', 'readme'),
+  apiRoutes.privateTrash,
 ]);
 
 function bypassesPrivateReadGate(pathname: string, method: string): boolean {
   if (pathname === apiRoutes.drive('private', 'directories') || pathname === apiRoutes.drive('private', 'moves')) return method === 'POST';
   if (pathname === apiRoutes.drive('private', 'entries')) return method === 'DELETE';
+  if (pathname === apiRoutes.privateTrash) return method === 'DELETE';
+  if (pathname.startsWith(`${apiRoutes.privateTrash}/`)) return method === 'POST';
   const uploads = apiRoutes.drive('private', 'uploads');
   return pathname === uploads || pathname.startsWith(`${uploads}/`);
 }
@@ -50,6 +54,7 @@ const routeHandlers = [
   handleAdminRoutes,
   handlePasskeyRoutes,
   handleTransferRoutes,
+  handleTrashRoutes,
 ];
 
 async function handle(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

@@ -4,10 +4,11 @@ import LinkOffRoundedIcon from '@mui/icons-material/LinkOffRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PreviewRoundedIcon from '@mui/icons-material/PreviewRounded';
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { apiRoutes } from '../../../shared/api';
+import { apiRoutes, type ShareLanding } from '../../../shared/api';
 import { ApiError, api, sharingApi } from '../api';
+import DirectoryShareView from '../components/DirectoryShareView';
 import EntryIcon from '../components/EntryIcon';
 import PreviewDialog from '../components/PreviewDialog';
 import EmptyState from '../components/ui/EmptyState';
@@ -16,10 +17,7 @@ import LoadingState from '../components/ui/LoadingState';
 import { useConfig } from '../config';
 import { errorMessage, shareUnlockErrorMessages } from '../errors';
 import { mdRadius } from '../theme';
-import type { FileEntry } from '../types';
 import { fileKind, formatBytes, isPreviewable, shareContentUrl, shareUrl } from '../util';
-
-type SharedFile = Pick<FileEntry, 'name' | 'size' | 'contentType'>;
 
 export default function SharePage() {
   const { id = '' } = useParams();
@@ -28,7 +26,7 @@ export default function SharePage() {
 
 function ShareContent({ id }: { id: string }) {
   const { siteName } = useConfig();
-  const [response, setResponse] = useState<{ revision: number; file?: SharedFile; error?: 'unavailable' | 'connection' | 'locked' }>();
+  const [response, setResponse] = useState<{ revision: number; landing?: ShareLanding; error?: 'unavailable' | 'connection' | 'locked' }>();
   const [revision, setRevision] = useState(0);
   const [preview, setPreview] = useState(false);
   const [password, setPassword] = useState('');
@@ -39,9 +37,9 @@ function ShareContent({ id }: { id: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<{ file: SharedFile }>(endpoint, { signal: controller.signal })
-      .then(({ file }) => {
-        if (!controller.signal.aborted) setResponse({ revision, file });
+    api<ShareLanding>(endpoint, { signal: controller.signal })
+      .then((landing) => {
+        if (!controller.signal.aborted) setResponse({ revision, landing });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
@@ -67,7 +65,10 @@ function ShareContent({ id }: { id: string }) {
     }
   };
 
-  const file = state?.file;
+  const handleDirectoryLocked = useCallback(() => setResponse({ revision, error: 'locked' }), [revision]);
+  const landing = state?.landing;
+  const file = landing && 'file' in landing ? landing.file : undefined;
+  const directory = landing && 'directory' in landing ? landing.directory : undefined;
   const kind = file ? fileKind(file.name, file.contentType) : 'other';
   const download = shareContentUrl(id);
 
@@ -77,7 +78,7 @@ function ShareContent({ id }: { id: string }) {
       id="main-content"
       sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2.5, bgcolor: 'var(--md-app-bg)' }}
     >
-      <Card sx={{ width: '100%', maxWidth: 496, borderRadius: mdRadius.panel }}>
+      <Card sx={{ width: '100%', maxWidth: directory ? 640 : 496, borderRadius: mdRadius.panel }}>
         <CardContent sx={{ p: { xs: 3, sm: 4 }, '&:last-child': { pb: { xs: 3, sm: 4 } } }}>
           <Stack spacing={2.5}>
             <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
@@ -95,7 +96,7 @@ function ShareContent({ id }: { id: string }) {
                 <CloudQueueRoundedIcon sx={{ fontSize: 20 }} />
               </Box>
               <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
-                {siteName} 文件分享
+                {siteName} {directory ? '目录分享' : '文件分享'}
               </Typography>
             </Stack>
 
@@ -170,6 +171,8 @@ function ShareContent({ id }: { id: string }) {
                 暂时无法读取分享链接。
               </ErrorAlert>
             )}
+
+            {directory && <DirectoryShareView id={id} name={directory.name} onLocked={handleDirectoryLocked} />}
 
             {file && (
               <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>

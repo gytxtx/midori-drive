@@ -539,6 +539,9 @@ test('drive authorization and background publishing', async (t) => {
     await uploadPrivate(member, account.username, '', name, '12', true);
     assert.deepEqual((await detail()).usage, { bytes: 2, files: 1 });
     await deleteEntry(member, 'private', path);
+    assert.deepEqual((await detail()).usage, { bytes: 2, files: 1 });
+    await request('/api/v1/private/trash', 200, options(member, undefined, 'DELETE'));
+    assert.deepEqual((await detail()).usage, { bytes: 0, files: 0 });
     await setQuota(4);
     // A quota rejection aborts the losing multipart and ends its session, so the
     // stale token must not be replayable; the user has to start a fresh upload.
@@ -1556,10 +1559,14 @@ test('drive authorization and background publishing', async (t) => {
     assert.equal(await (await request('/api/v1/shares/' + share.id + '/content', 200)).text(), 'first account');
 
     await deleteEntry(owner, 'private', path);
-    assert.equal(await privateBucket.head(`uploads/admin/${folder}/${name}`), null);
+    await request(`/api/v1/private/files/${path}`, 404, { cookie: owner });
+    assert.ok(await privateBucket.head(`uploads/admin/${folder}/${name}`));
     assert.ok(await privateBucket.head(otherKey));
     await request('/api/v1/shares/' + share.id + '/content', 404);
     assert.equal(await (await request('/api/v1/private/files/' + path, 200, { cookie: otherCookie })).text(), 'second account v2');
+    await request('/api/v1/private/trash', 200, options(owner, undefined, 'DELETE'));
+    assert.equal(await privateBucket.head(`uploads/admin/${folder}/${name}`), null);
+    assert.ok(await privateBucket.head(otherKey));
     await deleteEntry(otherCookie, 'private', path);
   });
 

@@ -1,7 +1,8 @@
 import type { Permission } from './access';
-import type { Entry, FileEntry } from './browse';
+import type { Entry, FileEntry, FolderEntry } from './browse';
 
 export const API_PREFIX = '/api/v1';
+export const TRASH_RETENTION_DAYS = 30;
 
 export const apiRoutes = {
   config: `${API_PREFIX}/config`,
@@ -20,6 +21,7 @@ export const apiRoutes = {
   folderShortcuts: `${API_PREFIX}/folder-shortcuts`,
   favoriteFolders: `${API_PREFIX}/folder-shortcuts/favorites`,
   recentFolders: `${API_PREFIX}/folder-shortcuts/visits`,
+  privateTrash: `${API_PREFIX}/private/trash`,
   shares: `${API_PREFIX}/shares`,
   publishJobs: `${API_PREFIX}/publish-jobs`,
   adminAccounts: `${API_PREFIX}/admin/accounts`,
@@ -30,6 +32,7 @@ export const apiRoutes = {
   drive: (space: Space, resource: string) => `${API_PREFIX}/${space}/${resource}`,
   file: (space: Space, path: string) => `${API_PREFIX}/${space}/files/${path}`,
   share: (id: string) => `${API_PREFIX}/shares/${encodeURIComponent(id)}`,
+  shareEntries: (id: string) => `${API_PREFIX}/shares/${encodeURIComponent(id)}/entries`,
   accountAdmin: (id: string) => `${API_PREFIX}/admin/accounts/${encodeURIComponent(id)}`,
   inviteAdmin: (id: string) => `${API_PREFIX}/admin/invites/${encodeURIComponent(id)}`,
   passkey: (id: string) => `${API_PREFIX}/account/passkeys/${encodeURIComponent(id)}`,
@@ -147,8 +150,21 @@ export interface UploadSession {
   status?: 'active' | 'completed';
 }
 
+export type CreateShareInput = { path: string; days: number; password?: string } & (
+  | { kind?: 'file'; version: string }
+  | { kind: 'directory' }
+);
+
+export type ShareLanding = { file: Pick<FileEntry, 'name' | 'size' | 'contentType'> } | { directory: { name: string } };
+
+export interface SharedDirectoryPage {
+  entries: Array<FolderEntry | Pick<FileEntry, 'type' | 'name' | 'size'>>;
+  cursor: string | null;
+}
+
 export interface Share {
   id: string;
+  kind?: 'directory';
   path: string;
   createdAt: number;
   expiresAt: number;
@@ -229,4 +245,26 @@ export interface MutationResult {
 export interface DeleteEntryResult extends MutationResult {
   path: string;
   parent: string;
+}
+
+export interface TrashItem {
+  id: string;
+  path: string;
+  size: number;
+  deletedAt: number;
+  expiresAt: number;
+  canRestore: boolean;
+}
+
+export interface TrashPage {
+  owner: string;
+  items: TrashItem[];
+  cursor: number | null;
+  bytes: number;
+  purging: number;
+}
+
+export interface RestoreTrashInput {
+  folder?: string;
+  name?: string;
 }

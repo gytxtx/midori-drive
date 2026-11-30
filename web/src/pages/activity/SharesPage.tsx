@@ -84,7 +84,9 @@ export default function SharesPage() {
         <List disablePadding sx={{ m: 0, p: 0 }}>
           {page?.shares.map((share, index) => {
             const status = share.status === 'active' && share.expiresAt <= Date.now() ? 'expired' : share.status;
-            const statusInfo = shareStatus[status];
+            const statusInfo =
+              status === 'invalid' && share.kind === 'directory' ? { ...shareStatus.invalid, label: '文件夹不可用' } : shareStatus[status];
+            const canRevoke = status === 'active' || (share.kind === 'directory' && status === 'invalid');
             return (
               <ListItem
                 key={share.id}
@@ -98,19 +100,22 @@ export default function SharesPage() {
                   <StatusChip label={statusInfo.label} tone={statusInfo.tone} />
                 </Stack>
                 <Typography variant="body2" color="text.secondary" className="md-tabular">
-                  创建者：{share.owner || share.createdBy || '—'}，创建于 {formatDate(share.createdAt)}，到期于{' '}
-                  {formatDate(share.expiresAt)}，已打开 {share.views} 次{share.passwordProtected && '（已设密码）'}
+                  {share.kind === 'directory' && '文件夹 · '}创建者：{share.owner || share.createdBy || '—'}，创建于{' '}
+                  {formatDate(share.createdAt)}，到期于 {formatDate(share.expiresAt)}，已打开 {share.views} 次
+                  {share.passwordProtected && '（已设密码）'}
                 </Typography>
-                {status === 'active' && (
+                {canRevoke && (
                   <Stack direction="row" spacing={1}>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={<ContentCopyRoundedIcon fontSize="small" />}
-                      onClick={() => void copyShare(share.id)}
-                    >
-                      复制链接
-                    </Button>
+                    {status === 'active' && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<ContentCopyRoundedIcon fontSize="small" />}
+                        onClick={() => void copyShare(share.id)}
+                      >
+                        复制链接
+                      </Button>
+                    )}
                     <Button size="small" color="error" onClick={() => setPending(share)}>
                       撤销
                     </Button>
@@ -125,7 +130,7 @@ export default function SharesPage() {
       <ConfirmDialog
         open={pending !== null}
         title="撤销分享链接？"
-        description="撤销后，持有这条链接的人无法继续访问文件。"
+        description="撤销后，持有这条链接的人将失去访问权限。"
         confirmLabel="确认撤销"
         danger
         busy={busy}

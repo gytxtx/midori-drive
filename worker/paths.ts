@@ -1,7 +1,7 @@
 import { HttpError } from './http';
 
 const MAX_SEGMENT = 255;
-const MAX_KEY_BYTES = 1024;
+export const MAX_KEY_BYTES = 1024;
 const encoder = new TextEncoder();
 
 /** Normalizes a site-relative path (no leading slash) and rejects traversal. */

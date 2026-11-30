@@ -28,9 +28,9 @@ interface EntryContextMenuProps {
   onOpen: (entry: Entry) => void;
   onDownload: (entry: FileEntry) => void;
   onCopyLink: (entry: FileEntry) => void;
-  onShare: (entry: FileEntry) => void;
+  onShare: (entry: Entry) => void;
   onPublish: (entry: FileEntry) => void;
-  onMove: (entry: FileEntry) => void;
+  onMove: (entry: Entry) => void;
   onToggleSelect: (entry: Entry) => void;
   onInfo: (entry: Entry) => void;
   onDelete: (entry: Entry) => void;
@@ -114,7 +114,7 @@ export default function EntryContextMenu({
         </MenuItem>
       )}
 
-      {!folder && canShare && (
+      {canShare && (
         <MenuItem
           onClick={() => {
             onClose();
@@ -124,7 +124,7 @@ export default function EntryContextMenu({
           <ListItemIcon sx={{ minWidth: 28 }}>
             <ShareOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          分享文件
+          {folder ? '分享文件夹' : '分享文件'}
         </MenuItem>
       )}
 
@@ -142,7 +142,7 @@ export default function EntryContextMenu({
         </MenuItem>
       )}
 
-      {!folder && canMove && (
+      {canMove && (
         <MenuItem
           onClick={() => {
             onClose();
