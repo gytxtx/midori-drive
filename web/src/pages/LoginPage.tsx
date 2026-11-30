@@ -23,13 +23,13 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { accountApi } from '../api';
 import LoadingState from '../components/ui/LoadingState';
 import { useConfig } from '../config';
-import { errorMessage } from '../errors';
+import { errorCodeMessage, errorMessage } from '../errors';
 import { loginWithPasskey, passkeysSupported } from '../passkeys';
 import { useSession } from '../session';
 import { mdRadius } from '../theme';
 
 export default function LoginPage() {
-  const { ready, session, refresh } = useSession();
+  const { ready, session, accountDisabled, refresh } = useSession();
   const { siteName } = useConfig();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -139,6 +139,8 @@ export default function LoginPage() {
                   使用账号密码，或输入用户名后使用通行密钥
                 </Typography>
               </Box>
+
+              {accountDisabled && <Alert severity="warning">{errorCodeMessage('ACCOUNT_DISABLED', '账号状态异常，请联系管理员。')}</Alert>}
 
               <TextField
                 label="用户名"

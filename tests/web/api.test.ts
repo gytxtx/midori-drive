@@ -25,6 +25,22 @@ describe('api error signals', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('signals an account ban on 403 ACCOUNT_DISABLED without reusing the expiry signal', async () => {
+    respond(403, { error: 'ACCOUNT_DISABLED', message: '账号已被禁用，请联系管理员。' });
+    const disabled = vi.fn();
+    const expired = vi.fn();
+    window.addEventListener('md-account-disabled', disabled);
+    window.addEventListener('md-session-expired', expired);
+    try {
+      await expect(api('/api/v1/private/entries')).rejects.toMatchObject({ status: 403, code: 'ACCOUNT_DISABLED' });
+    } finally {
+      window.removeEventListener('md-account-disabled', disabled);
+      window.removeEventListener('md-session-expired', expired);
+    }
+    expect(disabled).toHaveBeenCalledTimes(1);
+    expect(expired).not.toHaveBeenCalled();
+  });
+
   it('keeps the 401 session-expired signal separate from other 403 codes', async () => {
     respond(403, { error: 'FORBIDDEN' });
     const expired = vi.fn();

@@ -2,9 +2,10 @@ import { permissionsForRole } from '../../shared/access';
 import { apiRoutes, type SessionInfo } from '../../shared/api';
 import { ADMIN_ACCOUNT_ID, assertDisplayName, assertPassword, assertUsername, normalizeUsername } from '../accounts';
 import {
+  ACCOUNT_DISABLED_MESSAGE,
   assertOrigin,
   createSession,
-  getSession,
+  getSessionInspection,
   hashPassword,
   PBKDF2_ITERATIONS,
   passwordHashIterations,
@@ -49,8 +50,13 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
       recoverBootstrapPassword ? env.ADMIN_PASSWORD_HASH : (account?.passwordHash ?? null),
       password || 'invalid-password',
     );
-    if (!account || !passwordOk || account.status !== 'active') {
+    if (!account || !passwordOk) {
       throw new HttpError(401, 'INVALID_CREDENTIALS', '用户名或密码不正确');
+    }
+    // Only revealed after the password checks out, so a disabled account cannot
+    // be probed without its credentials.
+    if (account.status !== 'active') {
+      throw new HttpError(403, 'ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE);
     }
     // The bootstrap credential migrates legacy or unsupported administrator hashes.
     if (recoverBootstrapPassword) {
@@ -106,8 +112,10 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
   if (pathname === apiRoutes.session) {
     requireMethod(request, ['GET']);
     await enforceLimit(env, { binding: env.RL_LIST, key: `session:${c.ip}`, ...LIST_LIMIT });
-    const session = await getSession(request, env);
-    if (!session) return json<SessionInfo>({ authenticated: false });
+    const { session, accountDisabled } = await getSessionInspection(request, env);
+    if (!session) {
+      return json<SessionInfo>(accountDisabled ? { authenticated: false, accountDisabled: true } : { authenticated: false });
+    }
     const { account, exp } = session;
     const permissions = permissionsForRole(account.role);
     const credentials = await listCredentials(env, account.id);

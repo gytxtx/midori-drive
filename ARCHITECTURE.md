@@ -476,8 +476,10 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 
 - `getSession()` 校验 HMAC、过期时间、`typ`，再查 `sessions JOIN accounts`（匹配会话 ID、`accountId`、过期时间与 `status = 'active'`）。
 - `requireSession()` 在会话基础上检查 `mustChangePassword`；`requirePermission()` 再检查角色权限。
+- 会话 Cookie 有效但账号被禁用时返回 `403 ACCOUNT_DISABLED`（区别于 `401 UNAUTHORIZED`）；密码/通行密钥登录在凭据校验通过后对禁用账号同样返回 `ACCOUNT_DISABLED`。`GET /api/v1/session` 在该场景返回 `{ authenticated: false, accountDisabled: true }`。
 - 前端 `SessionProvider` 在加载、窗口聚焦、跨标签页登出事件时刷新；过期时间到点自动清空本地状态。
 - `api.ts` 收到 `403 PASSWORD_CHANGE_REQUIRED` 时派发 `md-password-change-required`，`Layout` 立即跳到 `/account?force=1`。
+- `api.ts` 收到 `403 ACCOUNT_DISABLED` 时派发 `md-account-disabled`，`SessionProvider` 按登出流程清理并置封禁标记，登录页展示禁用提示。
 
 权限矩阵：
 
@@ -802,6 +804,7 @@ PUBLISH_QUEUE.cleanup(now)
 | `md-total-stats` | sessionStorage | 公开区根统计 | 10 分钟 |
 | `md-logout` | localStorage | 随机值，跨标签页登出信号 | 事件用途 |
 | `md-session-expired` | window 事件 | 401 后跳登录 | 事件用途 |
+| `md-account-disabled` | window 事件 | 403 封禁后登出并在登录页提示 | 事件用途 |
 | `md-password-change-required` | window 事件 | 强制改密跳转 | 事件用途 |
 | `md-stats-changed` | window 事件 | 统计失效后刷新侧栏 | 事件用途 |
 | `md-upload-done` | window 事件 | 上传完成后刷新目录 | 事件用途 |

@@ -74,6 +74,8 @@ export interface PasskeyInfo {
 
 export interface SessionInfo {
   authenticated: boolean;
+  /** The session cookie belongs to a disabled account, not just an expired login. */
+  accountDisabled?: boolean;
   id?: string;
   username?: string;
   displayName?: string | null;

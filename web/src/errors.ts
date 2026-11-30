@@ -20,6 +20,7 @@ const messages: Record<string, string> = {
   BAD_ROLE: '角色无效。',
   BAD_SIZE: '文件大小必须大于 0，且不能超过上限。',
   BAD_USERNAME: '用户名无效，请使用 3–32 个字符且不含空白或斜杠。',
+  ACCOUNT_DISABLED: '账号已被禁用，请联系管理员。',
   ACCOUNT_NOT_FOUND: '账号不存在。',
   PASSKEY_NOT_FOUND: '通行密钥不存在。',
   SHARE_NOT_FOUND: '分享不存在。',

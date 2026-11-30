@@ -1,7 +1,7 @@
 import { permissionsForRole } from '../../shared/access';
 import { apiRoutes } from '../../shared/api';
 import { normalizeUsername } from '../accounts';
-import { assertOrigin, createSession, requirePermission, SESSION_COOKIE, SESSION_TTL_SECONDS } from '../auth';
+import { ACCOUNT_DISABLED_MESSAGE, assertOrigin, createSession, requirePermission, SESSION_COOKIE, SESSION_TTL_SECONDS } from '../auth';
 import { driveState } from '../drive-state';
 import { HttpError, json, serializeCookie } from '../http';
 import { LOGIN_LIMIT, USER_LOGIN_LIMIT } from '../limits';
@@ -71,7 +71,8 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
     const body = await readJson<Parameters<typeof verifyAuthentication>[2]>(request);
     const credential = await verifyAuthentication(request, env, body);
     const account = await driveState(env).getAccount(credential.accountId);
-    if (account?.status !== 'active') throw new HttpError(401, 'INVALID_CREDENTIALS');
+    if (!account) throw new HttpError(401, 'INVALID_CREDENTIALS');
+    if (account.status !== 'active') throw new HttpError(403, 'ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE);
     await driveState(env).updateLastLogin(account.id);
     const token = await createSession(env, account.id);
     const headers = new Headers();

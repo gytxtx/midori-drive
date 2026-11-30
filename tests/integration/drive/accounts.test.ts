@@ -213,10 +213,11 @@ describe('drive accounts', () => {
     const member = await join('managed', 'managed-password-1');
     await drive.request(`/api/v1/admin/accounts/${member.id}/status`, 200, { method: 'PUT', cookie: owner, data: { status: 'disabled' } });
     expect((await (await drive.request('/api/v1/session', 200, { cookie: member.cookie })).json()).authenticated).toBe(false);
-    await drive.request('/api/v1/sessions', 401, {
+    const disabledLogin = await drive.request('/api/v1/sessions', 403, {
       method: 'POST',
       data: { username: member.username, password: member.password },
     });
+    expect((await disabledLogin.json()).error).toBe('ACCOUNT_DISABLED');
 
     await drive.request(`/api/v1/admin/accounts/${member.id}/status`, 200, { method: 'PUT', cookie: owner, data: { status: 'active' } });
     const relogin = await drive.request('/api/v1/sessions', 200, {

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   passkeysSupported: vi.fn(),
   navigate: vi.fn(),
   refresh: vi.fn(),
+  accountDisabled: false,
 }));
 
 vi.mock('@/api', async (importOriginal) => {
@@ -24,7 +25,7 @@ vi.mock('react-router-dom', async (importOriginal) => {
 });
 
 vi.mock('@/session', () => ({
-  useSession: () => ({ ready: true, session: { authenticated: false }, refresh: mocks.refresh }),
+  useSession: () => ({ ready: true, session: { authenticated: false }, accountDisabled: mocks.accountDisabled, refresh: mocks.refresh }),
 }));
 
 vi.mock('@/passkeys', () => ({
@@ -51,6 +52,7 @@ describe('LoginPage', () => {
     mocks.passkeysSupported.mockReset().mockReturnValue(true);
     mocks.navigate.mockReset();
     mocks.refresh.mockReset().mockResolvedValue(undefined);
+    mocks.accountDisabled = false;
   });
 
   it('renders the username and password fields', () => {
@@ -92,6 +94,14 @@ describe('LoginPage', () => {
     expect(await screen.findByText('用户名或密码不正确。')).toBeInTheDocument();
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '登录' })).toBeEnabled();
+  });
+
+  it('shows a persistent notice when the signed-in account was disabled', () => {
+    mocks.accountDisabled = true;
+    renderLoginPage();
+
+    expect(screen.getByText('账号已被禁用，请联系管理员。')).toBeInTheDocument();
+    expect(screen.getByLabelText('用户名')).toBeInTheDocument();
   });
 
   it('shows the passkey entry point when the browser supports passkeys', () => {

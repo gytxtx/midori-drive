@@ -28,6 +28,8 @@ export const PBKDF2_ITERATIONS = 100_000;
 const pendingPasswordUpgrades = new Map<string, string>();
 const MAX_PENDING_UPGRADES = 32;
 
+export const ACCOUNT_DISABLED_MESSAGE = '账号已被禁用，请联系管理员。';
+
 interface SessionPayload {
   typ: 'session-v2' | 'session-v3';
   id: string;
@@ -135,7 +137,12 @@ export async function createSession(env: Env, accountId: string): Promise<string
   return signJson(env.SESSION_SECRET, { typ: 'session-v3', id, sub: accountId, exp } satisfies SessionPayload);
 }
 
-export async function getSession(req: Request, env: Env): Promise<Session | null> {
+/**
+ * Resolves the session cookie and, when it cannot be honoured, reports whether
+ * the underlying account is disabled so callers can tell "banned" apart from
+ * "signed out". The extra account read only happens on the failure path.
+ */
+export async function getSessionInspection(req: Request, env: Env): Promise<{ session: Session | null; accountDisabled: boolean }> {
   const payload = await verifyJson<SessionPayload>(env.SESSION_SECRET, getCookie(req, SESSION_COOKIE));
   if (
     !payload?.id ||
@@ -144,16 +151,23 @@ export async function getSession(req: Request, env: Env): Promise<Session | null
     !Number.isSafeInteger(payload.exp) ||
     payload.exp * 1000 <= Date.now()
   )
-    return null;
+    return { session: null, accountDisabled: false };
   const accountId =
     payload.typ === 'session-v3'
       ? payload.sub
       : payload.typ === 'session-v2' && (payload.sub === env.ADMIN_USERNAME || payload.sub === ADMIN_ACCOUNT_ID)
         ? ADMIN_ACCOUNT_ID
         : null;
-  if (!accountId) return null;
-  const account = await driveState(env).getSessionAccount(payload.id, accountId);
-  return account ? { id: payload.id, exp: payload.exp, account } : null;
+  if (!accountId) return { session: null, accountDisabled: false };
+  const state = driveState(env);
+  const account = await state.getSessionAccount(payload.id, accountId);
+  if (account) return { session: { id: payload.id, exp: payload.exp, account }, accountDisabled: false };
+  const owner = await state.getAccount(accountId);
+  return { session: null, accountDisabled: owner?.status === 'disabled' };
+}
+
+export async function getSession(req: Request, env: Env): Promise<Session | null> {
+  return (await getSessionInspection(req, env)).session;
 }
 
 export async function revokeSession(req: Request, env: Env): Promise<void> {
@@ -162,8 +176,11 @@ export async function revokeSession(req: Request, env: Env): Promise<void> {
 }
 
 export async function requireSession(req: Request, env: Env): Promise<Session> {
-  const session = await getSession(req, env);
-  if (!session) throw new HttpError(401, 'UNAUTHORIZED');
+  const { session, accountDisabled } = await getSessionInspection(req, env);
+  if (!session) {
+    if (accountDisabled) throw new HttpError(403, 'ACCOUNT_DISABLED', ACCOUNT_DISABLED_MESSAGE);
+    throw new HttpError(401, 'UNAUTHORIZED');
+  }
   if (session.account.mustChangePassword && !PASSWORD_CHANGE_ALLOWED_PATHS.has(new URL(req.url).pathname)) {
     throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', '管理员已重置你的密码，请先修改密码。');
   }

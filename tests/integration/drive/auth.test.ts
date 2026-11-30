@@ -129,7 +129,7 @@ describe('drive auth', () => {
     expect((await (await drive.request('/api/v1/session', 200, { cookie: seeded.cookie })).json()).authenticated).toBe(true);
   });
 
-  it('rejects wrong passwords and disabled accounts with INVALID_CREDENTIALS', async () => {
+  it('rejects wrong passwords with INVALID_CREDENTIALS and disabled accounts with ACCOUNT_DISABLED', async () => {
     const wrong = await drive.request('/api/v1/sessions', 401, {
       method: 'POST',
       data: { username: 'admin', password: 'definitely-wrong' },
@@ -150,12 +150,25 @@ describe('drive auth', () => {
     expect(member).toBeTruthy();
 
     await drive.request(`/api/v1/admin/accounts/${member.id}/status`, 200, { method: 'PUT', cookie: owner, data: { status: 'disabled' } });
-    const disabledLogin = await drive.request('/api/v1/sessions', 401, {
+    const disabledLogin = await drive.request('/api/v1/sessions', 403, {
       method: 'POST',
       data: { username: 'blocked', password: memberPassword },
     });
-    expect((await disabledLogin.json()).error).toBe('INVALID_CREDENTIALS');
-    expect((await (await drive.request('/api/v1/session', 200, { cookie: memberCookie })).json()).authenticated).toBe(false);
+    expect((await disabledLogin.json()).error).toBe('ACCOUNT_DISABLED');
+    // A wrong password on a disabled account still looks like a normal bad login.
+    const disabledWrongPassword = await drive.request('/api/v1/sessions', 401, {
+      method: 'POST',
+      data: { username: 'blocked', password: 'definitely-wrong' },
+    });
+    expect((await disabledWrongPassword.json()).error).toBe('INVALID_CREDENTIALS');
+
+    const disabledSession = await (await drive.request('/api/v1/session', 200, { cookie: memberCookie })).json();
+    expect(disabledSession.authenticated).toBe(false);
+    expect(disabledSession.accountDisabled).toBe(true);
+    const bannedAccess = await drive.request('/api/v1/private/files/' + PRIVATE_FILE, 403, { cookie: memberCookie });
+    expect((await bannedAccess.json()).error).toBe('ACCOUNT_DISABLED');
+    // Anonymous callers keep their plain 401.
+    await drive.request('/api/v1/private/files/' + PRIVATE_FILE, 401);
 
     await drive.request(`/api/v1/admin/accounts/${member.id}/status`, 200, { method: 'PUT', cookie: owner, data: { status: 'active' } });
     const enabledLogin = await drive.request('/api/v1/sessions', 200, {

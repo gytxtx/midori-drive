@@ -101,6 +101,7 @@
 | `md-upload:*` / `md-private-upload:*` | 上传断点续传 |
 | `md-logout` | 跨标签页登出信号 |
 | `md-session-expired` | 401 后跳登录 |
+| `md-account-disabled` | 账号被禁用：登出并在登录页展示禁用提示 |
 | `md-password-change-required` | 服务端要求改密时跳 `/account?force=1` |
 | `md-stats-changed` | 统计失效 |
 | `md-upload-done` | 上传完成后刷新目录 |
