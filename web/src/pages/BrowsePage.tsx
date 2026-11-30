@@ -43,7 +43,6 @@ export default function BrowsePage({ space }: { space: Space }) {
   const atRoot = !(params['*'] ?? '').split('/').filter(Boolean).length;
   const canShare = privateSpace && !foreign && hasPermission(session, 'shares:manage');
   const canPublish = privateSpace && !foreign && hasPermission(session, 'publish:manage');
-  const canUseShortcuts = !foreign && hasPermission(session, 'shortcuts:manage');
   const spaceLabel = privateSpace ? '我的空间' : '公开区';
   const [ownerName, setOwnerName] = useState('');
 
@@ -106,7 +105,9 @@ export default function BrowsePage({ space }: { space: Space }) {
   });
   const listUrl = searching ? null : withAccount(`${driveApi(space, 'entries')}?${listParams}`, accountId);
   const { entries, cursor, rootMount, error, loading, loadingMore, loadMore } = useBrowseDirectory(listUrl, reloadToken);
-  const writable = !atRoot || rootMount?.writable === true;
+  const directoryReady = !searching && !loading && !error;
+  const canUseShortcuts = directoryReady && !foreign && hasPermission(session, 'shortcuts:manage');
+  const writable = directoryReady && (!atRoot || rootMount?.writable === true);
   const canManage = writable && hasPermission(session, `${space}:manage`);
   const canUpload = writable && hasPermission(session, `${space}:upload`);
   const isMountEntry = (entry: Entry) => atRoot && entry.type === 'folder' && rootMount?.namedMounts.includes(entry.name) === true;

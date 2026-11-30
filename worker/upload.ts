@@ -1,7 +1,7 @@
 import type { UploadSession as UploadSessionView } from '../shared/api';
 import { type Account, quotaExceeded } from './accounts';
 import { driveState } from './drive-state';
-import { HttpError, json } from './http';
+import { HttpError, json, notADirectory } from './http';
 import { MAX_UPLOAD_BYTES, PART_SIZE, UPLOAD_LIMIT, UPLOAD_TTL_SECONDS } from './limits';
 import { catalogMountPath, logicalMountPath, mountKeyPrefix } from './mounts';
 import { assertObjectName, keyFor, normalizeRel } from './paths';
@@ -67,13 +67,10 @@ export async function initUpload(c: RouteContext, account: Account): Promise<Res
   const store = { backend, prefix };
   let key = keyFor(prefix, rel);
   const target = space === 'private' ? await driveState(env).privateUploadTarget(owner.id, catalogPath, key, mount.id, size) : null;
+  if (target ? target.parentFile : await hasFileAncestor(store, rel)) throw notADirectory();
   if (target?.folder) throw new HttpError(409, 'ALREADY_EXISTS', '同名文件夹已存在。');
-  if (target?.parentFile) throw new HttpError(409, 'ALREADY_EXISTS', '父路径已有同名文件。');
   const folderProbe = target ? null : await backend.list({ prefix: keyFor(prefix, rel, true), limit: 1 });
   if (folderProbe?.objects.length) throw new HttpError(409, 'ALREADY_EXISTS', '同名文件夹已存在。');
-  if (!target && (await hasFileAncestor(store, rel))) {
-    throw new HttpError(409, 'ALREADY_EXISTS', '父路径已有同名文件。');
-  }
   const publicHead = target ? null : await headFile(store, rel);
   if (!body.overwrite && (target?.file || publicHead)) throw new HttpError(409, 'ALREADY_EXISTS');
   if (target?.exceedsQuota) throw quotaExceeded();

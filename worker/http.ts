@@ -11,6 +11,10 @@ export class HttpError extends Error {
   }
 }
 
+export function notADirectory(): HttpError {
+  return new HttpError(409, 'NOT_A_DIRECTORY', '此路径是文件，无法作为目录打开。');
+}
+
 export function json<T>(data: T, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
   headers.set('content-type', 'application/json; charset=utf-8');

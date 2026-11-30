@@ -6,7 +6,7 @@ import { assertOrigin, getSession, requirePermission } from '../auth';
 import { bytesToHex, sha256 } from '../crypto';
 import { browseOptions, privateCursor, readBrowseCursor, writeBrowseCursor } from '../cursors';
 import { driveState } from '../drive-state';
-import { HttpError, json } from '../http';
+import { HttpError, json, notADirectory } from '../http';
 import { encoder, LIST_LIMIT, MAX_UPLOAD_BYTES, PART_SIZE } from '../limits';
 import { catalogMountPath, logicalMountPath, mountKeyPrefix, ROOT_MOUNT_NAME } from '../mounts';
 import { keyFor, normalizeRel } from '../paths';
@@ -42,6 +42,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
       const result = await driveState(env).browsePrivate(privateOwner.id, path, options, after);
       if (result.error === 'MOUNT_NOT_FOUND') throw new HttpError(404, result.error, '存储位置不存在。');
       if (result.error === 'BAD_CURSOR') throw new HttpError(400, result.error);
+      if (result.error === 'NOT_A_DIRECTORY') throw notADirectory();
       return json<ListResponse>({
         path,
         entries: result.entries,
@@ -64,6 +65,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
     const view = { path, ...(root && { rootMount: { writable: root.writable, namedMounts } }) };
     if (privateOwner) {
       const result = await driveState(env).listPrivate(privateOwner.id, catalogMountPath(mount.name, rel), privateCursor(cursor));
+      if ('error' in result) throw notADirectory();
       return json<ListResponse>({
         ...view,
         entries: [...mountFolders, ...result.entries.filter(({ name }) => !reserved.has(name))],

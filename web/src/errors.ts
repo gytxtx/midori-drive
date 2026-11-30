@@ -50,6 +50,7 @@ const messages: Record<string, string> = {
   MOUNT_REQUIRED: '请先进入一个存储位置。',
   MOUNT_UNAVAILABLE: '存储位置暂时不可用。',
   NO_PASSKEYS: '该账号没有可用的通行密钥，请使用密码登录。',
+  NOT_A_DIRECTORY: '此路径是文件，无法作为目录打开。',
   NOT_FOUND: '请求的资源不存在。',
   RATE_LIMITED: '操作过于频繁，请稍后重试。',
   SHARE_PASSWORD_REQUIRED: '此分享需要密码。',

@@ -1,6 +1,6 @@
 import type { Entry, FileEntry, FolderEntry } from '../shared/browse';
 import type { ObjectBody, ObjectMeta, StorageBackend } from './backends/types';
-import { HttpError } from './http';
+import { HttpError, notADirectory } from './http';
 import { baseName, keyFor, normalizeRel, parentRel } from './paths';
 
 export type Space = 'public' | 'private';
@@ -97,6 +97,10 @@ export async function listDir(env: StorageRef, rel: string, cursor: string | nul
     limit: 500,
     cursor: cursor ?? undefined,
   });
+  // An existing folder prefix (including a folder marker) remains browsable.
+  if (rel && !cursor && !result.cursor && !result.objects.length && !result.prefixes.length && (await headFile(env, rel))) {
+    throw notADirectory();
+  }
 
   const folders: FolderEntry[] = result.prefixes
     .map((item) => item.slice(prefix.length).replace(/\/$/, ''))

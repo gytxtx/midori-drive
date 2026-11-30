@@ -1313,6 +1313,7 @@ export class DriveState extends DurableObject<Env> {
 
   async listPrivate(ownerId: string, path: string, after: PrivateCursor | null) {
     await this.files.recoverBeforeRead(ownerId);
+    if (this.files.isFileOnly(ownerId, path)) return { error: 'NOT_A_DIRECTORY' as const };
     return this.files.list(ownerId, path, after);
   }
 
@@ -1328,6 +1329,8 @@ export class DriveState extends DurableObject<Env> {
     await this.files.recoverBeforeRead(ownerId);
     const target = this.locatePath('private', path);
     if (path && !target) return { error: 'MOUNT_NOT_FOUND' as const };
+    const catalogPath = target ? catalogMountPath(target.mount.name, target.rel) : '';
+    if (target?.rel && this.files.isFileOnly(ownerId, catalogPath)) return { error: 'NOT_A_DIRECTORY' as const };
     const allMounts = path ? [] : this.listMounts('private', true);
     const mounts = allMounts.filter(({ name }) => name !== ROOT_MOUNT_NAME);
     const namedMounts = mounts.filter(({ enabled }) => enabled).map(({ name }) => name);
@@ -1339,7 +1342,7 @@ export class DriveState extends DurableObject<Env> {
     const result = this.files.browse(
       ownerId,
       mount?.id ?? null,
-      target ? catalogMountPath(target.mount.name, target.rel) : '',
+      catalogPath,
       options,
       after?.position ?? null,
       namedMounts,

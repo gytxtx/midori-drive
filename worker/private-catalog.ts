@@ -162,6 +162,10 @@ export class PrivateCatalog {
     );
   }
 
+  isFileOnly(ownerId: string, path: string): boolean {
+    return this.file(ownerId, path) !== null && !this.hasFolder(ownerId, path);
+  }
+
   hasFileAncestor(ownerId: string, path: string): boolean {
     for (let parent = catalogParent(path); parent; parent = catalogParent(parent)) {
       if (this.sql.exec("SELECT 1 FROM private_entries WHERE ownerId = ? AND path = ? AND type = 'file'", ownerId, parent).toArray().length)

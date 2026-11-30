@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   deleteJson: vi.fn(),
   postJson: vi.fn(),
+  setActiveTarget: vi.fn(),
   urls: [] as (string | null)[],
   directories: {} as Record<string, Entry[]>,
+  directoryErrors: {} as Record<string, string>,
   session: {
     authenticated: true,
     id: 'admin',
@@ -36,7 +38,7 @@ vi.mock('@/browse-directory', async (importOriginal) => {
         entries: mocks.directories[path] ?? [],
         cursor: null,
         rootMount: { writable: true, namedMounts: [] },
-        error: undefined,
+        error: mocks.directoryErrors[path],
         loading: false,
         loadingMore: false,
         loadMore: async () => undefined,
@@ -62,7 +64,7 @@ vi.mock('@/upload-queue', async (importOriginal) => {
         enqueueFiles: vi.fn(),
         openFilePicker: vi.fn(),
         openFolderPicker: vi.fn(),
-        setActiveTarget: vi.fn(),
+        setActiveTarget: mocks.setActiveTarget,
       }) as unknown as ReturnType<typeof actual.useUploadQueue>,
   };
 });
@@ -91,7 +93,9 @@ describe('BrowsePage directory-scoped dialogs', () => {
     mocks.api.mockReset().mockResolvedValue({});
     mocks.deleteJson.mockReset().mockResolvedValue({});
     mocks.postJson.mockReset().mockResolvedValue({});
+    mocks.setActiveTarget.mockClear();
     mocks.urls = [];
+    mocks.directoryErrors = {};
     mocks.session = {
       authenticated: true,
       id: 'admin',
@@ -103,6 +107,28 @@ describe('BrowsePage directory-scoped dialogs', () => {
       A: [file('same.txt')],
       B: [file('same.txt'), file('only-b.txt')],
     };
+  });
+
+  it('keeps creation disabled on a file URL and restores it in the parent directory', async () => {
+    const user = userEvent.setup();
+    const message = '此路径是文件，无法作为目录打开。';
+    mocks.directoryErrors['A/same.txt'] = message;
+    render(
+      <MemoryRouter initialEntries={['/private/A/same.txt']}>
+        <TestApp />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText('这个目录是空的')).not.toBeInTheDocument();
+    expect(mocks.setActiveTarget).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: 'A/same.txt', canUpload: false, canManage: false }),
+    );
+
+    await user.click(screen.getByRole('link', { name: 'A' }));
+
+    expect(await screen.findByRole('button', { name: '打开文件 same.txt' })).toBeInTheDocument();
+    expect(mocks.setActiveTarget).toHaveBeenLastCalledWith(expect.objectContaining({ path: 'A', canUpload: true, canManage: true }));
   });
 
   it('closes an open delete confirmation when the directory changes', async () => {

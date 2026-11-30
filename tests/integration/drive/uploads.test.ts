@@ -15,6 +15,55 @@ describe('upload sessions', () => {
     await drive.dispose();
   });
 
+  it('rejects browsing a public file as a directory', async () => {
+    await drive.publicBucket.put('public/Enter The Nyangeon/Test.txt', 'test');
+    const path = encodeURIComponent(mountPath('Enter The Nyangeon/Test.txt'));
+    const response = await drive.request(`/api/v1/public/entries?browse=1&path=${path}`, 409);
+    expect(await response.json()).toMatchObject({ error: 'NOT_A_DIRECTORY', message: '此路径是文件，无法作为目录打开。' });
+  });
+
+  it.each(['Test.txt', '2.webm'])('rejects uploading %s under a public file without offering overwrite', async (name) => {
+    await drive.publicBucket.put('public/Enter The Nyangeon/Test.txt', 'test');
+    const response = await drive.request('/api/v1/public/uploads', 409, {
+      method: 'POST',
+      cookie,
+      data: { path: mountPath('Enter The Nyangeon/Test.txt'), name, size: 5 },
+    });
+    expect(await response.json()).toMatchObject({ error: 'NOT_A_DIRECTORY', message: '此路径是文件，无法作为目录打开。' });
+  });
+
+  it('preserves same-file overwrite in the parent directory', async () => {
+    const key = 'public/overwrite/Test.txt';
+    await drive.publicBucket.put(key, 'test');
+    const data = { path: mountPath('overwrite'), name: 'Test.txt', size: 5 };
+    const conflict = await drive.request('/api/v1/public/uploads', 409, { method: 'POST', cookie, data });
+    expect(await conflict.json()).toMatchObject({ error: 'ALREADY_EXISTS' });
+
+    const { token } = await (
+      await drive.request('/api/v1/public/uploads', 200, { method: 'POST', cookie, data: { ...data, overwrite: true } })
+    ).json();
+    const route = `/api/v1/public/uploads/${encodeURIComponent(token)}`;
+    await drive.request(`${route}/parts/1`, 200, { method: 'PUT', cookie, data: Buffer.from('newer') });
+    await drive.request(`${route}/completion`, 200, { method: 'POST', cookie });
+    expect(await (await drive.publicBucket.get(key))?.text()).toBe('newer');
+  });
+
+  it('rejects browsing or uploading under a private file', async () => {
+    await drive.uploadPrivate(cookie, 'admin', 'private-file-path', 'Test.txt', 'test');
+    const path = mountPath('private-file-path/Test.txt');
+    const expected = { error: 'NOT_A_DIRECTORY', message: '此路径是文件，无法作为目录打开。' };
+    for (const query of ['', '&browse=1']) {
+      const response = await drive.request(`/api/v1/private/entries?path=${encodeURIComponent(path)}${query}`, 409, { cookie });
+      expect(await response.json()).toMatchObject(expected);
+    }
+    const upload = await drive.request(PRIVATE_UPLOAD_ROUTE, 409, {
+      method: 'POST',
+      cookie,
+      data: { path, name: '2.webm', size: 5, overwrite: true },
+    });
+    expect(await upload.json()).toMatchObject(expected);
+  });
+
   it('resumes after reselecting a file and completes from server-confirmed parts', async () => {
     const { partSize } = await (await drive.request('/api/v1/config', 200)).json();
     const tail = Buffer.from('resume after restart');

@@ -5,6 +5,7 @@ import { UploadProvider, useUploadQueue } from '@/upload-queue';
 
 afterEach(() => {
   sessionStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -131,6 +132,25 @@ it('shows the localized message when a part is rejected as UPLOAD_BUSY', async (
 
   expect(await screen.findByText('上传正在处理，请稍后重试。')).toBeInTheDocument();
   expect(screen.queryByText(/分片 \d+ 上传失败/)).not.toBeInTheDocument();
+});
+
+it('shows the invalid destination without asking to overwrite', async () => {
+  const file = new File(['test'], '2.webm', { lastModified: 8 });
+  const request = vi.fn(async () => Response.json({ error: 'NOT_A_DIRECTORY' }, { status: 409 }));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  vi.stubGlobal('fetch', request);
+  const user = userEvent.setup();
+
+  render(
+    <UploadProvider>
+      <UploadResult file={file} />
+    </UploadProvider>,
+  );
+  await user.click(screen.getByRole('button', { name: '重新选择文件' }));
+
+  expect(await screen.findByText('此路径是文件，无法作为目录打开。')).toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it('reinitializes a resumed session invalidated by a mount rename', async () => {
