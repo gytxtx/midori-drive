@@ -1,32 +1,20 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, api, postJson } from './api';
+import { ApiError, transfersApi } from './api';
 import { useConfig } from './config';
 import { errorMessage } from './errors';
 import { selectedFiles, type UploadFile } from './folder-upload';
 import { privateUploadPrefix } from './session';
-import type { Space } from './types';
-import { driveApi, formatBytes, joinPath, parentPath, withAccount } from './util';
-
-interface Part {
-  partNumber: number;
-  etag: string;
-}
+import type { Space, UploadPart, UploadSession } from './types';
+import { formatBytes, joinPath, parentPath } from './util';
 
 interface SavedUpload {
   token: string;
   partSize: number;
-  parts: Part[];
+  parts: UploadPart[];
   savedAt: number;
   name: string;
   size: number;
   managed?: boolean;
-}
-
-interface UploadSessionResponse {
-  token: string;
-  partSize: number;
-  parts?: Part[];
-  status?: 'active' | 'completed';
 }
 
 interface ActiveUpload {
@@ -132,7 +120,7 @@ function removeSaved(space: Space, key: string): void {
 
 /** Best-effort server-side abort so an abandoned multipart session stops billing. */
 async function abortUpload(space: Space, accountId: string | undefined, token: string): Promise<void> {
-  await postJson(withAccount(`${driveApi(space, 'upload/abort')}?token=${encodeURIComponent(token)}`, accountId)).catch(() => undefined);
+  await transfersApi.abort(space, token, accountId).catch(() => undefined);
 }
 
 async function initUpload(
@@ -142,7 +130,7 @@ async function initUpload(
   path: string,
   signal: AbortSignal,
   onRateLimit: () => void,
-): Promise<UploadSessionResponse> {
+): Promise<UploadSession> {
   const payload = {
     path,
     name: file.name,
@@ -153,11 +141,7 @@ async function initUpload(
   let overwrite = false;
   for (;;) {
     try {
-      return await api<UploadSessionResponse>(withAccount(driveApi(space, 'upload/init'), accountId), {
-        method: 'POST',
-        body: JSON.stringify({ ...payload, overwrite }),
-        signal,
-      });
+      return await transfersApi.init(space, { ...payload, overwrite }, accountId, signal);
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) {
         onRateLimit();
@@ -181,21 +165,16 @@ async function putPart(
   partNumber: number,
   blob: Blob,
   signal: AbortSignal,
-): Promise<Part> {
+): Promise<UploadPart> {
   let lastError: Error | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const response = await fetch(
-      withAccount(`${driveApi(space, 'upload/part')}?token=${encodeURIComponent(token)}&part=${partNumber}`, accountId),
-      { method: 'PUT', body: blob, credentials: 'same-origin', signal },
-    );
-    if (response.ok) return (await response.json()) as Part;
-    if (response.status === 401) throw new UploadExpired('上传会话已过期');
-    if (response.status === 409) {
-      // The server rejects a conflicting part claim with UPLOAD_BUSY; keep the localized wording.
-      const body = (await response.json().catch(() => undefined)) as { error?: string; message?: string } | undefined;
-      throw new ApiError(409, body?.error ?? 'UPLOAD_BUSY', body?.message);
+    try {
+      return await transfersApi.putPart(space, token, partNumber, blob, accountId, signal);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw new UploadExpired('上传会话已过期');
+      if (error instanceof ApiError && error.status === 409) throw error;
+      lastError = error instanceof Error ? error : new Error(`分片 ${partNumber} 上传失败`);
     }
-    lastError = new Error(`分片 ${partNumber} 上传失败（HTTP ${response.status}）`);
     await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
   }
   throw lastError ?? new Error('分片上传失败');
@@ -215,10 +194,7 @@ async function runUpload(
   let saved = readSaved(space, key, file);
   if (saved?.managed) {
     try {
-      const session = await api<UploadSessionResponse>(
-        withAccount(`${driveApi(space, 'upload/session')}?token=${encodeURIComponent(saved.token)}`, accountId),
-        { signal },
-      );
+      const session = await transfersApi.get(space, saved.token, accountId, signal);
       if (session.status === 'completed') {
         removeSaved(space, key);
         return;
@@ -295,11 +271,7 @@ async function runUpload(
   signal.throwIfAborted();
 
   try {
-    await api(withAccount(`${driveApi(space, 'upload/complete')}?token=${encodeURIComponent(state.token)}`, accountId), {
-      method: 'POST',
-      ...(state.managed ? {} : { body: JSON.stringify({ parts: state.parts }) }),
-      signal,
-    });
+    await transfersApi.complete(space, state.token, state.managed ? undefined : state.parts, accountId, signal);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'DESTINATION_CHANGED') removeSaved(space, key);
     if (error instanceof ApiError && error.code === 'BAD_UPLOAD_TOKEN') throw new UploadExpired('上传会话已过期');

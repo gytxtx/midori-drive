@@ -7,7 +7,8 @@ import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import { Alert, Box, Button, Divider, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { deleteJson, postJson, putJson } from '../api';
+import { apiRoutes } from '../../../shared/api';
+import { accountApi, deleteJson } from '../api';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import EmptyState from '../components/ui/EmptyState';
 import LoadingState from '../components/ui/LoadingState';
@@ -52,7 +53,7 @@ export default function AccountPage() {
     setError(null);
     setNotice(null);
     try {
-      await putJson('/api/admin/profile', { displayName: displayName.trim() || null });
+      await accountApi.update(displayName.trim() || null);
       await refresh();
       setNotice('显示名已更新。');
     } catch (cause) {
@@ -71,7 +72,7 @@ export default function AccountPage() {
     setError(null);
     setNotice(null);
     try {
-      await postJson('/api/admin/password', { currentPassword, newPassword });
+      await accountApi.changePassword(currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -107,7 +108,7 @@ export default function AccountPage() {
     setError(null);
     setNotice(null);
     try {
-      await deleteJson(`/api/admin/passkey/${encodeURIComponent(pendingPasskey.id)}`);
+      await deleteJson(apiRoutes.passkey(pendingPasskey.id));
       setPendingPasskey(null);
       await refresh();
       setNotice('已删除通行密钥。');
@@ -123,7 +124,7 @@ export default function AccountPage() {
     setError(null);
     setNotice(null);
     try {
-      await postJson('/api/admin/sessions/revoke-others');
+      await accountApi.revokeOtherSessions();
       setNotice('其他设备上的会话已退出。');
     } catch (cause) {
       setError(errorMessage(cause, '操作失败'));
@@ -135,7 +136,7 @@ export default function AccountPage() {
   const logout = async () => {
     setBusy('logout');
     try {
-      await postJson('/api/admin/logout');
+      await accountApi.logout();
       announceLogout();
       await refresh();
       navigate('/login', { replace: true });

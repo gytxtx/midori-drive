@@ -18,7 +18,7 @@ describe('api error signals', () => {
     const listener = vi.fn();
     window.addEventListener('md-password-change-required', listener);
     try {
-      await expect(api('/api/private/list')).rejects.toBeInstanceOf(ApiError);
+      await expect(api('/api/v1/private/entries')).rejects.toBeInstanceOf(ApiError);
     } finally {
       window.removeEventListener('md-password-change-required', listener);
     }
@@ -32,7 +32,7 @@ describe('api error signals', () => {
     window.addEventListener('md-session-expired', expired);
     window.addEventListener('md-password-change-required', password);
     try {
-      await expect(api('/api/admin/accounts')).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+      await expect(api('/api/v1/admin/accounts')).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
     } finally {
       window.removeEventListener('md-session-expired', expired);
       window.removeEventListener('md-password-change-required', password);

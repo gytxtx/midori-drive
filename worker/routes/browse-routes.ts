@@ -1,4 +1,6 @@
 import { permissionsForRole } from '../../shared/access';
+import type { FolderShortcuts, ListResponse, ReadmeResponse, SiteConfig, Space, Stats } from '../../shared/api';
+import { apiRoutes } from '../../shared/api';
 import type { Entry, EntryPosition } from '../../shared/browse';
 import { assertOrigin, getSession, requirePermission } from '../auth';
 import { bytesToHex, sha256 } from '../crypto';
@@ -9,7 +11,7 @@ import { encoder, LIST_LIMIT, MAX_UPLOAD_BYTES, PART_SIZE } from '../limits';
 import { catalogMountPath, logicalMountPath, mountKeyPrefix, ROOT_MOUNT_NAME } from '../mounts';
 import { keyFor, normalizeRel } from '../paths';
 import { PUBLIC_SCAN_PAGES, publicSearch, rootStats } from '../public-query';
-import { ANONYMOUS_DIR_STATS_MAX_PAGES, dirStats, listDir, readObjectText, readText, type Space } from '../r2';
+import { ANONYMOUS_DIR_STATS_MAX_PAGES, dirStats, listDir, readObjectText, readText } from '../r2';
 import { enforceLimit } from '../ratelimit';
 import { readJson, requireMethod } from '../request';
 import { backendForMount } from '../storage-runtime';
@@ -19,9 +21,9 @@ import type { RouteContext } from './context';
 export async function handleBrowseRoutes(c: RouteContext): Promise<Response | null> {
   const { request, env, url, pathname, space, privateOwner } = c;
 
-  if (pathname === '/api/config') {
+  if (pathname === apiRoutes.config) {
     requireMethod(request, ['GET']);
-    return json({
+    return json<SiteConfig>({
       siteName: env.SITE_NAME,
       passwordMinLength: 10,
       maxUploadBytes: MAX_UPLOAD_BYTES,
@@ -29,8 +31,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
     });
   }
 
-  if (pathname === '/api/list') {
-    requireMethod(request, ['GET']);
+  if (pathname === apiRoutes.drive(space, 'entries') && request.method === 'GET') {
     await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
     const path = normalizeRel(url.searchParams.get('path') ?? '');
     const cursor = url.searchParams.get('cursor');
@@ -41,7 +42,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
       const result = await driveState(env).browsePrivate(privateOwner.id, path, options, after);
       if (result.error === 'MOUNT_NOT_FOUND') throw new HttpError(404, result.error, '存储位置不存在。');
       if (result.error === 'BAD_CURSOR') throw new HttpError(400, result.error);
-      return json({
+      return json<ListResponse>({
         path,
         entries: result.entries,
         rootMount: result.rootMount,
@@ -57,13 +58,13 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
     const root = mounts.find((mount) => mount.enabled && mount.name === ROOT_MOUNT_NAME);
     const namedMounts = named.filter((mount) => mount.enabled).map(({ name }) => name);
     const mountFolders = !root || cursor === null ? namedMounts.map((name) => ({ type: 'folder' as const, name })) : [];
-    if (!path && !root) return json({ path, entries: mountFolders, cursor: null });
+    if (!path && !root) return json<ListResponse>({ path, entries: mountFolders, cursor: null });
     const { mount, rel } = root ? { mount: root, rel: '' } : await requireLocatedPath(env, space, path);
     const reserved = new Set(named.map(({ name }) => name));
     const view = { path, ...(root && { rootMount: { writable: root.writable, namedMounts } }) };
     if (privateOwner) {
       const result = await driveState(env).listPrivate(privateOwner.id, catalogMountPath(mount.name, rel), privateCursor(cursor));
-      return json({
+      return json<ListResponse>({
         ...view,
         entries: [...mountFolders, ...result.entries.filter(({ name }) => !reserved.has(name))],
         cursor: result.cursor ? JSON.stringify(result.cursor) : null,
@@ -82,17 +83,17 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
         next = result.cursor;
         if (!next) break;
       }
-      return json({ ...view, entries, cursor: await writeBrowseCursor(env, scope, next) });
+      return json<ListResponse>({ ...view, entries, cursor: await writeBrowseCursor(env, scope, next) });
     }
     const result = await listDir(store, rel, cursor);
-    return json({
+    return json<ListResponse>({
       ...view,
       entries: [...mountFolders, ...result.entries.filter(({ name }) => !reserved.has(name))],
       cursor: result.cursor,
     });
   }
 
-  if (pathname === '/api/search') {
+  if (pathname === apiRoutes.drive(space, 'search')) {
     requireMethod(request, ['GET']);
     const query = (url.searchParams.get('q') ?? '').trim();
     if (!query || query.length > 120) throw new HttpError(400, 'BAD_QUERY');
@@ -110,23 +111,30 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
     });
   }
 
-  if (pathname === '/api/folder-shortcuts') {
-    requireMethod(request, ['GET', 'POST']);
+  if (pathname === apiRoutes.folderShortcuts) {
+    requireMethod(request, ['GET']);
+    const account = await requirePermission(request, env, 'shortcuts:manage');
+    const canReadPrivate = permissionsForRole(account.role).includes('private:read');
+    const { favorites, recent } = await driveState(env).getFolderShortcuts(account.id);
+    return json<FolderShortcuts>({
+      favorites: favorites.filter(({ space }) => space === 'public' || canReadPrivate),
+      recent: recent.filter(({ space }) => space === 'public' || canReadPrivate),
+    });
+  }
+
+  if (pathname === apiRoutes.favoriteFolders || pathname === apiRoutes.recentFolders) {
+    const favorites = pathname === apiRoutes.favoriteFolders;
+    requireMethod(request, favorites ? ['PUT', 'DELETE'] : ['POST', 'DELETE']);
     const account = await requirePermission(request, env, 'shortcuts:manage');
     const state = driveState(env);
     const canReadPrivate = permissionsForRole(account.role).includes('private:read');
-    if (request.method === 'GET') {
-      const { favorites, recent } = await state.getFolderShortcuts(account.id);
-      return json({
-        favorites: favorites.filter(({ space }) => space === 'public' || canReadPrivate),
-        recent: recent.filter(({ space }) => space === 'public' || canReadPrivate),
-      });
+    if (!favorites && request.method === 'DELETE') {
+      assertOrigin(request, env);
+      await state.updateFolderShortcut(account.id, { space: 'public', path: '' }, 'clear-recent');
+      return json({ ok: true });
     }
     assertOrigin(request, env);
-    const { action, path, space } = await readJson<{ action?: string; path?: string; space: Space }>(request);
-    if (action !== 'favorite' && action !== 'unfavorite' && action !== 'visit' && action !== 'clear-recent') {
-      throw new HttpError(400, 'BAD_REQUEST');
-    }
+    const { path, space } = await readJson<{ path?: string; space: Space }>(request);
     if ((space !== 'public' && space !== 'private') || typeof path !== 'string') throw new HttpError(400, 'BAD_REQUEST');
     if (space === 'private' && !canReadPrivate) throw new HttpError(403, 'FORBIDDEN');
     const folder = normalizeRel(path);
@@ -134,13 +142,14 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
       const { mount, rel } = await requireLocatedPath(env, space, folder);
       keyFor(mountKeyPrefix(mount, space === 'private' ? account.username : undefined), rel, true);
     }
+    const action = favorites ? (request.method === 'PUT' ? 'favorite' : 'unfavorite') : 'visit';
     if (!(await state.updateFolderShortcut(account.id, { space, path: folder }, action))) {
       throw new HttpError(409, 'FAVORITE_LIMIT', '最多可收藏 100 个目录');
     }
     return json({ ok: true });
   }
 
-  if (pathname === '/api/size') {
+  if (pathname === apiRoutes.drive(space, 'statistics')) {
     requireMethod(request, ['GET']);
     await enforceLimit(env, { binding: env.RL_LIST, key: `size:${c.ip}`, ...LIST_LIMIT });
     const path = normalizeRel(url.searchParams.get('path') ?? '');
@@ -158,7 +167,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
       const usage = await state.accountUsage(owner.id);
       const mounts = await state.listMounts('private');
       const pages = await Promise.all(mounts.map((mount) => state.privateStats(owner.id, mount.name)));
-      return json({
+      return json<Stats>({
         bytes: usage.bytes,
         files: usage.files,
         folders: pages.reduce((sum, item) => sum + item.folders, 0),
@@ -176,7 +185,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
       p: path,
       a: audience,
     });
-    const cacheKey = new Request(`https://midori.internal/size/v5?${query}`);
+    const cacheKey = new Request(`https://midori.internal/statistics/v5?${query}`);
     const cached = fresh ? null : await caches.default.match(cacheKey);
     if (cached) return cached;
     const stats = path
@@ -202,7 +211,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
     return response;
   }
 
-  if (pathname === '/api/readme') {
+  if (pathname === apiRoutes.drive(space, 'readme')) {
     requireMethod(request, ['GET']);
     await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
     const path = normalizeRel(url.searchParams.get('path') ?? '');
@@ -225,7 +234,7 @@ export async function handleBrowseRoutes(c: RouteContext): Promise<Response | nu
       content = await readText({ backend: await backendForMount(env, mount), prefix: mountKeyPrefix(mount) }, readme, 64 * 1024);
     }
     if (content === null) throw new HttpError(404, 'README_NOT_FOUND');
-    return json({ path: key, content });
+    return json<ReadmeResponse>({ path: key, content });
   }
 
   return null;

@@ -6,7 +6,8 @@ import PreviewRoundedIcon from '@mui/icons-material/PreviewRounded';
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ApiError, api, postJson } from '../api';
+import { apiRoutes } from '../../../shared/api';
+import { ApiError, api, sharingApi } from '../api';
 import EntryIcon from '../components/EntryIcon';
 import PreviewDialog from '../components/PreviewDialog';
 import EmptyState from '../components/ui/EmptyState';
@@ -16,7 +17,7 @@ import { useConfig } from '../config';
 import { errorMessage, shareUnlockErrorMessages } from '../errors';
 import { mdRadius } from '../theme';
 import type { FileEntry } from '../types';
-import { fileKind, formatBytes, isPreviewable, shareUrl } from '../util';
+import { fileKind, formatBytes, isPreviewable, shareContentUrl, shareUrl } from '../util';
 
 type SharedFile = Pick<FileEntry, 'name' | 'size' | 'contentType'>;
 
@@ -34,7 +35,7 @@ function ShareContent({ id }: { id: string }) {
   const [unlockError, setUnlockError] = useState('');
   const [unlocking, setUnlocking] = useState(false);
   const state = response?.revision === revision ? response : undefined;
-  const endpoint = `/api/share/${encodeURIComponent(id)}`;
+  const endpoint = apiRoutes.share(id);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -55,7 +56,7 @@ function ShareContent({ id }: { id: string }) {
     setUnlocking(true);
     setUnlockError('');
     try {
-      await postJson(`${endpoint}/unlock`, { password });
+      await sharingApi.unlock(id, password);
       setPassword('');
       setRevision((value) => value + 1);
     } catch (error) {
@@ -68,7 +69,7 @@ function ShareContent({ id }: { id: string }) {
 
   const file = state?.file;
   const kind = file ? fileKind(file.name, file.contentType) : 'other';
-  const download = `${endpoint}/file`;
+  const download = shareContentUrl(id);
 
   return (
     <Box

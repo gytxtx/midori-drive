@@ -7,12 +7,12 @@ import SharePage from '@/pages/SharePage';
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
-  postJson: vi.fn(),
+  unlock: vi.fn(),
 }));
 
 vi.mock('@/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api')>();
-  return { ...actual, api: mocks.api, postJson: mocks.postJson };
+  return { ...actual, api: mocks.api, sharingApi: { ...actual.sharingApi, unlock: mocks.unlock } };
 });
 
 vi.mock('react-router-dom', async () => {
@@ -32,7 +32,7 @@ const file = { name: 'notes.txt', size: 512, contentType: 'text/plain' };
 describe('SharePage', () => {
   beforeEach(() => {
     mocks.api.mockReset();
-    mocks.postJson.mockReset().mockResolvedValue(undefined);
+    mocks.unlock.mockReset().mockResolvedValue(undefined);
   });
 
   it('shows the loading state while the share metadata is pending', () => {
@@ -70,17 +70,17 @@ describe('SharePage', () => {
     await user.click(unlock);
 
     await waitFor(() => {
-      expect(mocks.postJson).toHaveBeenCalledWith('/api/share/abc123/unlock', { password: 'open-sesame' });
+      expect(mocks.unlock).toHaveBeenCalledWith('abc123', 'open-sesame');
     });
     expect(await screen.findByRole('heading', { name: 'notes.txt' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '下载文件' })).toHaveAttribute('href', '/api/share/abc123/file');
+    expect(screen.getByRole('link', { name: '下载文件' })).toHaveAttribute('href', '/api/v1/shares/abc123/content');
     expect(screen.getByRole('button', { name: '在线预览' })).toBeInTheDocument();
   });
 
   it('reports a wrong share password', async () => {
     const user = userEvent.setup();
     mocks.api.mockRejectedValueOnce(new ApiError(401, 'SHARE_PASSWORD_REQUIRED'));
-    mocks.postJson.mockRejectedValue(new ApiError(403, 'WRONG_SHARE_PASSWORD'));
+    mocks.unlock.mockRejectedValue(new ApiError(403, 'WRONG_SHARE_PASSWORD'));
 
     render(<SharePage />);
 

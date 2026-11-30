@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Permission } from '../../shared/access';
-import { api } from './api';
+import { accountApi } from './api';
 import type { SessionInfo } from './types';
 
 export function hasPermission(session: SessionInfo, permission: Permission): boolean {
@@ -58,7 +58,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const request = ++revision.current;
     try {
-      const current = await api<SessionInfo>('/api/admin/session');
+      const current = await accountApi.current();
       if (request !== revision.current) return;
       if (!current.authenticated) clearStoredUploads();
       setSession(current);

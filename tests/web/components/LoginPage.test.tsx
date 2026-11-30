@@ -6,7 +6,7 @@ import { ApiError } from '@/api';
 import LoginPage from '@/pages/LoginPage';
 
 const mocks = vi.hoisted(() => ({
-  postJson: vi.fn(),
+  login: vi.fn(),
   loginWithPasskey: vi.fn(),
   passkeysSupported: vi.fn(),
   navigate: vi.fn(),
@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api')>();
-  return { ...actual, postJson: mocks.postJson };
+  return { ...actual, accountApi: { ...actual.accountApi, login: mocks.login } };
 });
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -46,7 +46,7 @@ function renderLoginPage() {
 
 describe('LoginPage', () => {
   beforeEach(() => {
-    mocks.postJson.mockReset().mockResolvedValue({ mustChangePassword: false });
+    mocks.login.mockReset().mockResolvedValue({ mustChangePassword: false });
     mocks.loginWithPasskey.mockReset().mockResolvedValue(undefined);
     mocks.passkeysSupported.mockReset().mockReturnValue(true);
     mocks.navigate.mockReset();
@@ -74,7 +74,7 @@ describe('LoginPage', () => {
     await user.click(submit);
 
     await waitFor(() => {
-      expect(mocks.postJson).toHaveBeenCalledWith('/api/admin/login', { username: 'admin', password: 'secret-passphrase' });
+      expect(mocks.login).toHaveBeenCalledWith('admin', 'secret-passphrase');
     });
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
     expect(mocks.navigate).toHaveBeenCalledWith('/private', { replace: true });
@@ -82,7 +82,7 @@ describe('LoginPage', () => {
 
   it('shows the error message when the login request fails', async () => {
     const user = userEvent.setup();
-    mocks.postJson.mockRejectedValue(new ApiError(401, 'INVALID_CREDENTIALS'));
+    mocks.login.mockRejectedValue(new ApiError(401, 'INVALID_CREDENTIALS'));
     renderLoginPage();
 
     await user.type(screen.getByLabelText('用户名'), 'admin');

@@ -2,13 +2,14 @@ import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import { Alert, Button, List, ListItem, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
-import { deleteJson } from '../../api';
+import { apiRoutes } from '../../../../shared/api';
+import { sharingApi } from '../../api';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import CopyField from '../../components/ui/CopyField';
 import EmptyState from '../../components/ui/EmptyState';
 import StatusChip, { type StatusTone } from '../../components/ui/StatusChip';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
-import type { Share } from '../../types';
+import type { Share, SharePage } from '../../types';
 import { formatDate, shareUrl } from '../../util';
 import ActivityLayout from './ActivityLayout';
 import { useRecordPage } from './useRecordPage';
@@ -20,10 +21,8 @@ const shareStatus: Record<Share['status'], { label: string; tone: StatusTone }> 
   invalid: { label: '文件已删除或覆盖', tone: 'warning' },
 };
 
-type SharePage = { shares: Share[]; cursor: number | null };
-
 export default function SharesPage() {
-  const records = useRecordPage<SharePage>('/api/shares');
+  const records = useRecordPage<SharePage>(apiRoutes.shares);
   const { copy } = useCopyToClipboard();
   const [pending, setPending] = useState<Share | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,7 +45,7 @@ export default function SharesPage() {
     setBusy(true);
     setNotice(null);
     try {
-      await deleteJson('/api/shares', { id: pending.id });
+      await sharingApi.remove(pending.id);
       setPending(null);
       setManualUrl('');
       setNotice({ error: false, message: '分享链接已撤销。' });

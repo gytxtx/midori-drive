@@ -13,7 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api } from '../../api';
+import { ApiError, adminApi, storageApi } from '../../api';
 import { errorMessage } from '../../errors';
 import { useSession } from '../../session';
 import type { AccountSummary } from '../../types';
@@ -41,7 +41,8 @@ export default function ImportFilesDialog({
 
   useEffect(() => {
     const controller = new AbortController();
-    api<{ accounts: AccountSummary[] }>('/api/admin/accounts', { signal: controller.signal })
+    adminApi
+      .accounts(controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setAccounts(result.accounts);
       })
@@ -63,11 +64,7 @@ export default function ImportFilesDialog({
     let changed = false;
     try {
       do {
-        const page = await api<ImportPage>(`/api/admin/storage/mounts/${mount.id}/import`, {
-          method: 'POST',
-          body: JSON.stringify({ accountId, cursor: next }),
-          signal: controller.signal,
-        });
+        const page = await storageApi.importFiles<ImportPage>(mount.id, { accountId, cursor: next }, controller.signal);
         changed ||= page.imported > 0;
         if (controller.signal.aborted) return;
         setCounts((previous) => ({

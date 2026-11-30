@@ -26,7 +26,7 @@ describe('public search pagination', () => {
   async function search(query: string, cursor?: string, path = ''): Promise<SearchPage> {
     const params = new URLSearchParams({ q: query, path });
     if (cursor !== undefined) params.set('cursor', cursor);
-    return (await drive.request(`/api/search?${params}`, 200)).json();
+    return (await drive.request(`/api/v1/public/search?${params}`, 200)).json();
   }
 
   it('resumes the remaining mounts without revisiting completed mounts when a scan hits its page limit', async () => {
@@ -48,7 +48,7 @@ describe('public search pagination', () => {
       ['atlas', 'r2/other', first.cursor!],
       ['atlas', '', `A${first.cursor!.slice(1)}`],
     ]) {
-      const rejected = await drive.request(`/api/search?${new URLSearchParams({ q, path, cursor })}`, 400);
+      const rejected = await drive.request(`/api/v1/public/search?${new URLSearchParams({ q, path, cursor })}`, 400);
       expect(await rejected.json()).toMatchObject({ error: 'BAD_CURSOR' });
     }
 
@@ -56,9 +56,9 @@ describe('public search pagination', () => {
     expect(next.complete).toBe(true);
     expect(next.cursor).toBeNull();
     expect([...first.files, ...next.files].map(({ path }) => path).sort()).toEqual([...names, 'r2'].map((name) => `${name}/atlas.txt`));
-    await drive.request('/api/admin/storage/mounts/atlas-a', 200, { method: 'PUT', cookie, data: { name: 'atlas-renamed' } });
+    await drive.request('/api/v1/admin/storage/mounts/atlas-a', 200, { method: 'PUT', cookie, data: { name: 'atlas-renamed' } });
     const oldCursor = new URLSearchParams({ q: 'atlas', cursor: first.cursor! });
-    const rejected = await drive.request(`/api/search?${oldCursor}`, 400);
+    const rejected = await drive.request(`/api/v1/public/search?${oldCursor}`, 400);
     expect(await rejected.json()).toMatchObject({ error: 'BAD_CURSOR' });
   });
 

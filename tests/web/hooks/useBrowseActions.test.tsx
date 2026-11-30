@@ -72,7 +72,7 @@ describe('confirmDelete directory snapshot', () => {
       await latest?.actions.confirmDelete();
     });
 
-    expect(mocks.deleteJson).toHaveBeenCalledWith('/api/private/file', { path: 'A/same.txt', folder: false });
+    expect(mocks.deleteJson).toHaveBeenCalledWith('/api/v1/private/entries?path=A%2Fsame.txt');
     expect(latest?.dialogs.pendingDelete).toBeNull();
   });
 
@@ -84,7 +84,7 @@ describe('confirmDelete directory snapshot', () => {
       await latest?.actions.confirmDelete();
     });
 
-    expect(mocks.deleteJson).toHaveBeenCalledWith('/api/private/file', { path: 'B/same.txt', folder: false });
+    expect(mocks.deleteJson).toHaveBeenCalledWith('/api/v1/private/entries?path=B%2Fsame.txt');
   });
 
   it('refuses a bulk delete above the shared 100 item limit', async () => {

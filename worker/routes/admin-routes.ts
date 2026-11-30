@@ -1,13 +1,20 @@
+import {
+  type AccountStatus,
+  type AccountSummary,
+  apiRoutes,
+  type BackendConfig,
+  type BackendKind,
+  type Space,
+  type StorageSnapshot,
+} from '../../shared/api';
+import { bytesToB64u } from '../../shared/base64url';
 import { assertQuotaBytes } from '../accounts';
 import { assertOrigin, hashPassword, requirePermission } from '../auth';
 import type { S3Credentials } from '../backends/s3';
-import { bytesToB64u } from '../../shared/base64url';
 import { randomBytes } from '../crypto';
 import { driveState } from '../drive-state';
 import { HttpError, json } from '../http';
-import type { BackendConfig, BackendKind } from '../mounts';
 import { decodePath } from '../paths';
-import type { Space } from '../r2';
 import { readJson, requireMethod } from '../request';
 import { clearStorageRuntimeCache } from '../storage-runtime';
 import { clearCredentials } from '../webauthn';
@@ -37,6 +44,11 @@ function assertRole(value: unknown): 'administrator' | 'member' {
   return value;
 }
 
+function assertStatus(value: unknown): AccountStatus {
+  if (value !== 'active' && value !== 'disabled') throw new HttpError(400, 'BAD_STATUS');
+  return value;
+}
+
 function assertInviteDays(value: unknown): number {
   const days = value === undefined ? 7 : Number(value);
   if (days !== 7) throw new HttpError(400, 'BAD_INVITE_DAYS', '邀请链接固定 7 天有效。');
@@ -46,14 +58,13 @@ function assertInviteDays(value: unknown): number {
 export async function handleAdminRoutes(c: RouteContext): Promise<Response | null> {
   const { request, env, pathname } = c;
 
-  if (pathname === '/api/admin/accounts') {
+  if (pathname === apiRoutes.adminAccounts) {
     requireMethod(request, ['GET']);
     await requirePermission(request, env, 'accounts:manage');
-    const state = driveState(env);
-    return json({ accounts: await state.listAccounts(), invites: await state.listInvites() });
+    return json({ accounts: await driveState(env).listAccounts() });
   }
 
-  if (pathname === '/api/admin/invites') {
+  if (pathname === apiRoutes.adminInvites) {
     requireMethod(request, ['GET', 'POST']);
     const account = await requirePermission(request, env, 'accounts:manage');
     const state = driveState(env);
@@ -71,47 +82,54 @@ export async function handleAdminRoutes(c: RouteContext): Promise<Response | nul
     return json({ ...invite, code }, { status: 201 });
   }
 
-  if (pathname.startsWith('/api/admin/invites/')) {
+  if (pathname.startsWith(`${apiRoutes.adminInvites}/`)) {
     requireMethod(request, ['DELETE']);
     assertOrigin(request, env);
     await requirePermission(request, env, 'accounts:manage');
-    const id = decodePath(pathname.slice('/api/admin/invites/'.length));
+    const id = decodePath(pathname.slice(`${apiRoutes.adminInvites}/`.length));
     if (!id) throw new HttpError(400, 'BAD_REQUEST');
     await driveState(env).revokeInvite(id);
     return json({ ok: true });
   }
 
-  if (pathname.startsWith('/api/admin/accounts/')) {
+  if (pathname.startsWith(`${apiRoutes.adminAccounts}/`)) {
     await requirePermission(request, env, 'accounts:manage');
-    const [id, action, ...extra] = pathname.slice('/api/admin/accounts/'.length).split('/');
+    const [id, action, ...extra] = pathname.slice(`${apiRoutes.adminAccounts}/`.length).split('/');
     if (!id || extra.length) throw new HttpError(404, 'NOT_FOUND');
     const state = driveState(env);
     const target = await state.getAccount(id);
     if (!target) throw new HttpError(404, 'ACCOUNT_NOT_FOUND', '账号不存在。');
     if (action === undefined) {
       requireMethod(request, ['GET']);
-      return json({ ...target, usage: await state.accountUsage(id) });
+      return json<Omit<AccountSummary, 'createdAt' | 'lastLoginAt'>>({ ...target, usage: await state.accountUsage(id) });
     }
     assertOrigin(request, env);
-    requireMethod(request, ['POST']);
     switch (action) {
-      case 'disable':
-        if (target.role === 'administrator' && target.status === 'active' && (await state.countActiveAdmins(id)) === 0) {
+      case 'status': {
+        requireMethod(request, ['PUT']);
+        const body = await readJson<{ status?: unknown }>(request);
+        const status = assertStatus(body.status);
+        if (
+          target.role === 'administrator' &&
+          target.status === 'active' &&
+          status === 'disabled' &&
+          (await state.countActiveAdmins(id)) === 0
+        ) {
           throw new HttpError(409, 'LAST_ADMIN', '不能禁用最后一个有效管理员。');
         }
-        await state.setAccountStatus(id, 'disabled');
-        await state.revokeAccountSessions(id);
+        await state.setAccountStatus(id, status);
+        if (status === 'disabled') await state.revokeAccountSessions(id);
         return json({ ok: true });
-      case 'enable':
-        await state.setAccountStatus(id, 'active');
-        return json({ ok: true });
-      case 'reset-password': {
+      }
+      case 'password-resets': {
+        requireMethod(request, ['POST']);
         const password = temporaryPassword();
         await state.setAccountPassword(id, await hashPassword(password), true);
         await state.revokeAccountSessions(id);
         return json({ ok: true, password });
       }
       case 'role': {
+        requireMethod(request, ['PUT']);
         const body = await readJson<{ role?: unknown }>(request);
         const role = assertRole(body.role);
         if (
@@ -126,26 +144,29 @@ export async function handleAdminRoutes(c: RouteContext): Promise<Response | nul
         return json({ ok: true });
       }
       case 'quota': {
+        requireMethod(request, ['PUT']);
         const body = await readJson<{ quotaBytes?: unknown }>(request);
         const quotaBytes = assertQuotaBytes(body.quotaBytes);
         await state.setAccountQuota(id, quotaBytes);
         return json({ quotaBytes });
       }
-      case 'clear-passkeys':
+      case 'passkeys': {
+        requireMethod(request, ['DELETE']);
         await clearCredentials(env, id);
         return json({ ok: true });
+      }
       default:
         throw new HttpError(404, 'NOT_FOUND');
     }
   }
 
-  if (pathname === '/api/admin/storage') {
+  if (pathname === apiRoutes.adminStorage) {
     requireMethod(request, ['GET']);
     await requirePermission(request, env, 'storage:manage');
-    return json(await driveState(env).storageSnapshot());
+    return json<StorageSnapshot>(await driveState(env).storageSnapshot());
   }
 
-  if (pathname === '/api/admin/storage/backends') {
+  if (pathname === apiRoutes.adminBackends) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     await requirePermission(request, env, 'storage:manage');
@@ -174,13 +195,13 @@ export async function handleAdminRoutes(c: RouteContext): Promise<Response | nul
     return json(result.value, { status: 201 });
   }
 
-  if (pathname.startsWith('/api/admin/storage/backends/')) {
-    assertOrigin(request, env);
+  if (pathname.startsWith(`${apiRoutes.adminBackends}/`)) {
     await requirePermission(request, env, 'storage:manage');
-    const [id, action, ...extra] = pathname.slice('/api/admin/storage/backends/'.length).split('/');
+    const [id, action, ...extra] = pathname.slice(`${apiRoutes.adminBackends}/`.length).split('/');
     if (!id || extra.length) throw new HttpError(404, 'NOT_FOUND');
-    if (action === 'test') {
+    if (action === 'tests') {
       requireMethod(request, ['POST']);
+      assertOrigin(request, env);
       const result = await driveState(env).testBackend(id);
       if ('error' in result) {
         if (result.status === 404) throw new HttpError(404, result.error, result.message);
@@ -188,29 +209,28 @@ export async function handleAdminRoutes(c: RouteContext): Promise<Response | nul
       }
       return json({ ok: true });
     }
-    if (action === undefined) {
-      requireMethod(request, ['PUT', 'DELETE']);
-      if (request.method === 'DELETE') {
-        const result = await driveState(env).deleteBackend(id);
-        if (result === 'NOT_FOUND') throw new HttpError(404, 'BACKEND_NOT_FOUND', '存储后端不存在。');
-        if (result === 'IN_USE') throw new HttpError(409, 'BACKEND_IN_USE', '该后端仍有启用的挂载或未完成上传，无法删除。');
-        clearStorageRuntimeCache(id);
-        return json({ ok: true });
-      }
-      const body = await readJson<BackendBody>(request);
-      const result = await driveState(env).updateBackend(id, {
-        ...(body.name === undefined ? {} : { name: String(body.name) }),
-        ...(body.config === undefined ? {} : { config: body.config }),
-        ...('credentials' in body ? { credentials: body.credentials ?? null } : {}),
-      });
-      if ('error' in result) throw new HttpError(result.status, result.error, result.message);
+    if (action !== undefined) throw new HttpError(404, 'NOT_FOUND');
+    assertOrigin(request, env);
+    requireMethod(request, ['PUT', 'DELETE']);
+    if (request.method === 'DELETE') {
+      const result = await driveState(env).deleteBackend(id);
+      if (result === 'NOT_FOUND') throw new HttpError(404, 'BACKEND_NOT_FOUND', '存储后端不存在。');
+      if (result === 'IN_USE') throw new HttpError(409, 'BACKEND_IN_USE', '该后端仍有启用的挂载或未完成上传，无法删除。');
       clearStorageRuntimeCache(id);
-      return json(result.value);
+      return json({ ok: true });
     }
-    throw new HttpError(404, 'NOT_FOUND');
+    const body = await readJson<BackendBody>(request);
+    const result = await driveState(env).updateBackend(id, {
+      ...(body.name === undefined ? {} : { name: String(body.name) }),
+      ...(body.config === undefined ? {} : { config: body.config }),
+      ...('credentials' in body ? { credentials: body.credentials ?? null } : {}),
+    });
+    if ('error' in result) throw new HttpError(result.status, result.error, result.message);
+    clearStorageRuntimeCache(id);
+    return json(result.value);
   }
 
-  if (pathname === '/api/admin/storage/mounts') {
+  if (pathname === apiRoutes.adminMounts) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     await requirePermission(request, env, 'storage:manage');
@@ -235,19 +255,20 @@ export async function handleAdminRoutes(c: RouteContext): Promise<Response | nul
     return json(result.value, { status: 201 });
   }
 
-  if (pathname.startsWith('/api/admin/storage/mounts/')) {
-    assertOrigin(request, env);
+  if (pathname.startsWith(`${apiRoutes.adminMounts}/`)) {
     await requirePermission(request, env, 'storage:manage');
-    const [id, action, ...extra] = pathname.slice('/api/admin/storage/mounts/'.length).split('/');
+    const [id, action, ...extra] = pathname.slice(`${apiRoutes.adminMounts}/`.length).split('/');
     if (!id || extra.length) throw new HttpError(404, 'NOT_FOUND');
-    if (action === 'restore') {
+    if (action === 'restorations') {
       requireMethod(request, ['POST']);
+      assertOrigin(request, env);
       const result = await driveState(env).restoreMount(id);
       if (result === 'NOT_FOUND') throw new HttpError(404, 'MOUNT_NOT_FOUND', '存储位置不存在。');
       return json({ ok: true });
     }
-    if (action === 'import') {
+    if (action === 'imports') {
       requireMethod(request, ['POST']);
+      assertOrigin(request, env);
       const body = await readJson<{ accountId?: unknown; cursor?: unknown }>(request);
       if (typeof body.accountId !== 'string' || !body.accountId || body.accountId.length > 128) {
         throw new HttpError(400, 'BAD_REQUEST');
@@ -261,6 +282,7 @@ export async function handleAdminRoutes(c: RouteContext): Promise<Response | nul
       return json(result.value);
     }
     if (action !== undefined) throw new HttpError(404, 'NOT_FOUND');
+    assertOrigin(request, env);
     requireMethod(request, ['PUT', 'DELETE']);
     if (request.method === 'DELETE') {
       const result = await driveState(env).unmount(id);

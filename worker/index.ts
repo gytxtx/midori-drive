@@ -1,10 +1,10 @@
+import { apiRoutes, type Space } from '../shared/api';
 import type { Account } from './accounts';
 import { requirePermission } from './auth';
 import { driveState } from './drive-state';
 import { errorResponse, HttpError, withSecurityHeaders } from './http';
 import { catalogMountPath } from './mounts';
 import { decodePath, normalizeRel } from './paths';
-import type { Space } from './r2';
 import { serveObject } from './r2';
 import { clientIp } from './ratelimit';
 import { limitFile, requireMethod } from './request';
@@ -25,17 +25,21 @@ export { DriveState } from './drive-state';
 export { RateLimiter } from './limiter';
 export { PublishQueue } from './publish';
 
-const privateReadRoutes = new Set(['/api/list', '/api/search', '/api/size', '/api/readme']);
-const privateWriteRoutes = new Set([
-  '/api/mkdir',
-  '/api/file',
-  '/api/move',
-  '/api/upload/init',
-  '/api/upload/session',
-  '/api/upload/part',
-  '/api/upload/complete',
-  '/api/upload/abort',
+const privatePrefix = apiRoutes.drive('private', '');
+const privateFilesPrefix = apiRoutes.drive('private', 'files/');
+const privateReadPaths = new Set([
+  apiRoutes.drive('private', 'entries'),
+  apiRoutes.drive('private', 'search'),
+  apiRoutes.drive('private', 'statistics'),
+  apiRoutes.drive('private', 'readme'),
 ]);
+
+function bypassesPrivateReadGate(pathname: string, method: string): boolean {
+  if (pathname === apiRoutes.drive('private', 'directories') || pathname === apiRoutes.drive('private', 'moves')) return method === 'POST';
+  if (pathname === apiRoutes.drive('private', 'entries')) return method === 'DELETE';
+  const uploads = apiRoutes.drive('private', 'uploads');
+  return pathname === uploads || pathname.startsWith(`${uploads}/`);
+}
 
 const routeHandlers = [
   handleShareRoutes,
@@ -51,24 +55,24 @@ const routeHandlers = [
 async function handle(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const ip = clientIp(request);
-  const space: Space = url.pathname.startsWith('/api/private/') ? 'private' : 'public';
-  const pathname = space === 'private' ? '/api/' + url.pathname.slice('/api/private/'.length) : url.pathname;
+  const space: Space = url.pathname.startsWith(privatePrefix) ? 'private' : 'public';
+  const pathname = url.pathname;
 
   let privateOwner: Account | undefined;
-  if (space === 'private' && !privateWriteRoutes.has(pathname)) {
+  if (space === 'private' && !bypassesPrivateReadGate(pathname, request.method)) {
     const actor = await requirePermission(request, env, 'private:read');
     const owner = await resolvePrivateOwner(env, actor, url);
     privateOwner = owner;
-    if (pathname.startsWith('/api/file/')) {
+    if (pathname.startsWith(privateFilesPrefix)) {
       requireMethod(request, ['GET', 'HEAD']);
       await limitFile(request, env, ip);
-      const path = normalizeRel(decodePath(pathname.slice('/api/file/'.length)));
+      const path = normalizeRel(decodePath(pathname.slice(privateFilesPrefix.length)));
       const { mount, rel } = await requireLocatedPath(env, 'private', path);
       const file = rel ? await driveState(env).privateFile(owner.id, catalogMountPath(mount.name, rel)) : null;
       if (!file || file.mountId !== mount.id) throw new HttpError(404, 'FILE_NOT_FOUND');
       return serveObject(request, await backendForMount(env, mount), file.objectKey, path, 'private', file.version);
     }
-    if (!privateReadRoutes.has(pathname)) throw new HttpError(404, 'NOT_FOUND');
+    if (!privateReadPaths.has(pathname)) throw new HttpError(404, 'NOT_FOUND');
   }
 
   const c: RouteContext = { request, env, ctx, url, ip, space, pathname, privateOwner };

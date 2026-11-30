@@ -1,12 +1,8 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import { apiRoutes, type SiteConfig } from '../../shared/api';
 import { api } from './api';
 
-export interface SiteConfig {
-  siteName: string;
-  passwordMinLength: number;
-  maxUploadBytes: number;
-  partSize: number;
-}
+export type { SiteConfig } from '../../shared/api';
 
 const defaults: SiteConfig = {
   siteName: '小绿网盘',
@@ -22,7 +18,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    api<Partial<SiteConfig>>('/api/config')
+    api<Partial<SiteConfig>>(apiRoutes.config)
       .then((value) => {
         if (!cancelled) setConfig((current) => ({ ...current, ...value }));
       })

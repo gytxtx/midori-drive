@@ -11,7 +11,7 @@ it('refreshes statistics for the current account and directory after an upload',
     { initialProps: { accountId: 'first', path: 'old' } },
   );
   rerender({ accountId: 'second', path: 'new' });
-  expect(api).toHaveBeenLastCalledWith('/api/private/size?path=new&fresh=0&account=second');
+  expect(api).toHaveBeenLastCalledWith('/api/v1/private/statistics?path=new&fresh=0&account=second');
 
   await act(async () => {
     window.dispatchEvent(
@@ -37,5 +37,5 @@ it('refreshes statistics for the current account and directory after an upload',
     );
   });
   expect(result.current.reloadToken).toBe(1);
-  expect(api).toHaveBeenLastCalledWith('/api/private/size?path=new&fresh=1&account=second');
+  expect(api).toHaveBeenLastCalledWith('/api/v1/private/statistics?path=new&fresh=1&account=second');
 });

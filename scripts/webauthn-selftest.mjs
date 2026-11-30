@@ -138,7 +138,7 @@ async function challengeCookie(type, challenge) {
 }
 
 function makeRequest(cookie) {
-  return new Request(`${ORIGIN}/api/admin/passkey/verify`, { method: 'POST', headers: { cookie } });
+  return new Request(`${ORIGIN}/api/v1/auth/passkeys/verifications`, { method: 'POST', headers: { cookie } });
 }
 
 const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);

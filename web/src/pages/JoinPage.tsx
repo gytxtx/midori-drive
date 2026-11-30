@@ -17,7 +17,7 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { postJson } from '../api';
+import { accountApi } from '../api';
 import { useConfig } from '../config';
 import { errorMessage } from '../errors';
 import { useSession } from '../session';
@@ -49,7 +49,7 @@ export default function JoinPage() {
     setBusy(true);
     setError(null);
     try {
-      await postJson('/api/join', { code, username, password, displayName: displayName || undefined });
+      await accountApi.register({ code, username, password, displayName: displayName || undefined });
       await refresh();
       navigate('/private', { replace: true });
     } catch (cause) {

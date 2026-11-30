@@ -36,7 +36,7 @@ export default function FolderPicker({
       try {
         const query = new URLSearchParams({ path: target });
         if (cursor) query.set('cursor', cursor);
-        const response = await api<ListResponse>(withAccount(`${driveApi(space, 'list')}?${query}`, accountId), {
+        const response = await api<ListResponse>(withAccount(`${driveApi(space, 'entries')}?${query}`, accountId), {
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;

@@ -1,6 +1,6 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
-import { ApiError, postJson } from '../api';
+import { ApiError, publishingApi } from '../api';
 import { errorMessage, publishErrorMessages } from '../errors';
 import type { FileEntry, PublishJob } from '../types';
 import FolderPicker from './FolderPicker';
@@ -36,9 +36,9 @@ export default function PublishDialog({
     setBusy(true);
     setError('');
     try {
-      const job = await postJson<PublishJob>('/api/publish', {
+      const job = await publishingApi.create({
         source: path,
-        version: file.version,
+        version: file.version ?? '',
         folder,
         name,
         overwriteVersion,

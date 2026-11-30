@@ -2,7 +2,7 @@ import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded';
 import StarRoundedIcon from '@mui/icons-material/StarRounded';
 import { IconButton, Tooltip } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { ApiError, api, postJson } from '../api';
+import { ApiError, shortcutsApi } from '../api';
 import type { FolderShortcuts, Space } from '../types';
 
 export default function FavoriteFolderButton({ space, path, onError }: { space: Space; path: string; onError: (message: string) => void }) {
@@ -10,7 +10,7 @@ export default function FavoriteFolderButton({ space, path, onError }: { space: 
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    api<FolderShortcuts>('/api/folder-shortcuts', { signal: controller.signal }).then(
+    shortcutsApi.list(controller.signal).then(
       ({ favorites }) => setFolders(favorites),
       () => {
         if (!controller.signal.aborted) setFolders([]);
@@ -23,7 +23,8 @@ export default function FavoriteFolderButton({ space, path, onError }: { space: 
   const toggle = async () => {
     setBusy(true);
     try {
-      await postJson('/api/folder-shortcuts', { space, path, action: favorite ? 'unfavorite' : 'favorite' });
+      const folder = { space, path };
+      await (favorite ? shortcutsApi.unfavorite(folder) : shortcutsApi.favorite(folder));
       setFolders((current) =>
         favorite ? current?.filter((item) => item.path !== path || item.space !== space) : [...(current ?? []), { space, path }],
       );

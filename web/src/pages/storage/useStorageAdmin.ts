@@ -1,41 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../api';
+import { storageApi } from '../../api';
 import { errorMessage } from '../../errors';
-import type { Space } from '../../types';
+import type { Backend, BackendConfig, BackendKind, Space, StorageSnapshot } from '../../types';
 
-export type BackendKind = 'r2' | 's3';
-
-export type BackendConfig = {
-  binding?: 'BUCKET' | 'PRIVATE_BUCKET';
-  endpoint?: string;
-  region?: string;
-  bucket?: string;
-  addressingMode?: 'path' | 'virtual-host';
-  signPayload?: boolean;
-};
-
-export type Backend = {
-  id: string;
-  kind: BackendKind;
-  name: string;
-  config: BackendConfig;
-  hasSecret: boolean;
-  mountCount: number;
-};
-
-export type Mount = {
-  id: string;
-  kind: BackendKind;
-  space: Space;
-  name: string;
-  backendId: string;
-  rootPrefix: string;
-  writable: boolean;
-  enabled: boolean;
-  sortOrder: number;
-};
-
-export type Snapshot = { backends: Backend[]; mounts: Mount[] };
+export type { Backend, BackendConfig, BackendKind, Mount, StorageSnapshot as Snapshot } from '../../types';
 
 export type StorageNotice = { severity: 'success' | 'error'; text: string };
 
@@ -56,14 +24,14 @@ export function supportsSpace(kind: BackendKind, binding: BackendConfig['binding
 
 /** Owns the storage snapshot, loading/busy flags, notice banner, and the load/act command helpers. */
 export function useStorageAdmin() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<StorageSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<StorageNotice | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setSnapshot(await api<Snapshot>('/api/admin/storage'));
+      setSnapshot(await storageApi.snapshot());
     } catch (error) {
       setNotice({ severity: 'error', text: errorMessage(error, '无法加载存储配置。') });
     } finally {

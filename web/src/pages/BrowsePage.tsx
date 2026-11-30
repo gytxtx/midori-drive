@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { compareEntries, type FilterKey, matchesFilter } from '../../../shared/browse';
 import { AccountScopeContext } from '../account-scope';
-import { api } from '../api';
+import { adminApi } from '../api';
 import { useBrowseDirectory } from '../browse-directory';
 import DirectorySearch from '../components/DirectorySearch';
 import ReadmePanel from '../components/ReadmePanel';
@@ -53,7 +53,8 @@ export default function BrowsePage({ space }: { space: Space }) {
       return;
     }
     let cancelled = false;
-    api<{ username: string; displayName: string | null }>(`/api/admin/accounts/${encodeURIComponent(accountId)}`)
+    adminApi
+      .account(accountId)
       .then((account) => {
         if (!cancelled) setOwnerName(account.displayName || account.username);
       })
@@ -103,7 +104,7 @@ export default function BrowsePage({ space }: { space: Space }) {
     browse: '1',
     ...(privateSpace && { sort, order, filter, ...(folders === 'mixed' && { folders }) }),
   });
-  const listUrl = searching ? null : withAccount(`${driveApi(space, 'list')}?${listParams}`, accountId);
+  const listUrl = searching ? null : withAccount(`${driveApi(space, 'entries')}?${listParams}`, accountId);
   const { entries, cursor, rootMount, error, loading, loadingMore, loadMore } = useBrowseDirectory(listUrl, reloadToken);
   const writable = !atRoot || rootMount?.writable === true;
   const canManage = writable && hasPermission(session, `${space}:manage`);

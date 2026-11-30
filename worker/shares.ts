@@ -1,3 +1,4 @@
+import { apiRoutes } from '../shared/api';
 import type { Account } from './accounts';
 import type { StorageBackend } from './backends/types';
 import { bytesToHex, hexToBytes, hmac, sha256, signJson, timingSafeEqual, verifyJson } from './crypto';
@@ -194,7 +195,7 @@ export async function unlockShare(env: Env, id: string, password: string) {
   const now = Math.floor(Date.now() / 1000);
   const exp = Math.min(Math.floor(share.expiresAt / 1000), now + ACCESS_SECONDS);
   const token = await signJson(env.SESSION_SECRET, { typ: 'share-access', id, exp } satisfies ShareAccess);
-  return serializeCookie(accessCookie(id), token, { path: `/api/share/${id}`, maxAge: exp - now });
+  return serializeCookie(accessCookie(id), token, { path: apiRoutes.share(id), maxAge: exp - now });
 }
 
 export function openShare(env: Env, id: string, request: Request): Promise<Pick<FileEntry, 'name' | 'size' | 'contentType'>>;

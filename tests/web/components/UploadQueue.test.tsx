@@ -65,12 +65,12 @@ it('sends only the missing parts when a reselected file has server-side progress
   const file = new File(['abcdef'], 'resume.txt', { lastModified: 123 });
   const token = '328468e0-a116-4f9c-8c56-cab8544755e7';
   const request = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.endsWith('/init')) {
+    if (url === '/api/v1/private/uploads') {
       expect(JSON.parse(String(init?.body))).toMatchObject({ name: file.name, lastModified: file.lastModified });
       return Response.json({ token, partSize: 3, parts: [{ partNumber: 1, etag: 'saved' }], status: 'active' });
     }
-    if (url.includes('/part?')) return Response.json({ partNumber: 2, etag: 'new' });
-    if (url.includes('/complete?')) return Response.json({ ok: true });
+    if (url.includes('/parts/')) return Response.json({ partNumber: 2, etag: 'new' });
+    if (url.endsWith('/completion')) return Response.json({ ok: true });
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal('fetch', request);
@@ -83,8 +83,8 @@ it('sends only the missing parts when a reselected file has server-side progress
   );
   await user.click(screen.getByRole('button', { name: '重新选择文件' }));
   expect(await screen.findByText('done')).toBeInTheDocument();
-  const partRequests = request.mock.calls.filter(([url]) => url.includes('/part?'));
-  expect(partRequests.map(([url]) => new URL(url, 'https://example.test').searchParams.get('part'))).toEqual(['2']);
+  const partRequests = request.mock.calls.filter(([url]) => url.includes('/parts/'));
+  expect(partRequests.map(([url]) => url.split('/parts/')[1])).toEqual(['2']);
 });
 
 it('skips a file that is already queued instead of starting a second upload', async () => {
@@ -110,8 +110,8 @@ it('skips a file that is already queued instead of starting a second upload', as
 it('shows the localized message when a part is rejected as UPLOAD_BUSY', async () => {
   const file = new File(['abcdef'], 'busy.txt', { lastModified: 7 });
   const request = vi.fn(async (url: string) => {
-    if (url.endsWith('/init')) return Response.json({ token: 'token-busy', partSize: 3 });
-    if (url.includes('/part?')) {
+    if (url === '/api/v1/private/uploads') return Response.json({ token: 'token-busy', partSize: 3 });
+    if (url.includes('/parts/')) {
       return new Response(JSON.stringify({ error: 'UPLOAD_BUSY', message: '上传正在处理，请稍后重试。' }), {
         status: 409,
         headers: { 'content-type': 'application/json' },
@@ -139,24 +139,24 @@ it('reinitializes a resumed session invalidated by a mount rename', async () => 
   const newToken = '19a2b083-6a1f-4a44-9f95-bab7e0b8b7c4';
   savedManagedSession(file, oldToken);
   const calls: string[] = [];
-  const request = vi.fn(async (url: string) => {
-    if (url.includes('/upload/session?')) {
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === `/api/v1/private/uploads/${oldToken}` && init?.method === 'DELETE') {
+      calls.push('abort');
+      return Response.json({ ok: true });
+    }
+    if (url === `/api/v1/private/uploads/${oldToken}`) {
       calls.push('session');
       return new Response(JSON.stringify({ error: 'SOURCE_CHANGED', message: '存储位置已重命名，请重新上传。' }), {
         status: 409,
         headers: { 'content-type': 'application/json' },
       });
     }
-    if (url.includes('/upload/abort?')) {
-      calls.push('abort');
-      return Response.json({ ok: true });
-    }
-    if (url.endsWith('/init')) {
+    if (url === '/api/v1/private/uploads') {
       calls.push('init');
       return Response.json({ token: newToken, partSize: file.size, parts: [], status: 'active' });
     }
-    if (url.includes('/part?')) return Response.json({ partNumber: 1, etag: 'fresh' });
-    if (url.includes('/complete?')) return Response.json({ ok: true });
+    if (url.includes('/parts/')) return Response.json({ partNumber: 1, etag: 'fresh' });
+    if (url.endsWith('/completion')) return Response.json({ ok: true });
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal('fetch', request);
@@ -180,11 +180,12 @@ it('aborts and reinitializes when a part is rejected as SOURCE_CHANGED', async (
   const newToken = '2f8fc1a2-f2b0-44f1-a8b4-1c1a7d8c2f8f';
   savedManagedSession(file, oldToken);
   let partAttempt = 0;
-  const request = vi.fn(async (url: string) => {
-    if (url.includes('/upload/session?')) return Response.json({ token: oldToken, partSize: file.size, parts: [], status: 'active' });
-    if (url.includes('/upload/abort?')) return Response.json({ ok: true });
-    if (url.endsWith('/init')) return Response.json({ token: newToken, partSize: file.size, parts: [], status: 'active' });
-    if (url.includes('/part?')) {
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === `/api/v1/private/uploads/${oldToken}` && init?.method === 'DELETE') return Response.json({ ok: true });
+    if (url === `/api/v1/private/uploads/${oldToken}`)
+      return Response.json({ token: oldToken, partSize: file.size, parts: [], status: 'active' });
+    if (url === '/api/v1/private/uploads') return Response.json({ token: newToken, partSize: file.size, parts: [], status: 'active' });
+    if (url.includes('/parts/')) {
       partAttempt += 1;
       if (partAttempt === 1) {
         return new Response(JSON.stringify({ error: 'SOURCE_CHANGED', message: '存储位置已重命名，请重新上传。' }), {
@@ -194,7 +195,7 @@ it('aborts and reinitializes when a part is rejected as SOURCE_CHANGED', async (
       }
       return Response.json({ partNumber: 1, etag: 'fresh' });
     }
-    if (url.includes('/complete?')) return Response.json({ ok: true });
+    if (url.endsWith('/completion')) return Response.json({ ok: true });
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal('fetch', request);
@@ -209,8 +210,10 @@ it('aborts and reinitializes when a part is rejected as SOURCE_CHANGED', async (
 
   expect(await screen.findByText('done')).toBeInTheDocument();
   const urls = request.mock.calls.map(([url]) => url);
-  const abortIndex = urls.findIndex((url) => url.includes('/upload/abort?'));
-  const initIndex = urls.findIndex((url) => url.endsWith('/init'));
+  const abortIndex = request.mock.calls.findIndex(
+    ([url, init]) => url === `/api/v1/private/uploads/${oldToken}` && init?.method === 'DELETE',
+  );
+  const initIndex = urls.indexOf('/api/v1/private/uploads');
   expect(abortIndex).toBeGreaterThan(-1);
   expect(initIndex).toBeGreaterThan(abortIndex);
 });

@@ -50,7 +50,7 @@ export function useBrowseStats({
     const fresh = freshStatsRef.current;
     freshStatsRef.current = false;
     setStats(null);
-    api<Stats>(withAccount(`${driveApi(space, 'size')}?path=${encodeURIComponent(path)}&fresh=${fresh ? '1' : '0'}`, accountId))
+    api<Stats>(withAccount(`${driveApi(space, 'statistics')}?path=${encodeURIComponent(path)}&fresh=${fresh ? '1' : '0'}`, accountId))
       .then((value) => {
         if (!cancelled) setStats(value);
       })

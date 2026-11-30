@@ -6,7 +6,7 @@ import TopBar from '@/components/TopBar';
 import type { SessionInfo } from '@/types';
 
 const mocks = vi.hoisted(() => ({
-  postJson: vi.fn(),
+  deleteJson: vi.fn(),
   navigate: vi.fn(),
   refresh: vi.fn(),
   session: { authenticated: true, username: 'admin', permissions: ['accounts:manage'] } as SessionInfo,
@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api')>();
-  return { ...actual, postJson: mocks.postJson };
+  return { ...actual, accountApi: { ...actual.accountApi, logout: mocks.deleteJson } };
 });
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -37,7 +37,7 @@ function renderTopBar() {
 
 describe('TopBar', () => {
   beforeEach(() => {
-    mocks.postJson.mockReset().mockResolvedValue({});
+    mocks.deleteJson.mockReset().mockResolvedValue({});
     mocks.navigate.mockReset();
     mocks.refresh.mockReset().mockResolvedValue(undefined);
     mocks.session = { authenticated: true, username: 'admin', permissions: ['accounts:manage'] };
@@ -45,13 +45,14 @@ describe('TopBar', () => {
 
   it('shows a retryable error and stays signed in when logout fails', async () => {
     const user = userEvent.setup();
-    mocks.postJson.mockRejectedValue(new Error('offline'));
+    mocks.deleteJson.mockRejectedValue(new Error('offline'));
     renderTopBar();
 
     await user.click(screen.getByRole('button', { name: '用户与外观菜单' }));
     await user.click(screen.getByRole('menuitem', { name: '退出登录' }));
 
     expect(await screen.findByText('未能确认退出，当前会话可能仍然有效。请重试。')).toBeInTheDocument();
+    expect(mocks.deleteJson).toHaveBeenCalledOnce();
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '重试' })).toBeEnabled();

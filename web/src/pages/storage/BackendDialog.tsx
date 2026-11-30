@@ -18,7 +18,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useId, useState } from 'react';
-import { postJson, putJson } from '../../api';
+import { type BackendWrite, storageApi } from '../../api';
 import { errorMessage } from '../../errors';
 import type { Space } from '../../types';
 import { type Backend, type BackendConfig, type BackendKind, supportsSpace } from './useStorageAdmin';
@@ -85,7 +85,7 @@ export default function BackendDialog({ open, backend, onClose, onSaved }: Backe
       kind === 'r2'
         ? { binding }
         : { endpoint: endpoint.trim(), region: region.trim(), bucket: bucket.trim(), addressingMode, signPayload };
-    const payload: Record<string, unknown> = { kind, name, config };
+    const payload: BackendWrite = { kind, name, config };
     if (!backend && mountSpace !== 'none') {
       payload.mount = { space: mountSpace, name: mountName, rootPrefix };
     }
@@ -99,9 +99,9 @@ export default function BackendDialog({ open, backend, onClose, onSaved }: Backe
     setBusy(true);
     try {
       if (backend) {
-        await putJson(`/api/admin/storage/backends/${backend.id}`, payload);
+        await storageApi.updateBackend(backend.id, payload);
       } else {
-        await postJson('/api/admin/storage/backends', payload);
+        await storageApi.createBackend(payload);
       }
       await onSaved();
     } catch (caught) {

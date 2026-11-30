@@ -1,7 +1,7 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError, postJson } from '../api';
+import { ApiError, sharingApi } from '../api';
 import type { FileEntry, Share } from '../types';
 import { formatDate, shareUrl } from '../util';
 import CopyField from './ui/CopyField';
@@ -18,7 +18,7 @@ export default function ShareDialog({ file, path, onClose }: { file: FileEntry; 
     setBusy(true);
     setError('');
     try {
-      setLink(await postJson<Share>('/api/shares', { path, version: file.version, days, password: password || undefined }));
+      setLink(await sharingApi.create({ path, version: file.version ?? '', days, password: password || undefined }));
       setPassword('');
     } catch (cause) {
       setError(

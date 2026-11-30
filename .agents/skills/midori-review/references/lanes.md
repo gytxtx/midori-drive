@@ -34,14 +34,14 @@
 
 检查项：
 
-1. **路由门禁**：`/api/private/*` 未登录访问未知路径返回 401 而非 404；`privateReadRoutes` / `privateWriteRoutes` 是否覆盖新增路由；first-match-wins 顺序（`/api/share/` 在 `/api/shares` 前，具体 passkey 路由在通配前）。
+1. **路由门禁**：`/api/v1/private/*` 未登录访问未知路径返回 401 而非 404；`privateReadPaths` / `bypassesPrivateReadGate()` 是否覆盖新增路由；同一路径的不同方法是否被前序处理器提前拦截。
 2. **Origin/CSRF**：每个写接口是否 `assertOrigin`（含 logout、邀请、配额、挂载、abort）；Cookie 的 `HttpOnly/Secure/SameSite/Path`；分享 Cookie 是否路径受限。
 3. **会话**：HMAC 失败、畸形 Cookie、过期、账号禁用、改密后的处理；`revoke-others` 是否真吊销；会话 token 是否绑定 `sessions.id + accountId`；是否存在会话固定。
 4. **WebAuthn**：challenge 是否服务端一次性（原子消费）、是否绑定 `accountId`、是否校验 `type/challenge/origin/rpIdHash/UP/signCount`；注册与登录 challenge 是否隔离；成功后是否清 `md_chal`；`allowCredentials` 是否按账号过滤。
 5. **分享**：密码 proof 是否 HMAC + `timingSafeEqual`；每次请求是否重校验撤销/到期/版本；解锁限流是否同时按 IP 与链接；`views` 是否可被匿名刷高。
 6. **输入与路径**：`normalizeRel` / `assertObjectName` / `keyFor` 对 `..`、反斜杠、控制字符、超长段、UTF-8 超 1024 字节的处理；是否双重 URL 解码；`?account=` 是否校验存在与类型。
 7. **密钥与令牌**：S3 凭证信封 AAD 是否绑定 `backendId`、轮换路径是否明确、接口是否回显；`SESSION_SECRET` 的用途域（会话/分享/上传/挑战）是否可互相冒用；上传 token 是否绑定 operator + owner + 挂载前缀修订 + 过期。
-8. **限流**：未认证昂贵端点（`/api/size?fresh=1`、`/api/search`、`/api/admin/session`、分享解锁、`/api/join`）是否覆盖；超限是否 429 + `Retry-After`；DO 故障降级到平台 binding 时是否可被用来绕过窗口。
+8. **限流**：未认证昂贵端点（`/api/v1/public/statistics?fresh=1`、`/api/v1/public/search`、`/api/v1/session`、分享解锁、`/api/v1/accounts`）是否覆盖；超限是否 429 + `Retry-After`；DO 故障降级到平台 binding 时是否可被用来绕过窗口。
 9. **响应与内容**：CSP、`nosniff`、`X-Frame-Options`、非安全类型强制 attachment、SVG sandbox、私有/分享 `no-store`；CORS 是否只对允许源。
 10. **账号生命周期**：邀请码是否只存哈希、一次性、可撤销、7 天；最后一名管理员是否不能被禁用/降级；禁用是否立即吊销会话；临时密码是否强制改密。
 

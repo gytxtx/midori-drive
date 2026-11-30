@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, deleteJson, postJson } from '../../api';
+import { adminApi } from '../../api';
 import { errorMessage } from '../../errors';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
 import type { AccountSummary, Invite } from '../../types';
@@ -33,9 +33,9 @@ export function useAccountsAdmin() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const data = await api<{ accounts: AccountSummary[]; invites: Invite[] }>('/api/admin/accounts');
+      const [data, inviteData] = await Promise.all([adminApi.accounts(), adminApi.invites()]);
       setAccounts(data.accounts);
-      setInvites(data.invites);
+      setInvites(inviteData.invites);
     } catch (cause) {
       setError(errorMessage(cause, '读取账号失败'));
     } finally {
@@ -52,7 +52,7 @@ export function useAccountsAdmin() {
     setError(null);
     setNotice(null);
     try {
-      const invite = await postJson<Invite>('/api/admin/invites', {});
+      const invite = await adminApi.createInvite();
       if (invite.code) {
         const link = `${window.location.origin}/join?code=${encodeURIComponent(invite.code)}`;
         setInviteLink(link);
@@ -70,7 +70,7 @@ export function useAccountsAdmin() {
     setBusy(`invite-${id}`);
     setError(null);
     try {
-      await deleteJson(`/api/admin/invites/${encodeURIComponent(id)}`);
+      await adminApi.revokeInvite(id);
       await load();
       setNotice('邀请链接已撤销。');
     } catch (cause) {
@@ -86,13 +86,14 @@ export function useAccountsAdmin() {
     setNotice(null);
     try {
       if (kind === 'role') {
-        await postJson(`/api/admin/accounts/${encodeURIComponent(account.id)}/role`, {
-          role: account.role === 'administrator' ? 'member' : 'administrator',
-        });
+        await adminApi.setRole(account.id, account.role === 'administrator' ? 'member' : 'administrator');
         setNotice(account.role === 'administrator' ? '已降级为成员。' : '已提升为管理员。');
+      } else if (kind === 'clear-passkeys') {
+        await adminApi.clearPasskeys(account.id);
+        setNotice('已清除该账号的通行密钥。');
       } else {
-        await postJson(`/api/admin/accounts/${encodeURIComponent(account.id)}/${kind}`);
-        setNotice(kind === 'disable' ? '账号已禁用。' : kind === 'enable' ? '账号已启用。' : '已清除该账号的通行密钥。');
+        await adminApi.setStatus(account.id, kind === 'disable' ? 'disabled' : 'active');
+        setNotice(kind === 'disable' ? '账号已禁用。' : '账号已启用。');
       }
       setPending(null);
       await load();
@@ -108,9 +109,7 @@ export function useAccountsAdmin() {
     setError(null);
     setNotice(null);
     try {
-      const result = await postJson<{ password: string; username?: string }>(
-        `/api/admin/accounts/${encodeURIComponent(account.id)}/reset-password`,
-      );
+      const result = await adminApi.resetPassword(account.id);
       setTempPassword({ username: account.username, password: result.password });
       await load();
     } catch (cause) {
@@ -133,9 +132,7 @@ export function useAccountsAdmin() {
     setError(null);
     setNotice(null);
     try {
-      const saved = await postJson<{ quotaBytes: number | null }>(`/api/admin/accounts/${encodeURIComponent(account.id)}/quota`, {
-        quotaBytes,
-      });
+      const saved = await adminApi.setQuota(account.id, quotaBytes);
       setAccounts((current) => current.map((row) => (row.id === account.id ? { ...row, quotaBytes: saved.quotaBytes } : row)));
       setQuotaEdit(null);
       setNotice(`已更新「${account.username}」的容量限额。`);

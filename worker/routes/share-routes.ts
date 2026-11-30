@@ -1,3 +1,4 @@
+import { apiRoutes, type SharePage } from '../../shared/api';
 import { assertOrigin, requirePermission } from '../auth';
 import { driveState } from '../drive-state';
 import { HttpError, json } from '../http';
@@ -11,9 +12,9 @@ import type { RouteContext } from './context';
 export async function handleShareRoutes(c: RouteContext): Promise<Response | null> {
   const { request, env, pathname } = c;
 
-  if (pathname.startsWith('/api/share/')) {
-    const [id, resource, ...rest] = pathname.slice('/api/share/'.length).split('/');
-    if (rest.length || !isRecordId(id) || (resource !== undefined && resource !== 'file' && resource !== 'unlock')) {
+  if (pathname.startsWith(`${apiRoutes.shares}/`)) {
+    const [id, resource, ...rest] = pathname.slice(`${apiRoutes.shares}/`.length).split('/');
+    if (rest.length || !isRecordId(id) || (resource !== undefined && resource !== 'content' && resource !== 'unlock')) {
       throw new HttpError(404, 'LINK_UNAVAILABLE');
     }
     if (resource === 'unlock') {
@@ -25,29 +26,14 @@ export async function handleShareRoutes(c: RouteContext): Promise<Response | nul
       if (typeof password !== 'string' || !password || password.length > 128) throw new HttpError(400, 'BAD_REQUEST');
       return json({ ok: true }, { headers: { 'set-cookie': await unlockShare(env, id, password) } });
     }
-    if (resource === 'file') {
+    if (resource === 'content') {
       requireMethod(request, ['GET', 'HEAD']);
       await limitFile(request, env, c.ip);
       return openShare(env, id, request, true);
     }
-    requireMethod(request, ['GET']);
-    await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
-    return json({ file: await openShare(env, id, request) }, { headers: { 'x-robots-tag': 'noindex, nofollow' } });
-  }
-
-  if (pathname === '/api/shares') {
-    requireMethod(request, ['GET', 'POST', 'DELETE']);
-    const account = await requirePermission(request, env, 'shares:manage');
-    if (request.method === 'GET') {
-      // Each page costs up to 20 backend version checks, so bound repeated
-      // listing per account instead of trusting the browser to poll politely.
-      await enforceLimit(env, { binding: env.RL_LIST, key: `shares:${account.id}`, ...LIST_LIMIT });
-      return json(await listShares(env, recordCursor(c.url), account));
-    }
-    assertOrigin(request, env);
     if (request.method === 'DELETE') {
-      const { id } = await readJson<{ id?: string }>(request);
-      if (typeof id !== 'string' || !isRecordId(id)) throw new HttpError(400, 'BAD_REQUEST');
+      assertOrigin(request, env);
+      const account = await requirePermission(request, env, 'shares:manage');
       const ownerId = await driveState(env).shareOwner(id);
       if (!ownerId || (account.role !== 'administrator' && ownerId !== account.id)) {
         throw new HttpError(404, 'SHARE_NOT_FOUND', '分享不存在。');
@@ -57,6 +43,19 @@ export async function handleShareRoutes(c: RouteContext): Promise<Response | nul
       }
       return json({ ok: true });
     }
+    requireMethod(request, ['GET']);
+    await enforceLimit(env, { binding: env.RL_LIST, key: `list:${c.ip}`, ...LIST_LIMIT });
+    return json({ file: await openShare(env, id, request) }, { headers: { 'x-robots-tag': 'noindex, nofollow' } });
+  }
+
+  if (pathname === apiRoutes.shares) {
+    requireMethod(request, ['GET', 'POST']);
+    const account = await requirePermission(request, env, 'shares:manage');
+    if (request.method === 'GET') {
+      await enforceLimit(env, { binding: env.RL_LIST, key: `shares:${account.id}`, ...LIST_LIMIT });
+      return json<SharePage>(await listShares(env, recordCursor(c.url), account));
+    }
+    assertOrigin(request, env);
     const body = await readJson<{ path?: string; version?: string; days?: number; password?: string }>(request);
     const path = normalizeRel(String(body.path ?? ''));
     const days = body.days ?? 7;

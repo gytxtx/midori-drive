@@ -1,7 +1,7 @@
 import { type Dispatch, type SetStateAction, useEffect } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import type { FilterKey, SortKey, SortOrder } from '../../../../shared/browse';
-import { ApiError, deleteJson, postJson } from '../../api';
+import { ApiError, deleteJson, postJson, shortcutsApi } from '../../api';
 import { entryKey } from '../../browse-directory';
 import { errorMessage } from '../../errors';
 import type { Entry, FileEntry, Space } from '../../types';
@@ -132,12 +132,13 @@ export function useBrowseActions({
     dialogs.setDeleting(true);
     try {
       const results = await Promise.allSettled(
-        items.map((entry) =>
-          deleteJson(withAccount(driveApi(space, 'file'), accountId), {
+        items.map((entry) => {
+          const query = new URLSearchParams({
             path: joinPath(target.path, entry.name),
-            folder: entry.type === 'folder',
-          }),
-        ),
+            ...(entry.type === 'folder' && { type: 'folder' }),
+          });
+          return deleteJson(withAccount(`${driveApi(space, 'entries')}?${query}`, accountId));
+        }),
       );
       const failedEntries = items.filter((_, index) => results[index].status === 'rejected');
       const failed = failedEntries.length;
@@ -160,7 +161,7 @@ export function useBrowseActions({
     dialogs.setCreating(true);
     dialogs.setMkdirError(null);
     try {
-      await postJson(withAccount(driveApi(space, 'mkdir'), accountId), { path, name });
+      await postJson(withAccount(driveApi(space, 'directories'), accountId), { path, name });
       dialogs.closeMkdir();
       dialogs.setFolderNameInput('');
       setSnack({ message: '文件夹已创建', severity: 'success' });
@@ -177,7 +178,7 @@ export function useBrowseActions({
   const visibleFolder = !loading && !error;
   useEffect(() => {
     if (canUseShortcuts && !foreign && visibleFolder && !remoteSearch) {
-      void postJson('/api/folder-shortcuts', { space, path, action: 'visit' }).catch(() => undefined);
+      void shortcutsApi.visit({ space, path }).catch(() => undefined);
     }
   }, [canUseShortcuts, foreign, visibleFolder, remoteSearch, space, path]);
 

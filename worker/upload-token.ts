@@ -28,14 +28,13 @@ export function isUploadSessionId(value: string | null): value is string {
 }
 
 export async function requireUploadToken(
-  url: URL,
+  id: string | null,
   env: Env,
   space: Space,
   accountId: string,
   allowExpired = false,
   allowInactive = false,
 ): Promise<{ token: UploadToken; mount: ResolvedMount; session: UploadSession | null }> {
-  const id = url.searchParams.get('token');
   const managed = isUploadSessionId(id);
   const state = driveState(env);
   const session = managed ? await state.getUploadSession(id) : null;

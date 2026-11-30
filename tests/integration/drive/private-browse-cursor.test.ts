@@ -35,10 +35,10 @@ describe('private browse cursor mount binding', () => {
   });
 
   const browseRoot = async (): Promise<BrowsePage> =>
-    (await (await drive.request('/api/private/list?browse=1&path=', 200, { cookie: owner })).json()) as BrowsePage;
+    (await (await drive.request('/api/v1/private/entries?browse=1&path=', 200, { cookie: owner })).json()) as BrowsePage;
 
   const nextPage = (cursor: string) =>
-    drive.request(`/api/private/list?browse=1&path=&cursor=${encodeURIComponent(cursor)}`, [200, 400], { cookie: owner });
+    drive.request(`/api/v1/private/entries?browse=1&path=&cursor=${encodeURIComponent(cursor)}`, [200, 400], { cookie: owner });
 
   it('rejects the cursor when a mount is added between pages', async () => {
     const first = await browseRoot();
@@ -65,7 +65,7 @@ describe('private browse cursor mount binding', () => {
     // Give the mount catalog data so unmount keeps it as a disabled record
     // instead of deleting it: the cursor must notice the enabled flag too.
     await drive.uploadPrivateAt(owner, 'bulk-001', '', 'one.txt', 'x');
-    const unmounted = await drive.request('/api/admin/storage/mounts/bulk-001', 200, { method: 'DELETE', cookie: owner });
+    const unmounted = await drive.request('/api/v1/admin/storage/mounts/bulk-001', 200, { method: 'DELETE', cookie: owner });
     expect(await unmounted.json()).toEqual({ ok: true, disabled: true });
 
     const response = await nextPage(first.cursor!);
@@ -79,7 +79,9 @@ describe('private browse cursor mount binding', () => {
   });
 
   it('keeps the single-mount cursor for subdirectories', async () => {
-    const page = (await (await drive.request('/api/private/list?browse=1&path=bulk-002', 200, { cookie: owner })).json()) as BrowsePage;
+    const page = (await (
+      await drive.request('/api/v1/private/entries?browse=1&path=bulk-002', 200, { cookie: owner })
+    ).json()) as BrowsePage;
     expect(page.entries).toEqual([]);
     expect(page.cursor).toBeNull();
   });

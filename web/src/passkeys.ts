@@ -1,3 +1,4 @@
+import { apiRoutes } from '../../shared/api';
 import { b64uToBuffer, bufferToB64u } from '../../shared/base64url';
 import { postJson } from './api';
 
@@ -10,7 +11,7 @@ interface OptionsResponse {
 }
 
 export async function registerPasskey(label: string): Promise<void> {
-  const { options } = await postJson<OptionsResponse>('/api/admin/passkey/register/options');
+  const { options } = await postJson<OptionsResponse>(apiRoutes.accountPasskeyChallenges);
   const publicKey = {
     ...options,
     challenge: b64uToBuffer(String(options.challenge)),
@@ -28,7 +29,7 @@ export async function registerPasskey(label: string): Promise<void> {
   if (!credential) throw new Error('未创建通行密钥');
   const response = credential.response as AuthenticatorAttestationResponse;
 
-  await postJson('/api/admin/passkey/register/verify', {
+  await postJson(apiRoutes.accountPasskeyRegistrations, {
     id: credential.id,
     rawId: bufferToB64u(credential.rawId),
     label,
@@ -40,7 +41,7 @@ export async function registerPasskey(label: string): Promise<void> {
 }
 
 export async function loginWithPasskey(username: string): Promise<void> {
-  const { options } = await postJson<OptionsResponse>('/api/admin/passkey/login/options', { username });
+  const { options } = await postJson<OptionsResponse>(apiRoutes.authPasskeyChallenges, { username });
   const publicKey = {
     ...options,
     challenge: b64uToBuffer(String(options.challenge)),
@@ -54,7 +55,7 @@ export async function loginWithPasskey(username: string): Promise<void> {
   if (!credential) throw new Error('未获取通行密钥');
   const response = credential.response as AuthenticatorAssertionResponse;
 
-  await postJson('/api/admin/passkey/login/verify', {
+  await postJson(apiRoutes.authPasskeyVerifications, {
     id: credential.id,
     rawId: bufferToB64u(credential.rawId),
     response: {

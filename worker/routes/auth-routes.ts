@@ -1,4 +1,5 @@
 import { permissionsForRole } from '../../shared/access';
+import { apiRoutes, type SessionInfo } from '../../shared/api';
 import { ADMIN_ACCOUNT_ID, assertDisplayName, assertPassword, assertUsername, normalizeUsername } from '../accounts';
 import {
   assertOrigin,
@@ -25,7 +26,7 @@ import { accountPayload, inviteCodeHash } from './shared';
 export async function handleAuthRoutes(c: RouteContext): Promise<Response | null> {
   const { request, env, pathname } = c;
 
-  if (pathname === '/api/admin/login') {
+  if (pathname === apiRoutes.sessions) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:${c.ip}`, ...LOGIN_LIMIT });
@@ -67,7 +68,7 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
     );
   }
 
-  if (pathname === '/api/join') {
+  if (pathname === apiRoutes.accounts) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `join:${c.ip}`, ...JOIN_LIMIT });
@@ -95,22 +96,22 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
     );
   }
 
-  if (pathname === '/api/admin/logout') {
-    requireMethod(request, ['POST']);
+  if (pathname === apiRoutes.currentSession) {
+    requireMethod(request, ['DELETE']);
     assertOrigin(request, env);
     await revokeSession(request, env);
     return json({ ok: true }, { headers: { 'set-cookie': serializeCookie(SESSION_COOKIE, '', { maxAge: 0 }) } });
   }
 
-  if (pathname === '/api/admin/session') {
+  if (pathname === apiRoutes.session) {
     requireMethod(request, ['GET']);
     await enforceLimit(env, { binding: env.RL_LIST, key: `session:${c.ip}`, ...LIST_LIMIT });
     const session = await getSession(request, env);
-    if (!session) return json({ authenticated: false });
+    if (!session) return json<SessionInfo>({ authenticated: false });
     const { account, exp } = session;
     const permissions = permissionsForRole(account.role);
     const credentials = await listCredentials(env, account.id);
-    return json({
+    return json<SessionInfo>({
       authenticated: true,
       ...accountPayload(account),
       permissions,
@@ -119,8 +120,8 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
     });
   }
 
-  if (pathname === '/api/admin/password') {
-    requireMethod(request, ['POST']);
+  if (pathname === apiRoutes.accountPassword) {
+    requireMethod(request, ['PUT']);
     assertOrigin(request, env);
     const session = await requireSession(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `password:${c.ip}`, ...LOGIN_LIMIT });
@@ -137,7 +138,7 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
     return json({ ok: true });
   }
 
-  if (pathname === '/api/admin/profile') {
+  if (pathname === apiRoutes.account) {
     requireMethod(request, ['PUT']);
     assertOrigin(request, env);
     const session = await requireSession(request, env);
@@ -147,8 +148,8 @@ export async function handleAuthRoutes(c: RouteContext): Promise<Response | null
     return json(accountPayload((await driveState(env).getAccount(session.account.id))!));
   }
 
-  if (pathname === '/api/admin/sessions/revoke-others') {
-    requireMethod(request, ['POST']);
+  if (pathname === apiRoutes.accountSessions) {
+    requireMethod(request, ['DELETE']);
     assertOrigin(request, env);
     const session = await requireSession(request, env);
     await driveState(env).revokeAccountSessions(session.account.id, session.id);

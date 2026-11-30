@@ -23,11 +23,11 @@ describe('multipart lifecycle', () => {
 
   async function publishOne(sourceName: string, destinationName: string): Promise<JobView> {
     await drive.uploadPrivateAt(owner, 'r2', '', sourceName, `content of ${sourceName}`);
-    const listing = await (await drive.request('/api/private/list?path=r2', 200, { cookie: owner })).json();
+    const listing = await (await drive.request('/api/v1/private/entries?path=r2', 200, { cookie: owner })).json();
     const file = listing.entries.find((entry: { name: string }) => entry.name === sourceName);
     expect(file?.version).toBeTruthy();
     return (await (
-      await drive.request('/api/publish', 202, {
+      await drive.request('/api/v1/publish-jobs', 202, {
         method: 'POST',
         cookie: owner,
         data: { source: `r2/${sourceName}`, version: file.version, folder: 'r2', name: destinationName },
@@ -41,7 +41,7 @@ describe('multipart lifecycle', () => {
 
     await drive.suspendPublishQueue();
     await drive.patchPublishJob(job.id, { status: 'failed', error: 'COPY_FAILED', uploadId: 'retry-multipart', copied: 0 });
-    await drive.request('/api/publish/retry', 200, { method: 'POST', cookie: owner, data: { id: job.id } });
+    await drive.request(`/api/v1/publish-jobs/${encodeURIComponent(job.id)}/retries`, 200, { method: 'POST', cookie: owner });
 
     expect(await drive.publishJob(job.id)).toMatchObject({ status: 'queued', error: null, uploadId: null });
     expect(await drive.pendingMultipartAborts()).toEqual([
@@ -137,14 +137,14 @@ describe('multipart lifecycle', () => {
   it('aborts the multipart and closes the session when completion hits the quota', async () => {
     const bytes = Buffer.alloc(64, 0x62);
     const started = await (
-      await drive.request(`${PRIVATE_UPLOAD_ROUTE}/init`, 200, {
+      await drive.request(PRIVATE_UPLOAD_ROUTE, 200, {
         method: 'POST',
         cookie: owner,
         data: { path: 'r2', name: 'quota.txt', size: bytes.length },
       })
     ).json();
     const part = await (
-      await drive.request(`${PRIVATE_UPLOAD_ROUTE}/part?part=1&token=${started.token}`, 200, {
+      await drive.request(`${PRIVATE_UPLOAD_ROUTE}/${encodeURIComponent(started.token)}/parts/1`, 200, {
         method: 'PUT',
         cookie: owner,
         data: bytes,
@@ -153,12 +153,12 @@ describe('multipart lifecycle', () => {
     const { uploadId } = await (await drive.request(`/__test/upload-provider-id?id=${started.token}`, 200)).json();
     const provider = drive.privateBucket.resumeMultipartUpload('uploads/admin/quota.txt', uploadId);
 
-    await drive.request('/api/admin/accounts/owner/quota', 200, {
-      method: 'POST',
+    await drive.request('/api/v1/admin/accounts/owner/quota', 200, {
+      method: 'PUT',
       cookie: owner,
       data: { quotaBytes: 0 },
     });
-    const response = await drive.request(`${PRIVATE_UPLOAD_ROUTE}/complete?token=${started.token}`, 409, {
+    const response = await drive.request(`${PRIVATE_UPLOAD_ROUTE}/${encodeURIComponent(started.token)}/completion`, 409, {
       method: 'POST',
       cookie: owner,
       data: { parts: [part] },
@@ -169,8 +169,8 @@ describe('multipart lifecycle', () => {
     // leaving billable parts behind for a retry that can only 409 again.
     await expect(provider.uploadPart(2, new Uint8Array([1]))).rejects.toThrow();
     expect(await drive.uploadSessionRow(started.token)).toBeNull();
-    await drive.request('/api/admin/accounts/owner/quota', 200, {
-      method: 'POST',
+    await drive.request('/api/v1/admin/accounts/owner/quota', 200, {
+      method: 'PUT',
       cookie: owner,
       data: { quotaBytes: 1_000_000_000 },
     });
@@ -189,7 +189,7 @@ describe('multipart lifecycle', () => {
       status: 'active',
       target,
     });
-    await drive.request(`/api/admin/storage/backends/${backend.id}`, 409, { method: 'DELETE', cookie: owner });
+    await drive.request(`/api/v1/admin/storage/backends/${backend.id}`, 409, { method: 'DELETE', cookie: owner });
 
     await drive.seedUploadSession({
       id: 'session-active',
@@ -199,7 +199,7 @@ describe('multipart lifecycle', () => {
       status: 'active',
       target,
     });
-    await drive.request(`/api/admin/storage/backends/${backend.id}`, 200, { method: 'DELETE', cookie: owner });
+    await drive.request(`/api/v1/admin/storage/backends/${backend.id}`, 200, { method: 'DELETE', cookie: owner });
   });
 
   it('gives up on an abort that can never succeed and hands it to the publish queue', async () => {

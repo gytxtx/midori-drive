@@ -235,7 +235,7 @@ export async function serveObject(
 
 /**
  * Hard cap on LIST pages per `dirStats` call (1000 objects per page). The
- * anonymous public `/api/size` path lowers this, because its cache keys are
+ * anonymous public `/api/v1/public/statistics` path lowers this, because its cache keys are
  * split by `path`, so every new directory would otherwise be a fresh full scan.
  */
 export const DIR_STATS_MAX_PAGES = 20;

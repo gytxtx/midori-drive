@@ -4,7 +4,7 @@ import { useAccountScope } from '../account-scope';
 import { postJson } from '../api';
 import { errorMessage, moveErrorMessages } from '../errors';
 import type { FileEntry } from '../types';
-import { joinPath, withAccount } from '../util';
+import { driveApi, joinPath, withAccount } from '../util';
 import FolderPicker from './FolderPicker';
 
 export default function MoveDialog({
@@ -29,7 +29,7 @@ export default function MoveDialog({
     setBusy(true);
     setError('');
     try {
-      await postJson(withAccount('/api/private/move', accountId), {
+      await postJson(withAccount(driveApi('private', 'moves'), accountId), {
         folder,
         files: files.map((file) => ({
           path: joinPath(path, file.name),

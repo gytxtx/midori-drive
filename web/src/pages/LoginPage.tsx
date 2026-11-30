@@ -20,7 +20,7 @@ import {
 } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { postJson } from '../api';
+import { accountApi } from '../api';
 import LoadingState from '../components/ui/LoadingState';
 import { useConfig } from '../config';
 import { errorMessage } from '../errors';
@@ -52,7 +52,7 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await postJson<{ mustChangePassword?: boolean }>('/api/admin/login', { username, password });
+      const result = await accountApi.login(username, password);
       setPassword('');
       await refresh();
       navigate(result.mustChangePassword ? '/account?force=1' : target, { replace: true });

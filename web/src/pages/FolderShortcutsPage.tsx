@@ -6,7 +6,7 @@ import StarRoundedIcon from '@mui/icons-material/StarRounded';
 import { Button, IconButton, Link, List, ListItem, Stack, Tooltip, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
-import { api, postJson } from '../api';
+import { shortcutsApi } from '../api';
 import EmptyState from '../components/ui/EmptyState';
 import ErrorAlert from '../components/ui/ErrorAlert';
 import LoadingState from '../components/ui/LoadingState';
@@ -26,7 +26,7 @@ export default function FolderShortcutsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<FolderShortcuts>('/api/folder-shortcuts', { signal: controller.signal }).then(
+    shortcutsApi.list(controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) setFolders(value);
       },
@@ -41,7 +41,8 @@ export default function FolderShortcutsPage() {
     setBusy(true);
     setFailure(undefined);
     try {
-      await postJson('/api/folder-shortcuts', { action, ...folder });
+      if (action === 'unfavorite') await shortcutsApi.unfavorite(folder);
+      else await shortcutsApi.clearRecent();
       setFolders(
         (current) =>
           current &&

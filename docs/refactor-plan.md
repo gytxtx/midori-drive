@@ -42,8 +42,8 @@
 
 重构没有改变以下契约：
 
-- 路由 first-match-wins 顺序；`/api/share/` 在 `/api/shares` 前；具体 passkey 路由在通用 `DELETE /api/admin/passkey/:id` 前。
-- 私有门禁：未登录访问未知私有路径返回 401；`privateReadRoutes` / `privateWriteRoutes` 集合。
+- HTTP 端点由 `shared/api.ts` 统一构建；路由 first-match-wins，同一资源的不同方法在处理器内分支。
+- 私有门禁：未登录访问未知私有路径返回 401；`privateReadPaths` 与 `bypassesPrivateReadGate()` 按新资源路径判定。
 - 错误 `{ error, message }` 形状；`json()` 的 `no-store`；公开统计的 `public, max-age=600`。
 - 三种游标格式（私有明文 JSON、HMAC 浏览游标、数字 `before`）。
 - 上传 token 字段、6 小时 TTL、`.versions/<uuid>` 避让、25 MiB 分片 / 10,000 片。

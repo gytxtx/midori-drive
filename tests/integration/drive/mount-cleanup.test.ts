@@ -23,11 +23,11 @@ describe('private mount cleanup and quota accounting', () => {
   });
 
   const privateSize = async (): Promise<Stats> =>
-    (await (await drive.request('/api/private/size?path=', 200, { cookie: owner })).json()) as Stats;
+    (await (await drive.request('/api/v1/private/statistics?path=', 200, { cookie: owner })).json()) as Stats;
 
   const setQuota = async (quotaBytes: number) => {
-    await drive.request('/api/admin/accounts/owner/quota', 200, {
-      method: 'POST',
+    await drive.request('/api/v1/admin/accounts/owner/quota', 200, {
+      method: 'PUT',
       cookie: owner,
       data: { quotaBytes },
     });
@@ -48,16 +48,15 @@ describe('private mount cleanup and quota accounting', () => {
     // until the mount is unmounted. Before the fix unmount only deleted the
     // mounts row, leaving an `invalid` share that deleteBackend() could no
     // longer reach.
-    await drive.request('/api/private/file', 200, {
+    await drive.request('/api/v1/private/entries?path=shared%2Fkept.txt', 200, {
       method: 'DELETE',
       cookie: owner,
-      data: { path: 'shared/kept.txt' },
     });
 
-    const unmounted = await drive.request('/api/admin/storage/mounts/shared-mount', 200, { method: 'DELETE', cookie: owner });
+    const unmounted = await drive.request('/api/v1/admin/storage/mounts/shared-mount', 200, { method: 'DELETE', cookie: owner });
     expect(await unmounted.json()).toEqual({ ok: true, disabled: false });
 
-    const { shares } = (await (await drive.request('/api/shares', 200, { cookie: owner })).json()) as { shares: ShareView[] };
+    const { shares } = (await (await drive.request('/api/v1/shares', 200, { cookie: owner })).json()) as { shares: ShareView[] };
     expect(shares.find((share) => share.id === shareId)).toBeUndefined();
 
     const snapshot = await drive.storageSnapshot(owner);
@@ -78,11 +77,11 @@ describe('private mount cleanup and quota accounting', () => {
     // Unmounting keeps the catalog rows but hides them from listMounts(). The
     // root total must still count them, otherwise the sidebar shows 0 while
     // complete() has only 4 of 10 bytes left.
-    const unmounted = await drive.request(`/api/admin/storage/mounts/${privateMountId}`, 200, { method: 'DELETE', cookie: owner });
+    const unmounted = await drive.request(`/api/v1/admin/storage/mounts/${privateMountId}`, 200, { method: 'DELETE', cookie: owner });
     expect(await unmounted.json()).toEqual({ ok: true, disabled: true });
     expect(await privateSize()).toMatchObject({ bytes: 6, files: 1 });
 
-    const rejectedAfterUnmount = await drive.request('/api/private/upload/init', 409, {
+    const rejectedAfterUnmount = await drive.request('/api/v1/private/uploads', 409, {
       method: 'POST',
       cookie: owner,
       data: { path: 'extra', name: 'more.txt', size: 6 },
@@ -91,15 +90,15 @@ describe('private mount cleanup and quota accounting', () => {
 
     // A prefix switch moves the rows to private_inactive_entries. The quota
     // base already includes that table, so the sidebar must agree again.
-    await drive.request(`/api/admin/storage/mounts/${privateMountId}/restore`, 200, { method: 'POST', cookie: owner });
-    await drive.request(`/api/admin/storage/mounts/${privateMountId}`, 200, {
+    await drive.request(`/api/v1/admin/storage/mounts/${privateMountId}/restorations`, 200, { method: 'POST', cookie: owner });
+    await drive.request(`/api/v1/admin/storage/mounts/${privateMountId}`, 200, {
       method: 'PUT',
       cookie: owner,
       data: { rootPrefix: 'uploads-v2/' },
     });
     expect(await privateSize()).toMatchObject({ bytes: 6, files: 1 });
 
-    const rejectedAfterSwitch = await drive.request('/api/private/upload/init', 409, {
+    const rejectedAfterSwitch = await drive.request('/api/v1/private/uploads', 409, {
       method: 'POST',
       cookie: owner,
       data: { path: 'extra', name: 'after-switch.txt', size: 6 },

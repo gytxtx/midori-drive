@@ -1,3 +1,4 @@
+import { apiRoutes } from '../../shared/api';
 import type { FileKind, Space } from './types';
 
 export { fileKind } from '../../shared/browse';
@@ -18,8 +19,8 @@ export function browseUrl(path: string, space: Space = 'public', accountId?: str
   return path ? `/browse/${encodePath(path)}` : '/';
 }
 
-export function driveApi(space: Space, suffix: string): string {
-  return `/api${space === 'private' ? '/private' : ''}/${suffix}`;
+export function driveApi(space: Space, resource: string): string {
+  return apiRoutes.drive(space, resource);
 }
 
 /** Appends the admin-only `account` scope, preserving any existing query string. */
@@ -34,8 +35,11 @@ export function shareUrl(id: string): string {
 }
 
 export function fileUrl(path: string, inline = false, space: Space = 'public', accountId?: string): string {
-  const route = space === 'private' ? '/api/private/file/' : '/file/';
-  return withAccount(`${route}${encodePath(path)}${inline ? '?inline=1' : ''}`, accountId);
+  return withAccount(`${apiRoutes.file(space, encodePath(path))}${inline ? '?inline=1' : ''}`, accountId);
+}
+
+export function shareContentUrl(id: string): string {
+  return `${apiRoutes.share(id)}/content`;
 }
 
 export function joinPath(base: string, name: string): string {

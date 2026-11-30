@@ -1,6 +1,6 @@
 # 小绿网盘（midori-drive）问题清单
 
-> 基于 2026-11-29 工作区整理。架构与流程见 [ARCHITECTURE.md](./ARCHITECTURE.md)，历史审查快照见 [docs/reviews/2026-11-29-full.md](./docs/reviews/2026-11-29-full.md)。
+> 问题清单基于 2026-11-29 工作区整理，验证基线更新至 2026-11-30。架构与流程见 [ARCHITECTURE.md](./ARCHITECTURE.md)，历史审查快照见 [docs/reviews/2026-11-29-full.md](./docs/reviews/2026-11-29-full.md)。
 
 严重度：
 
@@ -8,22 +8,22 @@
 - **P2**：影响可靠性、成本或主要体验，应在下一轮迭代处理。
 - **P3**：一致性、可维护性、边缘体验问题。
 
-## 验证基线（2026-11-29）
+## 验证基线（2026-11-30）
 
 | 命令 | 结果 | 备注 |
 |---|---|---|
 | `npm run check` | ✅ | worker、web、两套测试 tsconfig 均通过 |
-| `npm run lint` | ✅ | 128 条 info（多数为 `useTemplate`），不阻塞 |
-| `npm run format:check` | ✅ | 219 个文件 |
-| `npm run test:unit` | ✅ | 23 文件 / 244 用例 |
-| `npm run test:integration` | ✅ | 14 文件 / 71 用例 |
-| `npm run test:web` | ✅ | 20 文件 / 101 用例 |
-| `npx vitest run`（串联） | ✅ | 57 文件 / 416 用例 |
+| `npm run lint` | ✅ | 108 条 info（多数为 `useTemplate`），不阻塞 |
+| `npm run format:check` | ✅ | 226 个文件 |
+| `npm run test:unit` | ✅ | 247 用例 |
+| `npm run test:integration` | ✅ | 74 用例 |
+| `npm run test:web` | ✅ | 130 用例 |
+| `npx vitest run --maxWorkers=1` | ✅ | 61 文件 / 451 用例 |
 | `npm run test:backend` / `test:s3` | ✅ | 1 / 15 用例 |
 | `npm run test:webauthn` | ✅ | 注册、断言、篡改、畸形 DER、计数器重放 |
 | `npm run test:drive` | ✅ | 34 用例 |
-| `npm test` | ✅ | Vitest 57 文件 / 416 用例 + backend/S3/drive/WebAuthn 自测 |
-| `npm run build` | ✅ | 主包约 630 kB（gzip 约 199 kB），页面已拆包 |
+| Wrangler + 内置浏览器冒烟 | ✅ | 公开区、登录页、私有路由跳转、失效分享；旧端点返回 404 |
+| `npm run build` | ✅ | 主包约 636 kB（gzip 约 200 kB），页面已拆包 |
 
 ---
 
@@ -39,7 +39,7 @@
 - P2-3：新增 `web/src/errors.ts`，页面统一展示中文错误。
 - P2-5：新增每日 03:00 UTC Cron，清理过期会话/分享、30 天前任务、空收藏、过期 challenge。
 - P2-7：私有/公开/发布均检查文件-文件夹及父级冲突。
-- P2-8：新增 `ConfigProvider`，品牌（`siteName`）与上传上限从 `/api/config` 读取；不返回 `adminUsername`。
+- P2-8：新增 `ConfigProvider`，品牌（`siteName`）与上传上限从 `/api/v1/config` 读取；不返回 `adminUsername`。
 - P2-9：密码变更改为显式吊销该账号的会话；多账号下不再使用全局 `credentialVersion`。
 - P2-10：`verifyJson` 对畸形 Cookie 返回 `null`。
 - P3-1：HEIC/HEIF 不再显示破图，改为不可预览提示。
@@ -56,7 +56,7 @@
 - 有挂载引用时锁定后端连接配置；删除后端时级联清理私有索引/pending/cleanup/分享。
 - 挂载改名/卸载/删除与 `PrivateCatalog` 写队列串行。
 - 后端创建/更新把凭证加密与配置写入放入同一事务；S3 分片上传转发 `Content-Length`，可重放请求对 429/5xx 重试一次。
-- 私有 R2 挂载导入已交付：`POST /api/admin/storage/mounts/:id/import` 按页扫描并重建私有索引。
+- 私有 R2 挂载导入已交付：`POST /api/v1/admin/storage/mounts/:id/imports` 按页扫描并重建私有索引。
 
 ### 2026-11-28：v3 多账号
 
@@ -85,13 +85,13 @@
 - 批量删除上限 `MAX_BULK_ACTIONS = 100`，与移动接口一致。
 - 成员打开 `?account=` 时忽略参数并 replace 到自己的空间；管理员跨账号视图不变。
 - 卸载已无目录/inactive/pending/cleanup 行的私有挂载时复用 `deleteMountRecord()`，级联清理该挂载的分享与快捷方式；仍有数据时只置 `enabled = 0` 以便恢复。
-- 私有空间根 `/api/private/size` 的 bytes/files 改用 `accountUsage()`，与配额和账号页同源（含 inactive 索引）；folders 仍按启用挂载累加。
+- 私有空间根 `/api/v1/private/statistics` 的 bytes/files 改用 `accountUsage()`，与配额和账号页同源（含 inactive 索引）；folders 仍按启用挂载累加。
 - 私有空间根浏览游标绑定全部私有挂载的 `id/name/enabled/prefixRevision` 摘要，挂载集合变化返回 `400 BAD_CURSOR`，不会静默重复或漏项。
 - `PreviewDialog` 的网络/解析错误统一走 `errorMessage()` 中文兜底。
 - 空态统一使用 `EmptyState`（含 compact 变体）；`ConfirmDialog` busy 显示 spinner 和 `aria-busy`；管理 Dialog 和 `CopySecretDialog` 补 `aria-labelledby`/`aria-label`。
 - 密码哈希新写入 100,000 次迭代，旧哈希在成功登录后由 `createSession` 升级；管理员账号的旧版或超限哈希可通过受支持的引导哈希在登录时恢复；`make-secrets.mjs` 同步生成 100,000 次哈希；改密接口按 IP + 账号限流。
 - 分享打开次数按 IP + 分享 10 分钟内只计一次；分享列表版本校验缓存 60 秒并按账号限流。
-- 公开 `/api/size` 匿名扫描限制 5 页，登录 20 页；匿名与登录使用不同缓存键。
+- 公开 `/api/v1/public/statistics` 匿名扫描限制 5 页，登录 20 页；匿名与登录使用不同缓存键。
 - 私有目录读取在受影响账号上等待 `recover()`；`private_cleanup` 增加 `retryAt`，失败项 1 小时后重试。
 - S3 的 `head()`/`list()` 都去掉 ETag 引号；列表 revision 仍不能替代 `midoriUploadId` 做版本绑定（见 P3-1）。
 - `STORAGE_SECRET` 不匹配时返回 `503 BACKEND_SECRET_INVALID` 并提示重新录入，不再裸 500。
@@ -225,7 +225,7 @@
 | F-20 | 已修复 | PBKDF2 100,000（Workers 上限）+ 渐进 rehash；旧版或超限管理员哈希支持引导恢复 |
 | F-21 | 已修复 | 分享列表限流 + HEAD 结果缓存 60 秒 |
 | F-22 | 部分修复 | 见 P3-10：503 `BACKEND_SECRET_INVALID`，无自动重加密 |
-| F-23 | 已修复 | 匿名 `/api/size` 5 页 + 缓存键区分 audience |
+| F-23 | 已修复 | 匿名 `/api/v1/public/statistics` 5 页 + 缓存键区分 audience |
 | F-24 | 已修复 | 前端发布错误码联合类型与文案补齐 |
 | F-25 | 已修复 | 新增 `SOURCE_UNAVAILABLE`，源/目标缺失拆分 |
 | F-26 | 已修复 | 上传队列把 `SOURCE_CHANGED` 并入作废并重新 init |
@@ -243,7 +243,7 @@
 | F-38 | 已修复 | `PreviewDialog` 统一 `errorMessage()` 中文兜底 |
 | F-39 | 已修复 | `docs/testing.md` 与实际测试套件同步 |
 | F-40 | 已修复 | 私有 R2 导入已移出待办 |
-| F-41 | 已修复 | `/api/config` 不返回 `adminUsername`，文档三方一致 |
+| F-41 | 已修复 | `/api/v1/config` 不返回 `adminUsername`，文档三方一致 |
 | F-42 | 已修复 | `ARCHITECTURE.md` §3/§5.3 同步 v3 schema |
 | F-43 | 已修复 | 集成测试断言错误 code；503 `BACKEND_UNAVAILABLE` |
 | F-44 | 已修复 | README/AGENTS 改用手写 `Env` 说明 |

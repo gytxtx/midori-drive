@@ -70,7 +70,7 @@
 2. **控制面与数据面**：Worker 负责鉴权、目录索引、上传编排；文件内容尽量流式透传，不整文件缓冲到 Worker 内存。
 3. **单例状态**：`DRIVE_STATE` 和 `PUBLISH_QUEUE` 使用固定名称（`owner` / `public`），即全站共用一份索引与一条发布队列。
 4. **跨 DO 协作**：`DriveState` 提交私有目录变更和挂载改名意图；`PublishQueue` 负责公开写入、发布复制以及消费改名意图。跨 DO 调用失败时，持久化意图保证后续 alarm 能补做。
-5. **边缘缓存**：公开目录统计 `/api/size` 使用 Cache API（10 分钟）；公开文件响应 5 分钟；私有与分享响应 `no-store`。
+5. **边缘缓存**：公开目录统计 `/api/v1/public/statistics` 使用 Cache API（10 分钟）；公开文件响应 5 分钟；私有与分享响应 `no-store`。
 
 ---
 
@@ -170,96 +170,92 @@ wrangler.jsonc           Worker/Assets/R2/KV/DO/Rate Limit/Cron/路由配置
 
 ## 4. 请求路由与服务端逻辑
 
-### 4.1 私有路径重写与门禁
+### 4.1 API 命名与私有空间门禁
 
-`worker/index.ts` 在入口处根据 URL 前缀判断空间：
+HTTP 端点统一由 `shared/api.ts` 的 `apiRoutes` 构建：
+
+- 统一前缀 `/api/v1`；资源使用复数或领域名词，操作子资源使用 kebab-case。
+- 集合读取使用 GET，创建使用 POST，完整更新使用 PUT，删除使用 DELETE；查询参数用于筛选与路径定位。
+- 账号、会话、通行密钥等自助能力位于 `/api/v1/account`、`/api/v1/session(s)`、`/api/v1/auth`；`/admin` 只保留管理资源。
+- 不保留旧端点别名。响应字段沿用 `entries`、`cursor`、`shares`、`jobs`，避免与数据结构迁移耦合。
+
+`worker/index.ts` 根据 `/api/v1/private/` 前缀判断空间，不再重写 `pathname`；`?account=` 只用于解析私有目标 owner，不参与空间识别：
 
 ```ts
-const space = url.pathname.startsWith('/api/private/') ? 'private' : 'public';
-const pathname = space === 'private'
-  ? '/api/' + url.pathname.slice('/api/private/'.length)
-  : url.pathname;
+const space: Space = url.pathname.startsWith('/api/v1/private/') ? 'private' : 'public';
+const pathname = url.pathname;
 ```
-
-因此：
-
-| 浏览器请求 | 内部 `pathname` | `space` |
-|---|---|---|
-| `/api/private/list` | `/api/list` | `private` |
-| `/api/private/search` | `/api/search` | `private` |
-| `/api/private/size` | `/api/size` | `private` |
-| `/api/private/file/a.txt` | `/api/file/a.txt` | `private` |
-| `/api/list` | `/api/list` | `public` |
 
 私有空间先过一道门禁：
 
-- `privateReadRoutes`：`/api/list`、`/api/search`、`/api/size`、`/api/readme` —— 需要 `private:read`。
-- 私有文件下载 `/api/private/file/*`：解析 `?account=` 目标账号、要求 `private:read`，按目录索引定位对象键后流式返回。
-- `privateWriteRoutes`：`/api/mkdir`、`/api/file`、`/api/move`、`/api/upload/*` —— 跳过读权限，由具体处理器再要求 `private:manage` / `private:upload`。
+- `privateReadPaths`：`entries`、`search`、`statistics`、`readme` —— 需要 `private:read`。
+- 私有文件读取 `/api/v1/private/files/*`：解析 `?account=` 目标账号、要求 `private:read`，按目录索引定位对象键后流式返回。
+- `directories`、`moves`、`entries` 的 DELETE 以及全部 `uploads` 路由（含会话查询）：跳过读权限，由具体处理器要求 `private:manage` / `private:upload` 并校验 token。
 - 其余私有路径：需要 `private:read`，然后只允许已知读路由，否则 404。
 
 ### 4.2 路由表
 
 | 路径 | 方法 | 鉴权 | 限流 | 主要逻辑 |
 |---|---|---|---|---|
-| `/api/config` | GET | 无 | 无 | 站点名、密码最小长度、上传上限、分片大小；不返回 `adminUsername` |
-| `/api/list` | GET | 公开 / `private:read` | list 60/min/IP | 公开列目录或私有索引分页；`browse=1` 走服务端排序/筛选 |
-| `/api/search` | GET | 公开 / `private:read` | search 20/min/IP/空间/IP | 公开区递归扫描或私有索引递归文件名搜索，签名游标续扫 |
-| `/api/size` | GET | 公开 / `private:read` | size 60/min/IP | 公开递归统计（Cache API 10 分钟；匿名 5 页、登录 20 页）或私有 SQL 统计 |
-| `/api/readme` | GET | 公开 / `private:read` | list 60/min/IP | 读取当前目录 `README.md`（≤64 KB，私有按对象版本校验） |
-| `/file/*` | GET/HEAD | 公开 | download 20/min 或 range 120/min | 公开文件流、Range、ETag、CSP |
-| `/api/admin/login` | POST | 同源 | 5/min/IP + 10/min/用户名 | 用户名 + PBKDF2 密码，创建会话 |
-| `/api/join` | POST | 同源 | 5/min/IP | 用邀请码创建账号并登录 |
-| `/api/admin/logout` | POST | 同源 | 无 | 删除当前服务端会话并清 Cookie |
-| `/api/admin/session` | GET | 可选 | 60/min/IP | 登录态、权限、配额、通行密钥；未登录只返回 `authenticated:false` |
-| `/api/admin/password` | POST | 登录 | 5/min/IP + 10/min/账号 | 修改自己的密码，吊销其他会话 |
-| `/api/admin/profile` | PUT | 登录 | 无 | 修改显示名 |
-| `/api/admin/sessions/revoke-others` | POST | 登录 | 无 | 退出其他会话 |
-| `/api/admin/passkey/register/options` | POST | `passkeys:manage` + 同源 | 5/min/IP | 生成注册 challenge，写 Cookie 并在 DO 记录一次性 challenge |
-| `/api/admin/passkey/register/verify` | POST | `passkeys:manage` + 同源 | 无 | 校验 attestation、消费 challenge、保存公钥、清 Cookie |
-| `/api/admin/passkey/login/options` | POST | 同源 | 5/min/IP | 生成认证 challenge 并在 DO 记录 |
-| `/api/admin/passkey/login/verify` | POST | 同源 | 5/min/IP | 校验断言、消费 challenge、创建会话、清 challenge Cookie |
-| `/api/admin/passkey/:id` | DELETE | `passkeys:manage` + 同源 | 无 | 删除当前账号的通行密钥 |
-| `/api/private/list` | GET | `private:read` | list 60/min/IP | 私有目录索引分页；`browse=1` 时服务端排序/筛选，空间根游标绑定挂载集合摘要 |
-| `/api/private/search` | GET | `private:read` | search 20/min/IP | 账号目录索引内递归搜索；空间根包含可访问挂载 |
-| `/api/private/size` | GET | `private:read` | size 60/min/IP | 私有目录 SQL 统计；空间根 bytes/files 与配额同源（`accountUsage`，含 inactive），folders 按启用挂载累加；每挂载最多 20,000 行 |
-| `/api/private/readme` | GET | `private:read` | list 60/min/IP | 私有 README（按对象版本校验） |
-| `/api/private/file/*` | GET/HEAD | `private:read` | download/range | 按目录索引定位对象键并流式读取 |
-| `/api/private/mkdir` | POST | `private:manage` + 同源 | 无 | 创建显式目录（自动补隐式父目录） |
-| `/api/private/move` | POST | `private:manage` + 同源 | 无 | 批量移动/重命名（≤100），同步分享路径 |
-| `/api/private/file` | DELETE | `private:manage` + 同源 | 无 | 删除文件或空目录 |
-| `/api/private/upload/init` | POST | `private:upload` + 同源 | upload 60/min/IP | 恢复匹配的上传会话，或检查覆盖并创建 multipart |
-| `/api/private/upload/session` | GET | 会话 ID + `private:upload` | 无 | 查询已确认分片及完成状态 |
-| `/api/private/upload/part` | PUT | upload token + `private:upload` + 同源 | 无（token/claim 保护） | 上传 25 MiB 分片 |
-| `/api/private/upload/complete` | POST | upload token + `private:upload` + 同源 | 无 | 完成 multipart，写入私有目录索引 |
-| `/api/private/upload/abort` | POST | upload token（允许过期）+ `private:upload` + 同源 | 无 | 中止 multipart |
-| `/api/shares` | GET/POST/DELETE | `shares:manage` + 写操作同源 | 列表 60/min/账号 | 分享列表（版本 HEAD 结果缓存 60 秒）/ 创建 / 撤销 |
-| `/api/share/:id` | GET | 可选分享密码 Cookie | list 60/min/IP | 分享元数据 + 打开次数 |
-| `/api/share/:id/unlock` | POST | 同源 | 20/min/IP + 5/min/IP/链接 | 校验分享密码，签发路径受限 Cookie |
-| `/api/share/:id/file` | GET/HEAD | 可选分享密码 Cookie | download/range | 按分享绑定的版本流式读取 |
-| `/api/publish` | GET/POST | `publish:manage` + 写操作同源 | 无 | 发布任务列表 / 入队 |
-| `/api/publish/retry` | POST | `publish:manage` + 同源 | 无 | 仅允许 `COPY_FAILED` 重试 |
-| `/api/folder-shortcuts` | GET/POST | `shortcuts:manage` + 写操作同源 | 无 | 收藏、最近目录、清除最近 |
-| `/api/admin/accounts` | GET | `accounts:manage` | 无 | 账号列表、用量、容量限额和邀请列表 |
-| `/api/admin/accounts/:id` | GET | `accounts:manage` | 无 | 单个账号、用量和容量限额 |
-| `/api/admin/accounts/:id/disable` | POST | `accounts:manage` + 同源 | 无 | 禁用并吊销会话 |
-| `/api/admin/accounts/:id/enable` | POST | `accounts:manage` + 同源 | 无 | 重新启用 |
-| `/api/admin/accounts/:id/reset-password` | POST | `accounts:manage` + 同源 | 无 | 生成一次性临时密码并吊销会话 |
-| `/api/admin/accounts/:id/role` | POST | `accounts:manage` + 同源 | 无 | 调整角色（含最后管理员保护） |
-| `/api/admin/accounts/:id/quota` | POST | `accounts:manage` + 同源 | 无 | 保存 `{ quotaBytes }`，`null` 为不限额 |
-| `/api/admin/accounts/:id/clear-passkeys` | POST | `accounts:manage` + 同源 | 无 | 清除该账号全部通行密钥 |
-| `/api/admin/invites` | GET/POST | `accounts:manage` + 写操作同源 | 无 | 邀请列表 / 创建邀请（固定 7 天） |
-| `/api/admin/invites/:id` | DELETE | `accounts:manage` + 同源 | 无 | 撤销邀请 |
-| `/api/admin/storage` | GET | `storage:manage` | 无 | 后端与挂载快照（含 `mountCount`，不含密钥） |
-| `/api/admin/storage/backends` | POST | `storage:manage` + 同源 | 无 | 同事务写入后端配置、加密凭证和可选挂载 |
-| `/api/admin/storage/backends/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 更新/删除后端；有挂载时锁定连接配置；删除要求挂载全部卸载且无未过期 active 上传会话，并级联清理私有索引与分享 |
-| `/api/admin/storage/backends/:id/test` | POST | `storage:manage` + 同源 | 无 | 列一次桶根验证连通性 |
-| `/api/admin/storage/mounts` | POST | `storage:manage` + 同源 | 无 | 创建挂载并校验空间/根前缀 |
-| `/api/admin/storage/mounts/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 改名、只读设置、切换根前缀及卸载，均与私有写队列串行 |
-| `/api/admin/storage/mounts/:id/restore` | POST | `storage:manage` + 同源 | 无 | 恢复已卸载挂载 |
-| `/api/admin/storage/mounts/:id/import` | POST | `storage:manage` + 同源 | 无 | 为启用的私有 R2 挂载按页导入已有对象（`accountId` + 可选 `cursor`） |
+| `/api/v1/config` | GET | 无 | 无 | 站点名、密码最小长度、上传上限、分片大小；不返回 `adminUsername` |
+| `/api/v1/{space}/entries` | GET | 公开 / `private:read` | list 60/min/IP | 列目录或私有索引分页；`browse=1` 走服务端排序/筛选 |
+| `/api/v1/{space}/entries` | DELETE | `{space}:manage` + 同源 | 无 | 按查询参数 `path` 删除文件或空目录；目录需 `type=folder` |
+| `/api/v1/{space}/search` | GET | 公开 / `private:read` | search 20/min/IP | 公开区递归扫描或私有索引递归文件名搜索，签名游标续扫 |
+| `/api/v1/{space}/statistics` | GET | 公开 / `private:read` | size 60/min/IP | 公开递归统计（Cache API 10 分钟；匿名 5 页、登录 20 页）或私有 SQL 统计 |
+| `/api/v1/{space}/readme` | GET | 公开 / `private:read` | list 60/min/IP | 读取当前目录 `README.md`（≤64 KB，私有按对象版本校验） |
+| `/api/v1/public/files/*` | GET/HEAD | 公开 | download 20/min 或 range 120/min | 公开文件流、Range、ETag、CSP |
+| `/api/v1/private/files/*` | GET/HEAD | `private:read` | download/range | 按目录索引定位对象键并流式读取 |
+| `/api/v1/sessions` | POST | 同源 | 5/min/IP + 10/min/用户名 | 用户名 + PBKDF2 密码，创建会话 |
+| `/api/v1/accounts` | POST | 同源 | 5/min/IP | 用邀请码创建账号并登录 |
+| `/api/v1/sessions/current` | DELETE | 登录 + 同源 | 无 | 删除当前服务端会话并清 Cookie |
+| `/api/v1/session` | GET | 可选 | 60/min/IP | 登录态、权限、配额、通行密钥；未登录只返回 `authenticated:false` |
+| `/api/v1/account/password` | PUT | 登录 + 同源 | 5/min/IP + 10/min/账号 | 修改自己的密码，吊销其他会话 |
+| `/api/v1/account` | PUT | 登录 + 同源 | 无 | 修改显示名 |
+| `/api/v1/account/sessions` | DELETE | 登录 + 同源 | 无 | 退出其他会话 |
+| `/api/v1/account/passkeys/challenges` | POST | `passkeys:manage` + 同源 | 5/min/IP | 生成注册 challenge，写 Cookie 并在 DO 记录一次性 challenge |
+| `/api/v1/account/passkeys/registrations` | POST | `passkeys:manage` + 同源 | 无 | 校验 attestation、消费 challenge、保存公钥、清 Cookie |
+| `/api/v1/auth/passkeys/challenges` | POST | 同源 | 5/min/IP | 生成认证 challenge 并在 DO 记录 |
+| `/api/v1/auth/passkeys/verifications` | POST | 同源 | 5/min/IP | 校验断言、消费 challenge、创建会话、清 challenge Cookie |
+| `/api/v1/account/passkeys/:id` | DELETE | `passkeys:manage` + 同源 | 无 | 删除当前账号的通行密钥 |
+| `/api/v1/private/entries` | GET | `private:read` | list 60/min/IP | 私有目录索引分页；`browse=1` 时服务端排序/筛选，空间根游标绑定挂载集合摘要 |
+| `/api/v1/private/search` | GET | `private:read` | search 20/min/IP | 账号目录索引内递归搜索；空间根包含可访问挂载 |
+| `/api/v1/private/statistics` | GET | `private:read` | size 60/min/IP | 空间根 bytes/files 与配额同源（`accountUsage`，含 inactive），folders 按启用挂载累加；每挂载最多 20,000 行 |
+| `/api/v1/private/readme` | GET | `private:read` | list 60/min/IP | 私有 README（按对象版本校验） |
+| `/api/v1/private/directories` | POST | `private:manage` + 同源 | 无 | 创建显式目录（自动补隐式父目录） |
+| `/api/v1/private/moves` | POST | `private:manage` + 同源 | 无 | 批量移动/重命名（≤100），同步分享路径 |
+| `/api/v1/{space}/uploads` | POST | `{space}:upload` + 同源 | upload 60/min/IP | 恢复匹配的上传会话，或检查覆盖并创建 multipart |
+| `/api/v1/{space}/uploads/{token}` | GET/DELETE | `{space}:upload`；DELETE 同源 | 无 | 查询已确认分片及完成状态 / 中止 multipart |
+| `/api/v1/{space}/uploads/{token}/parts/{partNumber}` | PUT | upload token + `{space}:upload` + 同源 | 无（token/claim 保护） | 上传 25 MiB 分片 |
+| `/api/v1/{space}/uploads/{token}/completion` | POST | upload token + `{space}:upload` + 同源 | 无 | 完成 multipart，写入对应空间索引/元数据 |
+| `/api/v1/shares` | GET/POST | `shares:manage` + 写操作同源 | 列表 60/min/账号 | 分享列表（版本 HEAD 结果缓存 60 秒）/ 创建 |
+| `/api/v1/shares/:id` | GET/DELETE | owner/admin；DELETE 同源 | GET list 60/min/IP | 分享元数据 + 打开次数 / 撤销 |
+| `/api/v1/shares/:id/unlock` | POST | 同源 | 20/min/IP + 5/min/IP/链接 | 校验分享密码，签发路径受限 Cookie |
+| `/api/v1/shares/:id/content` | GET/HEAD | 可选分享密码 Cookie | download/range | 按分享绑定的版本流式读取 |
+| `/api/v1/publish-jobs` | GET/POST | `publish:manage` + 写操作同源 | 无 | 发布任务列表 / 入队 |
+| `/api/v1/publish-jobs/:id/retries` | POST | `publish:manage` + 同源 | 无 | 仅允许 `COPY_FAILED` 重试 |
+| `/api/v1/folder-shortcuts` | GET | `shortcuts:manage` | 无 | 收藏与最近目录列表 |
+| `/api/v1/folder-shortcuts/favorites` | PUT/DELETE | `shortcuts:manage` + 同源 | 无 | 收藏 / 取消收藏目录 |
+| `/api/v1/folder-shortcuts/visits` | POST | `shortcuts:manage` + 同源 | 无 | 记录最近目录 |
+| `/api/v1/folder-shortcuts/visits` | DELETE | `shortcuts:manage` + 同源 | 无 | 清除最近目录 |
+| `/api/v1/admin/accounts` | GET | `accounts:manage` | 无 | 账号列表、用量、容量限额；不混合邀请集合 |
+| `/api/v1/admin/accounts/:id` | GET | `accounts:manage` | 无 | 单个账号、用量和容量限额 |
+| `/api/v1/admin/accounts/:id/status` | PUT | `accounts:manage` + 同源 | 无 | 禁用/启用账号；禁用会吊销会话 |
+| `/api/v1/admin/accounts/:id/role` | PUT | `accounts:manage` + 同源 | 无 | 调整角色（含最后管理员保护） |
+| `/api/v1/admin/accounts/:id/password-resets` | POST | `accounts:manage` + 同源 | 无 | 生成一次性临时密码并吊销会话 |
+| `/api/v1/admin/accounts/:id/quota` | PUT | `accounts:manage` + 同源 | 无 | 保存 `{ quotaBytes }`，`null` 为不限额 |
+| `/api/v1/admin/accounts/:id/passkeys` | DELETE | `accounts:manage` + 同源 | 无 | 清除该账号全部通行密钥 |
+| `/api/v1/admin/invites` | GET/POST | `accounts:manage` + 写操作同源 | 无 | 邀请列表 / 创建邀请（固定 7 天） |
+| `/api/v1/admin/invites/:id` | DELETE | `accounts:manage` + 同源 | 无 | 撤销邀请 |
+| `/api/v1/admin/storage` | GET | `storage:manage` | 无 | 后端与挂载快照（含 `mountCount`，不含密钥） |
+| `/api/v1/admin/storage/backends` | POST | `storage:manage` + 同源 | 无 | 同事务写入后端配置、加密凭证和可选挂载 |
+| `/api/v1/admin/storage/backends/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 更新/删除后端；有挂载时锁定连接配置；删除要求挂载全部卸载且无未过期 active 上传会话，并级联清理私有索引与分享 |
+| `/api/v1/admin/storage/backends/:id/tests` | POST | `storage:manage` + 同源 | 无 | 列一次桶根验证连通性 |
+| `/api/v1/admin/storage/mounts` | POST | `storage:manage` + 同源 | 无 | 创建挂载并校验空间/根前缀 |
+| `/api/v1/admin/storage/mounts/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 改名、只读设置、切换根前缀及卸载，均与私有写队列串行 |
+| `/api/v1/admin/storage/mounts/:id/restorations` | POST | `storage:manage` + 同源 | 无 | 恢复已卸载挂载 |
+| `/api/v1/admin/storage/mounts/:id/imports` | POST | `storage:manage` + 同源 | 无 | 为启用的私有 R2 挂载按页导入已有对象（`accountId` + 可选 `cursor`） |
 
-> `/api/private/*` 在路由表中按重写后的内部路径列出；请求实际带 `/private` 前缀，以便入口门禁识别空间。
+> `{space}` 取 `public` 或 `private`。上传 token 放在路径中，不再作为查询参数；删除目录项时文件路径与 `type` 放在查询参数中。
 
 ### 4.3 公共约定
 
@@ -388,7 +384,7 @@ queue_meta(key PK, value)
 |---|---|---|
 | `md_session` | 登录会话 | `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=7d` |
 | `md_chal` | WebAuthn challenge | 同上，`Max-Age=300` |
-| `md_share_<id>` | 分享密码通过凭证 | `HttpOnly; Secure; SameSite=Lax; Path=/api/share/<id>` |
+| `md_share_<id>` | 分享密码通过凭证 | `HttpOnly; Secure; SameSite=Lax; Path=/api/v1/shares/<id>` |
 | URL `token` | 上传会话 | 应用会话 UUID，绑定账号、目标 owner、空间和上传目标，6 小时 |
 
 登录会话 token 绑定服务端 `sessions.id` 和账号 ID，可由服务端吊销。分享 Cookie 绑定分享 ID 与过期时间。上传会话的存储端 ID 和对象键由 Durable Object 保存，升级前签发的上传 token 仍可使用到期。
@@ -407,7 +403,7 @@ queue_meta(key PK, value)
 10. **挂载改名必须是二进制前缀匹配**：不能用 `LIKE`（大小写不敏感且 `_`/`%` 是通配符），并要处理根行的 `path/parent/name`。
 11. **改名意图持久化**：`DriveState` 提交改名时同时写 `mount_rename_pending`；`PublishQueue` 必须消费后才删除意图，跨 DO 调用丢失不会永久遗留旧路径。
 12. **凭证 ID 原子唯一**：WebAuthn 凭据 ID 由客户端提供，`DRIVE_STATE.webauthn_credentials.id` 全局主键配合冲突插入保证不会被其他账号覆盖。
-13. **用量口径一致**：配额检查、账号页和私有空间根的 `/api/private/size` 都基于 `accountUsage()`（`private_entries ∪ private_inactive_entries`）；只统计启用挂载会低估卸载/切前缀后的用量。
+13. **用量口径一致**：配额检查、账号页和私有空间根的 `/api/v1/private/statistics` 都基于 `accountUsage()`（`private_entries ∪ private_inactive_entries`）；只统计启用挂载会低估卸载/切前缀后的用量。
 14. **根游标绑定挂载集合**：私有空间根的浏览游标绑定全部私有挂载的 `id/name/enabled/prefixRevision` 摘要；挂载增删、启停或改前缀后旧游标返回 `400 BAD_CURSOR`，不得静默续页。
 
 ---
@@ -417,12 +413,12 @@ queue_meta(key PK, value)
 ### 6.1 匿名浏览 / 预览 / 下载
 
 ```text
-浏览器 → /api/list?path=... → 公开挂载 list(prefix, delimiter='/', limit=500)
+浏览器 → /api/v1/public/entries?path=... → 公开挂载 list(prefix, delimiter='/', limit=500)
        → 文件夹前缀 + 文件对象 → JSON（cursor 分页）
-浏览器 → /api/size?path=... → list 递归（登录 20 页 ×1000；匿名 5 页）
+浏览器 → /api/v1/public/statistics?path=... → list 递归（登录 20 页 ×1000；匿名 5 页）
        → Cache API（10 分钟）→ { bytes, files, folders, complete }
-浏览器 → /api/readme?path=... → 读取 <path>/README.md（≤64 KB）
-浏览器 → /file/<path> → backend.head + get
+浏览器 → /api/v1/public/readme?path=... → 读取 <path>/README.md（≤64 KB）
+浏览器 → /api/v1/public/files/<path> → backend.head + get
        → Range → 206；否则 200；ETag/If-None-Match → 304
        → Content-Disposition attachment（除非 ?inline=1 且类型安全）
 ```
@@ -438,7 +434,7 @@ queue_meta(key PK, value)
 **密码登录**
 
 ```text
-POST /api/admin/login
+POST /api/v1/sessions
   → 同源校验 + 按 IP / 按用户名限流
   → 按用户名查 accounts
   → PBKDF2-SHA256 与该账号 password_hash 比对，并检查 status = 'active'
@@ -449,7 +445,7 @@ POST /api/admin/login
 
 - 新哈希使用 100,000 次迭代（Workers Web Crypto 上限）；`parseHash` 从存储字符串读取迭代次数，旧哈希继续可用。管理员账号的哈希迭代数不是当前值时，可使用受支持的 `ADMIN_PASSWORD_HASH` 在登录成功后迁移并升级；其他账号不使用引导凭据。
 - 升级只在登录成功且后续检查通过时落库；不保存明文，也不因失败登录改写凭据。
-- 临时密码登录后，`must_change_password = 1`；`requireSession()` 在服务端强制门禁（`requirePermission()` 也经过它），只放行 `/api/admin/password`、`/api/admin/session`、`/api/admin/logout`、`/api/admin/profile`、`/api/admin/sessions/revoke-others`，其他接口返回 `403 PASSWORD_CHANGE_REQUIRED`。前端跳转 `/account?force=1` 只是提示，不是唯一防线。
+- 临时密码登录后，`must_change_password = 1`；`requireSession()` 在服务端强制门禁（`requirePermission()` 也经过它），只放行 `/api/v1/account/password`、`/api/v1/session`、`/api/v1/sessions/current`、`/api/v1/account`、`/api/v1/account/sessions`，其他接口返回 `403 PASSWORD_CHANGE_REQUIRED`。前端跳转 `/account?force=1` 只是提示，不是唯一防线。
 
 **通行密钥**
 
@@ -492,7 +488,7 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 
 ```text
 1. init
-   前端 → POST /api/upload/init { path, name, size, lastModified, contentType, overwrite }
+   前端 → POST /api/v1/{space}/uploads { path, name, size, lastModified, contentType, overwrite }
    服务端：
      - 按操作者、目标 owner、挂载及其前缀修订、路径、大小和修改时间查找现有会话
      - 校验大小 (0, 244 GiB]、对象名、父路径
@@ -505,12 +501,12 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
      - 持久化上传会话，返回应用会话 ID 和已确认分片
 
 2. part
-   前端 → PUT /api/upload/part?token=...&part=N
+   前端 → PUT /api/v1/{space}/uploads/{token}/parts/{partNumber}
    服务端：校验会话、账号、分片号和预期分片长度
         → 获取分片有期限的独占权 → 流式上传 → 持久化存储端确认的 ETag
 
 3. complete
-   前端 → POST /api/upload/complete?token=...
+   前端 → POST /api/v1/{space}/uploads/{token}/completion
    服务端：排除在途分片和取消操作，读取并校验服务端确认的完整分片列表
    公开：PublishQueue.completeUpload(key, uploadId, parts, expectedVersion, writeId)
         → 串行化 + 重新检查目标版本
@@ -521,7 +517,7 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
         → 配额不足时先 abort multipart，再返回 QUOTA_EXCEEDED
 
 4. abort
-   前端取消 → POST /api/upload/abort?token=...
+   前端取消 → DELETE /api/v1/{space}/uploads/{token}
    如仍有分片或完成操作在途，标记为待清理
    Cron 分批终止过期或待清理的 multipart；连续失败达到上限后把 multipart 交给 PUBLISH_QUEUE 的 multipart_aborts 继续重试
 ```
@@ -555,7 +551,7 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 | 删除文件 | `private_pending(writeId=null)` → 对象删除 → 删索引 |
 | 删除目录 | 仅当没有直接子项；删索引并清理空隐式父目录 |
 
-- **用量统计**：空间根 `/api/private/size` 的 bytes/files 复用 `accountUsage()`（与配额、账号页同源，含 `private_inactive_entries`）；folders 仍按各启用挂载的索引累加，因此卸载或切前缀后进度条不会突然变空。
+- **用量统计**：空间根 `/api/v1/private/statistics` 的 bytes/files 复用 `accountUsage()`（与配额、账号页同源，含 `private_inactive_entries`）；folders 仍按各启用挂载的索引累加，因此卸载或切前缀后进度条不会突然变空。
 - **游标绑定**：私有浏览游标在目录内绑定单个挂载的 `id + prefixRevision`；在空间根绑定全部私有挂载的 `id/name/enabled/prefixRevision` 摘要。挂载集合变化时返回 `400 BAD_CURSOR`，避免续页重复或漏项。
 
 移动的语义：
@@ -568,22 +564,22 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 ### 6.5 分享
 
 ```text
-创建：POST /api/shares { path, version, days, password? }
+创建：POST /api/v1/shares { path, version, days, password? }
   → 校验私有索引版本 + 后端 head 版本
   → 生成 UUID；密码 proof = HMAC(SESSION_SECRET, ['share-password', id, password])
   → 写入 shares（objectKey/version/createdBy/expiresAt/passwordProof）
 
-打开：GET /api/share/:id
+打开：GET /api/v1/shares/:id
   → getShare() 用 JOIN 同时校验 path/objectKey/version 仍然一致
   → 检查 revoked/expiresAt
   → 有密码则校验 md_share_<id> Cookie
   → 返回元数据；views + 1（同 IP + 同分享 10 分钟内只计一次）
 
-文件：GET /api/share/:id/file
+文件：GET /api/v1/shares/:id/content
   → 同样的活动性检查
   → serveObject(backend, objectKey, path, 'private', share.version)
 
-解锁：POST /api/share/:id/unlock
+解锁：POST /api/v1/shares/:id/unlock
   → 限流 20/min/IP + 5/min/IP/链接
   → timingSafeEqual 比对 HMAC proof
   → 签发路径受限 Cookie，过期时间取 min(分享到期, 1 小时)
@@ -605,7 +601,7 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 ### 6.6 发布（私有 → 公开）
 
 ```text
-POST /api/publish { source, version, folder, name, overwriteVersion? }
+POST /api/v1/publish-jobs { source, version, folder, name, overwriteVersion? }
   → 校验私有源版本 + 后端源版本
   → 读取公开目标当前版本
   → 目标已存在但 overwriteVersion 不匹配 → 409 ALREADY_EXISTS + 当前版本
@@ -663,7 +659,7 @@ PUBLISH_QUEUE.cleanup(now)
 ### 6.8 收藏与最近目录
 
 - 收藏上限 100；最近访问保留 30。
-- 每访问一个目录，前端向 `/api/folder-shortcuts` 发送 `visit`（需要 `shortcuts:manage`）。
+- 每访问一个目录，前端向 `POST /api/v1/folder-shortcuts/visits` 发送 `{ space, path }`（需要 `shortcuts:manage`）；收藏与取消收藏使用 `/favorites` 的 PUT/DELETE，清除最近使用 `/visits` 的 DELETE。
 - `visit` 写入后按 `visitedAt DESC` 删除第 31 条之后的记录。
 - 收藏与最近共用 `folder_shortcuts` 行，`starredAt` / `visitedAt` 为 NULL 时清理整行。
 - 挂载改名时快捷方式按目标路径合并（`INSERT ... ON CONFLICT DO UPDATE`），不会因目标已存在而整笔回滚。
@@ -695,7 +691,8 @@ PUBLISH_QUEUE.cleanup(now)
 - 读取 `md-mode` / 系统偏好，构建 MUI 主题。
 - `useLayoutEffect` 把 M3 颜色写到 `document.documentElement` 的 CSS 变量。
 - `SessionProvider` 包裹主 Layout；`PermissionRoute` 做路由级权限拦截。
-- `ConfigProvider` 加载 `/api/config`，提供站点名、密码最小长度与上传上限；同时设置 `document.title`。
+- `ConfigProvider` 加载 `/api/v1/config`，提供站点名、密码最小长度与上传上限；同时设置 `document.title`。
+- `web/src/api.ts` 按账号、存储、快捷方式、分享、发布和上传领域封装客户端；端点与 DTO 复用 `shared/api.ts`，页面不各自拼接接口路径。
 - 页面通过 `React.lazy` + `Suspense` 按路由拆包，`BrowsePage` 仍是主入口。
 - `SharePage` 放在主 Layout 外，避免侧栏/顶栏干扰。
 - 页面错误统一经 `errors.ts` 的 `errorMessage()` 转成中文文案。
@@ -893,7 +890,7 @@ npm run build
 ### 9.5 运维注意
 
 - **SESSION_SECRET 轮换**会使登录会话、分享解锁 Cookie、旧版签名上传 token 和 WebAuthn challenge 失效。重新登录后可恢复仍有效的服务端上传会话。
-- **ADMIN_PASSWORD_HASH 修改**只在 `accounts.password_hash` 为空时由 `DriveState` 构造时补写；对迭代数不是当前值的管理员账号，登录路由还会接受受支持的引导哈希，并在验证成功后把账号哈希迁移为当前格式。运行期改 env 不会直接改写其他账号密码，也不会吊销会话。吊销会话请用 `/api/admin/password`（改密并保留当前会话）或 `/api/admin/sessions/revoke-others`；管理员重置成员密码会吊销该账号全部会话。
+- **ADMIN_PASSWORD_HASH 修改**只在 `accounts.password_hash` 为空时由 `DriveState` 构造时补写；对迭代数不是当前值的管理员账号，登录路由还会接受受支持的引导哈希，并在验证成功后把账号哈希迁移为当前格式。运行期改 env 不会直接改写其他账号密码，也不会吊销会话。吊销会话请用 `PUT /api/v1/account/password`（改密并保留当前会话）或 `DELETE /api/v1/account/sessions`；管理员重置成员密码会吊销该账号全部会话。
 - **STORAGE_SECRET 轮换**会让已保存的 S3 凭证无法解密；需要在管理页重新录入所有 S3 凭证。
 - **DO schema 在构造函数中自建/ALTER**；新增字段需要兼容旧实例。
 - **未完成 multipart 上传**：每日 Cron 的 `UploadSessions.cleanup()` 分批 abort 过期/取消中的会话（每批 200、8 并发、20 秒预算；失败 1m → 5m → 30m → 2h → 6h 退避，8 次或过期/取消后 24 小时放弃）。放弃的会话、发布失败/重试/清理留下的 `uploadId` 都进入 `PUBLISH_QUEUE.multipart_aborts`，由 alarm 继续 abort。桶生命周期规则仍作为升级前签发的上传和跨存储写入中断的兜底。
@@ -913,7 +910,7 @@ npm run build
 | 大目录排序/筛选 | 私有区服务端分页，公开区有上限地扫描并可手动继续 | 通过公开文件索引减少大目录扫描 |
 | 多账号并发写 | 单 DO 串行 | 按账号/路径分片 DO，或引入 D1/队列 |
 | 缩略图 | 原图直出 | R2 + Images/外部缩略图服务；或客户端生成 |
-| 国际化 | 界面文案仍为中文硬编码；品牌/上传上限已走 `/api/config` | 引入 i18n 字典 |
+| 国际化 | 界面文案仍为中文硬编码；品牌/上传上限已走 `/api/v1/config` | 引入 i18n 字典 |
 | 账号硬删除 | 不提供；禁用保留数据 | 增加数据转移/彻底删除流程 |
 | 配额 | 每账号软限额，上传前和完成前检查 | 达到限额时的清理/扩容流程 |
 
@@ -923,12 +920,13 @@ npm run build
 
 新增一个 API 时，至少检查：
 
-1. `worker/index.ts` 的路由分派与 `space` 重写是否需要特殊处理。
-2. 是否要加入 `privateReadRoutes` / `privateWriteRoutes`。
+1. 先在 `shared/api.ts` 注册端点与 DTO；`worker/index.ts` 的私有空间门禁是否需要特殊处理。
+2. 是否要加入 `privateReadPaths` 或 `bypassesPrivateReadGate()`，并确认读/写权限没有被入口重复放大。
 3. 是否要 `assertOrigin`、限流、`requirePermission` / `requireSession`。
 4. 错误是否需要中文 `message`（前端会直接展示）。
 5. 是否影响 `private_entries` / `shares` / `jobs` 的版本或路径不变量。
 6. 前端 `api.ts`、`types.ts`、页面错误映射是否同步。
+7. 契约、集成、Web 测试与自检脚本是否覆盖新方法、路径和请求形状。
 
 新增私有写操作时：
 
@@ -1004,9 +1002,9 @@ S3 客户端对可重放请求（无 body、字符串/字节 body、已缓冲 bo
 
 ### 12.5 管理 API 与界面
 
-- `GET /api/admin/storage`
-- `POST/PUT/DELETE /api/admin/storage/backends[/:id]`、`POST .../:id/test`
-- `POST /api/admin/storage/mounts`、`PUT/DELETE .../:mounts/:id`、`POST .../:mounts/:id/restore`、`POST .../:mounts/:id/import`
+- `GET /api/v1/admin/storage`
+- `POST /api/v1/admin/storage/backends`、`PUT/DELETE .../:id`、`POST .../:id/tests`
+- `POST /api/v1/admin/storage/mounts`、`PUT/DELETE .../:id`、`POST .../:id/restorations`、`POST .../:id/imports`
 - `import` 仅支持已启用的私有 R2 挂载：按页扫描 `<rootPrefix><账号>/` 下已有对象并重建 `private_entries`，游标绑定挂载、账号与前缀修订。
 - 权限 `storage:manage`（仅管理员）；所有写操作校验同源。
 - 有挂载引用后端时，`PUT` 只能改名称、凭证和 `signPayload`；endpoint/bucket/binding/region/addressingMode 会返回 `BACKEND_IN_USE`。删除后端要求其挂载全部已卸载，并且没有未过期的 `active` 上传会话（`hasActiveForBackend` 忽略 `canceling` 与已过期行）；确认后级联清理私有索引、分享、快捷方式、pending 与 cleanup。
@@ -1032,7 +1030,7 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 ### 12.7 已知限制
 
 - S3 适配器按 `backendId + config` 在 isolate 内缓存 60 秒；凭证更新会在当前 isolate 立即失效，其他 isolate 最迟 60 秒。挂载解析仍需每次询问 `DriveState`（1 次 DO RPC），以保证卸载/改名立即生效。
-- 公开 `/api/size?fresh=1` 只有登录会话才会绕过 Cache API；匿名请求始终走 10 分钟缓存，扫描上限 5 页（登录 20 页），超出返回 `complete:false`。缓存键包含挂载列表、路径和 `audience`，匿名与登录不共享同一份结果。
+- 公开 `/api/v1/public/statistics?fresh=1` 只有登录会话才会绕过 Cache API；匿名请求始终走 10 分钟缓存，扫描上限 5 页（登录 20 页），超出返回 `complete:false`。缓存键包含挂载列表、路径和 `audience`，匿名与登录不共享同一份结果。
 - S3 出口流量与 Worker 时长会计费；R2 原生绑定仍是零出口。
 - 发布直拷依赖 provider 的 `CopyObject` 兼容性；失败会记为 `COPY_FAILED`，需重试或改走流式。
 - 根前缀重叠检测按物理存储身份执行：R2 按 binding，S3 按 `endpoint + bucket`。通过不同 endpoint 指向同一物理桶仍可能漏检；新增后端时请避免重复登记同一桶。
@@ -1090,7 +1088,7 @@ web/src/pages/StoragePage.tsx   管理端存储页面
 ### 13.5 前端结构
 
 - 路由：`/login`、`/join`、`/account`、`/admin`、`/admin/users`、`/admin/storage`；`/private/*` 显示为「我的空间」。
-- 登录页不预填管理员用户名；`/api/config` 不返回 `adminUsername`。
+- 登录页不预填管理员用户名；`/api/v1/config` 不返回 `adminUsername`。
 - 管理员在侧栏「我的空间」上方选择账号；切换后 URL 带 `?account=<id>`，内容区顶部显示「正在查看 X 的空间」横幅。
 - 侧栏底部用量卡片显示公开区和私有空间的统计；私有空间有用量限额时显示进度条与百分比，达到 90% 后转为错误色；未设置限额时只显示「不限额」。私有根用量与配额同源（含卸载/切前缀后暂存的 inactive 索引），不会因为只统计启用挂载而突然变空。
 - `AccountScopeContext` 把 `accountId` 传给 `BrowsePage`、`UploadQueue`、`FolderPicker`、`MoveDialog`、`FileCard`、`DetailsPanel`、`PreviewDialog`，所有私有 API/文件 URL 自动附加 `account`。
@@ -1116,7 +1114,7 @@ worker/private-catalog.ts   (ownerId, path, type) 目录索引、pending/recover
 worker/webauthn.ts          CBOR 解析、注册/断言校验（ES256/RS256/Ed25519）、SQLite 凭据唯一性与 challenge 绑定账号
 worker/shares.ts            按 owner 的分享创建/列表/撤销
 worker/publish.ts           发布任务 ownerId 与源文件归属校验
-worker/index.ts + routes/  /api/join、账号管理、?account= 解析、上传 token ownerId
+worker/index.ts + routes/  /api/v1/accounts、账号管理、?account= 解析、上传 token ownerId
 web/src/pages/LoginPage.tsx / JoinPage.tsx / AccountPage.tsx / AdminUsersPage.tsx
 web/src/account-scope.tsx   管理员跨账号浏览的 React Context
 ```
@@ -1125,9 +1123,10 @@ web/src/account-scope.tsx   管理员跨账号浏览的 React Context
 
 ## 14. 验证与当前边界
 
-- `npm run build` 通过；主包约 630 kB（gzip 约 199 kB），页面按路由拆包。
-- Vitest 分项目单独运行：unit 23 文件 / 244 用例、integration 14 文件 / 71 用例、web 20 文件 / 101 用例；串联 57 文件 / 416 用例，全部通过。
+- `npm run build` 通过；主包约 636 kB（gzip 约 200 kB），页面按路由拆包。
+- Vitest 分项目：unit 247、integration 74、web 130；串联 61 文件 / 451 用例，全部通过。本机使用 `--maxWorkers=1` 避免默认 worker 池内存耗尽。
 - Node 自测脚本：backend 1、S3 15、drive 34、WebAuthn 自测全部通过。
+- Wrangler 提供构建产物，内置浏览器已验证公开区、登录页、未登录私有路由跳转和失效分享页；旧 API 端点返回 404。
 - 未覆盖：Playwright 真实浏览器冒烟、真实 S3 供应商兼容性、超大数据量下的目录扫描/导入吞吐。
 
 当前未修复问题集中在 S3 listing revision 不能作为版本绑定、旧测试脚手架重复、`m3.ts` 手动同步、真实 S3 兼容性冒烟、账号硬删除和少量设计 token 收尾等 P3；严重度、证据和剩余范围见 [ISSUES.md](./ISSUES.md)。

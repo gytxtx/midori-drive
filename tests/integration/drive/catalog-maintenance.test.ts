@@ -39,13 +39,13 @@ describe('private catalog maintenance', () => {
     });
     await drive.restartDriveState();
 
-    expect(await (await drive.request('/api/list', 200)).json()).toMatchObject({
+    expect(await (await drive.request('/api/v1/public/entries', 200)).json()).toMatchObject({
       path: '',
       entries: [{ type: 'folder', name: 'r2' }],
     });
-    const session = await (await drive.request('/api/admin/session', 200, { cookie: owner })).json();
+    const session = await (await drive.request('/api/v1/session', 200, { cookie: owner })).json();
     expect(session).toMatchObject({ authenticated: true, username: 'admin' });
-    expect(await (await drive.request('/api/private/list?browse=1&path=r2', 200, { cookie: member })).json()).toEqual({
+    expect(await (await drive.request('/api/v1/private/entries?browse=1&path=r2', 200, { cookie: member })).json()).toEqual({
       path: 'r2',
       entries: [],
       cursor: null,
@@ -53,14 +53,14 @@ describe('private catalog maintenance', () => {
     // The fixture backend throws outside any HttpError. The catalog maps that
     // to the 503 BACKEND_UNAVAILABLE contract instead of leaking the RPC error
     // through the catch-all as a generic 500.
-    expect(await (await drive.request('/api/private/list?browse=1&path=recovery', 503, { cookie: owner })).json()).toMatchObject({
+    expect(await (await drive.request('/api/v1/private/entries?browse=1&path=recovery', 503, { cookie: owner })).json()).toMatchObject({
       error: 'BACKEND_UNAVAILABLE',
     });
 
     await drive.request(FIXTURE, 204, { method: 'POST', data: { available: true } });
-    const listing = await (await drive.request('/api/private/list?browse=1&path=recovery', 200, { cookie: owner })).json();
+    const listing = await (await drive.request('/api/v1/private/entries?browse=1&path=recovery', 200, { cookie: owner })).json();
     expect(listing.entries).toMatchObject([{ type: 'file', name: 'finished.txt' }]);
-    expect(await (await drive.request(`/api/private/file/${path}`, 200, { cookie: owner })).text()).toBe('finished before restart');
+    expect(await (await drive.request(`/api/v1/private/files/${path}`, 200, { cookie: owner })).text()).toBe('finished before restart');
   });
 
   it('continues cleanup on healthy mounts and keeps failed entries deferred across restarts', async () => {

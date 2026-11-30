@@ -1,4 +1,5 @@
 import { type Permission, permissionsForRole } from '../shared/access';
+import { apiRoutes } from '../shared/api';
 import { type Account, ADMIN_ACCOUNT_ID } from './accounts';
 import { bytesToHex, hexToBytes, signJson, timingSafeEqual, verifyJson } from './crypto';
 import { driveState } from './drive-state';
@@ -45,11 +46,11 @@ interface Session {
  * reachable. Everything else must wait for the new password.
  */
 const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
-  '/api/admin/password',
-  '/api/admin/session',
-  '/api/admin/logout',
-  '/api/admin/profile',
-  '/api/admin/sessions/revoke-others',
+  apiRoutes.accountPassword,
+  apiRoutes.session,
+  apiRoutes.currentSession,
+  apiRoutes.account,
+  apiRoutes.accountSessions,
 ]);
 
 export function passwordHashIterations(storedHash: string | null): number | null {

@@ -13,7 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useId, useState } from 'react';
-import { postJson, putJson } from '../../api';
+import { storageApi } from '../../api';
 import { errorMessage } from '../../errors';
 import type { Space } from '../../types';
 import { type Backend, kindLabel, type Mount, supportsSpace } from './useStorageAdmin';
@@ -53,10 +53,10 @@ export default function MountDialog({ open, space, mount, backends, onClose, onS
     setBusy(true);
     try {
       if (mount) {
-        const updated = await putJson<Mount>(`/api/admin/storage/mounts/${mount.id}`, { name, rootPrefix, writable });
+        const updated = await storageApi.updateMount(mount.id, { name, rootPrefix, writable });
         if (updated.rootPrefix !== mount.rootPrefix) window.dispatchEvent(new Event('md-stats-changed'));
       } else {
-        await postJson('/api/admin/storage/mounts', {
+        await storageApi.createMount({
           space,
           name,
           backendId,

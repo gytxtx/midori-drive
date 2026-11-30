@@ -11,6 +11,7 @@ import { api } from '../api';
 import { hasPermission, useSession } from '../session';
 import { mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea, mdSurface, motionAllowed } from '../theme';
 import type { Stats } from '../types';
+import { driveApi } from '../util';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import LoadingState from './ui/LoadingState';
@@ -115,7 +116,7 @@ export default function Layout() {
     let cancelled = false;
 
     const loadPublic = (fresh = false) => {
-      api<Stats>(`/api/size?path=${fresh ? '&fresh=1' : ''}`)
+      api<Stats>(`${driveApi('public', 'statistics')}?path=&fresh=${fresh ? '1' : '0'}`)
         .then((stats) => {
           if (cancelled) return;
           setTotal(stats);
@@ -132,7 +133,7 @@ export default function Layout() {
         setPrivateTotal(null);
         return;
       }
-      api<Stats>('/api/private/size?path=')
+      api<Stats>(`${driveApi('private', 'statistics')}?path=`)
         .then((stats) => {
           if (!cancelled) setPrivateTotal(stats);
         })

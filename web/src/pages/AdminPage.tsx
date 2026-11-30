@@ -5,17 +5,11 @@ import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
 import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { adminApi, storageApi } from '../api';
 import AdminShell from '../components/AdminShell';
 import { hasPermission, useSession } from '../session';
 import { mdRadius } from '../theme';
-import type { AccountSummary, Invite } from '../types';
 import { formatBytes } from '../util';
-
-interface StorageSnapshot {
-  backends: { id: string }[];
-  mounts: { id: string; enabled: boolean }[];
-}
 
 export default function AdminPage() {
   const { session } = useSession();
@@ -27,20 +21,21 @@ export default function AdminPage() {
   useEffect(() => {
     let cancelled = false;
     if (canAccounts) {
-      api<{ accounts: AccountSummary[]; invites: Invite[] }>('/api/admin/accounts')
-        .then((data) => {
+      Promise.all([adminApi.accounts(), adminApi.invites()])
+        .then(([accountData, inviteData]) => {
           if (cancelled) return;
           const now = Date.now();
           setUserStats({
-            accounts: data.accounts.length,
-            activeInvites: data.invites.filter((inv) => !inv.usedAt && !inv.revokedAt && inv.expiresAt > now).length,
-            bytes: data.accounts.reduce((sum, acc) => sum + acc.usage.bytes, 0),
+            accounts: accountData.accounts.length,
+            activeInvites: inviteData.invites.filter((inv) => !inv.usedAt && !inv.revokedAt && inv.expiresAt > now).length,
+            bytes: accountData.accounts.reduce((sum, acc) => sum + acc.usage.bytes, 0),
           });
         })
         .catch(() => undefined);
     }
     if (canStorage) {
-      api<StorageSnapshot>('/api/admin/storage')
+      storageApi
+        .snapshot()
         .then((data) => {
           if (cancelled) return;
           setStorageStats({

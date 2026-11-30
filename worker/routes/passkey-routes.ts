@@ -1,4 +1,5 @@
 import { permissionsForRole } from '../../shared/access';
+import { apiRoutes } from '../../shared/api';
 import { normalizeUsername } from '../accounts';
 import { assertOrigin, createSession, requirePermission, SESSION_COOKIE, SESSION_TTL_SECONDS } from '../auth';
 import { driveState } from '../drive-state';
@@ -22,7 +23,7 @@ import { accountPayload } from './shared';
 export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | null> {
   const { request, env, pathname } = c;
 
-  if (pathname === '/api/admin/passkey/register/options') {
+  if (pathname === apiRoutes.accountPasskeyChallenges) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, 'passkeys:manage');
@@ -32,7 +33,7 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
     return json({ options }, { headers: { 'set-cookie': cookie } });
   }
 
-  if (pathname === '/api/admin/passkey/register/verify') {
+  if (pathname === apiRoutes.accountPasskeyRegistrations) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, 'passkeys:manage');
@@ -41,8 +42,6 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
       const credential = await verifyRegistration(request, env, account, body);
       return json({ ok: true, id: credential.id, label: credential.label }, { headers: { 'set-cookie': clearChallengeCookie() } });
     } catch (error) {
-      // The challenge was consumed by verification; drop the stale cookie while
-      // keeping the uniform `{ error, message }` body and status from HttpError.
       if (error instanceof HttpError) {
         error.extraHeaders = { ...error.extraHeaders, 'set-cookie': clearChallengeCookie() };
       }
@@ -50,7 +49,7 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
     }
   }
 
-  if (pathname === '/api/admin/passkey/login/options') {
+  if (pathname === apiRoutes.authPasskeyChallenges) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:${c.ip}`, ...LOGIN_LIMIT });
@@ -65,7 +64,7 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
     return json({ options }, { headers: { 'set-cookie': cookie } });
   }
 
-  if (pathname === '/api/admin/passkey/login/verify') {
+  if (pathname === apiRoutes.authPasskeyVerifications) {
     requireMethod(request, ['POST']);
     assertOrigin(request, env);
     await enforceLimit(env, { binding: env.RL_LOGIN, key: `login:${c.ip}`, ...LOGIN_LIMIT });
@@ -84,11 +83,11 @@ export async function handlePasskeyRoutes(c: RouteContext): Promise<Response | n
     );
   }
 
-  if (pathname.startsWith('/api/admin/passkey/')) {
+  if (pathname.startsWith(`${apiRoutes.accountPasskeys}/`)) {
     requireMethod(request, ['DELETE']);
     assertOrigin(request, env);
     const account = await requirePermission(request, env, 'passkeys:manage');
-    const id = decodePath(pathname.slice('/api/admin/passkey/'.length));
+    const id = decodePath(pathname.slice(`${apiRoutes.accountPasskeys}/`.length));
     if (!id) throw new HttpError(400, 'BAD_REQUEST');
     if (!(await deleteCredential(env, account.id, id))) {
       throw new HttpError(404, 'PASSKEY_NOT_FOUND', '通行密钥不存在。');

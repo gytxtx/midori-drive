@@ -4,13 +4,14 @@ import PublishRoundedIcon from '@mui/icons-material/PublishRounded';
 import { Alert, Box, Button, LinearProgress, List, ListItem, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { postJson } from '../../api';
+import { apiRoutes } from '../../../../shared/api';
+import { publishingApi } from '../../api';
 import CopyField from '../../components/ui/CopyField';
 import EmptyState from '../../components/ui/EmptyState';
 import StatusChip, { type StatusTone } from '../../components/ui/StatusChip';
 import { errorCodeMessage, publishErrorMessages } from '../../errors';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
-import type { PublishJob } from '../../types';
+import type { PublishJob, PublishPage } from '../../types';
 import { browseUrl, fileUrl, formatBytes, formatDate, parentPath } from '../../util';
 import ActivityLayout from './ActivityLayout';
 import { useRecordPage } from './useRecordPage';
@@ -22,11 +23,10 @@ const jobStatus: Record<PublishJob['status'], { label: string; tone: StatusTone 
   failed: { label: '发布失败', tone: 'error' },
 };
 
-type PublishPage = { jobs: PublishJob[]; cursor: number | null };
 const hasPending = (page: PublishPage) => page.jobs.some(({ status }) => status === 'queued' || status === 'copying');
 
 export default function PublishJobsPage() {
-  const records = useRecordPage<PublishPage>('/api/publish', hasPending);
+  const records = useRecordPage<PublishPage>(apiRoutes.publishJobs, hasPending);
   const { copy } = useCopyToClipboard();
   const [pending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ error: boolean; message: string } | null>(null);
@@ -37,7 +37,7 @@ export default function PublishJobsPage() {
     setPending(id);
     setNotice(null);
     try {
-      await postJson('/api/publish/retry', { id });
+      await publishingApi.retry(id);
       records.refresh();
     } catch {
       setNotice({ error: true, message: '任务未能重新加入队列，请刷新后重试。' });

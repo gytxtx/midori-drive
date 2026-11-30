@@ -1,3 +1,4 @@
+import type { UploadSession as UploadSessionView } from '../shared/api';
 import { type Account, quotaExceeded } from './accounts';
 import { driveState } from './drive-state';
 import { HttpError, json } from './http';
@@ -15,7 +16,7 @@ import type { Env } from './types';
 import type { UploadSession } from './upload-sessions';
 import type { UploadToken } from './upload-token';
 
-export async function uploadSessionView(env: Env, session: UploadSession) {
+export async function uploadSessionView(env: Env, session: UploadSession): Promise<UploadSessionView> {
   const progress = await driveState(env).uploadProgress(session.id);
   if (!progress) throw new HttpError(401, 'BAD_UPLOAD_TOKEN');
   return {

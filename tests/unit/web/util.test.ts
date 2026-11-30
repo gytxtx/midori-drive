@@ -44,8 +44,8 @@ describe('browseUrl', () => {
 
 describe('driveApi', () => {
   it('routes public and private API calls', () => {
-    expect(driveApi('public', 'files')).toBe('/api/files');
-    expect(driveApi('private', 'files')).toBe('/api/private/files');
+    expect(driveApi('public', 'files')).toBe('/api/v1/public/files');
+    expect(driveApi('private', 'files')).toBe('/api/v1/private/files');
   });
 });
 
@@ -68,11 +68,11 @@ describe('shareUrl', () => {
 
 describe('fileUrl', () => {
   it('builds public and private URLs with inline and account options', () => {
-    expect(fileUrl('a/b.txt')).toBe('/file/a/b.txt');
-    expect(fileUrl('a/b c.txt', true)).toBe('/file/a/b%20c.txt?inline=1');
-    expect(fileUrl('a/b.txt', false, 'private')).toBe('/api/private/file/a/b.txt');
-    expect(fileUrl('a/b.txt', true, 'private', 'owner')).toBe('/api/private/file/a/b.txt?inline=1&account=owner');
-    expect(fileUrl('a/b.txt', false, 'private', 'owner')).toBe('/api/private/file/a/b.txt?account=owner');
+    expect(fileUrl('a/b.txt')).toBe('/api/v1/public/files/a/b.txt');
+    expect(fileUrl('a/b c.txt', true)).toBe('/api/v1/public/files/a/b%20c.txt?inline=1');
+    expect(fileUrl('a/b.txt', false, 'private')).toBe('/api/v1/private/files/a/b.txt');
+    expect(fileUrl('a/b.txt', true, 'private', 'owner')).toBe('/api/v1/private/files/a/b.txt?inline=1&account=owner');
+    expect(fileUrl('a/b.txt', false, 'private', 'owner')).toBe('/api/v1/private/files/a/b.txt?account=owner');
   });
 });
 

@@ -31,7 +31,7 @@ import {
 } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../api';
+import { adminApi } from '../api';
 import { useConfig } from '../config';
 import { hasPermission, useSession } from '../session';
 import { mdRadius, motionAllowed } from '../theme';
@@ -164,7 +164,8 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
   useEffect(() => {
     if (!canManageAccounts) return;
     let cancelled = false;
-    api<{ accounts: AccountSummary[] }>('/api/admin/accounts')
+    adminApi
+      .accounts()
       .then((data) => {
         if (!cancelled) setAccounts(data.accounts);
       })

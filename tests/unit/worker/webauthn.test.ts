@@ -108,7 +108,7 @@ async function challengeCookie(type: 'reg' | 'auth', challenge: string, accountI
 }
 
 function makeRequest(cookie: string): Request {
-  return new Request(`${ORIGIN}/api/admin/passkey/verify`, { method: 'POST', headers: { cookie } });
+  return new Request(`${ORIGIN}/api/v1/auth/passkeys/verifications`, { method: 'POST', headers: { cookie } });
 }
 
 interface MockKv {

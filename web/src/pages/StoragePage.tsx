@@ -2,7 +2,7 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import { Alert, Button } from '@mui/material';
 import { useState } from 'react';
-import { deleteJson, postJson } from '../api';
+import { storageApi } from '../api';
 import AdminShell from '../components/AdminShell';
 import ImportFilesDialog from '../components/storage/ImportFilesDialog';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
@@ -35,7 +35,7 @@ export default function StoragePage() {
       onImport={setImportMount}
       onEdit={(mount) => setMountDialog({ open: true, space, mount })}
       onUnmount={(item) => setConfirmTarget({ kind: 'mount', item })}
-      onRestore={(mount) => void act(() => postJson(`/api/admin/storage/mounts/${mount.id}/restore`), '存储位置已恢复。')}
+      onRestore={(mount) => void act(() => storageApi.restoreMount(mount.id), '存储位置已恢复。')}
     />
   );
 
@@ -67,7 +67,7 @@ export default function StoragePage() {
           <BackendSection
             backends={snapshot?.backends ?? []}
             busy={busy}
-            onTest={(backend) => void act(() => postJson(`/api/admin/storage/backends/${backend.id}/test`), '连接成功。')}
+            onTest={(backend) => void act(() => storageApi.testBackend(backend.id), '连接成功。')}
             onEdit={(backend) => setBackendDialog({ open: true, backend })}
             onDelete={(item) => setConfirmTarget({ kind: 'backend', item })}
           />
@@ -117,13 +117,13 @@ export default function StoragePage() {
           if (!confirmTarget) return;
           if (confirmTarget.kind === 'backend') {
             void act(
-              () => deleteJson(`/api/admin/storage/backends/${confirmTarget.item.id}`),
+              () => storageApi.deleteBackend(confirmTarget.item.id),
               '存储后端已删除。',
               () => setConfirmTarget(null),
             );
           } else {
             void act(
-              () => deleteJson(`/api/admin/storage/mounts/${confirmTarget.item.id}`),
+              () => storageApi.deleteMount(confirmTarget.item.id),
               '存储位置已卸载。',
               () => setConfirmTarget(null),
             );

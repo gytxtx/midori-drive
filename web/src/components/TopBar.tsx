@@ -29,7 +29,7 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { postJson } from '../api';
+import { accountApi } from '../api';
 import { useConfig } from '../config';
 import { announceLogout, hasPermission, useSession } from '../session';
 import { mdLayer, mdSafeArea, mdSurface, motionAllowed, type ThemePreference, useThemeMode } from '../theme';
@@ -97,7 +97,7 @@ export default function TopBar({ onOpenNav }: Props) {
     setLogoutError(false);
     setMenuAnchor(null);
     try {
-      await postJson('/api/admin/logout');
+      await accountApi.logout();
       announceLogout();
       await refresh();
       navigate('/login', { replace: true });

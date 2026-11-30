@@ -21,11 +21,11 @@ describe('publish queue mount renames', () => {
   });
 
   async function enqueue(mount: string, folder: string): Promise<JobView> {
-    const listing = await (await drive.request(`/api/private/list?path=${mount}/docs`, 200, { cookie: owner })).json();
+    const listing = await (await drive.request(`/api/v1/private/entries?path=${mount}/docs`, 200, { cookie: owner })).json();
     const file = listing.entries.find(({ name }: { name: string }) => name === 'file.txt');
     expect(file?.version).toBeTruthy();
     return (await (
-      await drive.request('/api/publish', 202, {
+      await drive.request('/api/v1/publish-jobs', 202, {
         method: 'POST',
         cookie: owner,
         data: { source: `${mount}/docs/file.txt`, version: file.version, folder, name: 'file.txt' },
@@ -34,7 +34,7 @@ describe('publish queue mount renames', () => {
   }
 
   async function jobView(id: string): Promise<JobView | undefined> {
-    const { jobs } = await (await drive.request('/api/publish', 200, { cookie: owner })).json();
+    const { jobs } = await (await drive.request('/api/v1/publish-jobs', 200, { cookie: owner })).json();
     return jobs.find((candidate: JobView) => candidate.id === id);
   }
 
@@ -53,7 +53,7 @@ describe('publish queue mount renames', () => {
     const job = await enqueue('stale', 'r2/published');
     expect((await jobView(job.id))?.status).toBe('queued');
 
-    await drive.request('/api/admin/storage/mounts/mount-pending', 200, {
+    await drive.request('/api/v1/admin/storage/mounts/mount-pending', 200, {
       method: 'PUT',
       cookie: owner,
       data: { name: 'renamed' },
@@ -66,7 +66,7 @@ describe('publish queue mount renames', () => {
     await drive.resumePublishQueue();
     expect((await drive.waitForJob(owner, job.id)).status).toBe('completed');
     expect(await drive.publishJobSource(job.id)).toBe('renamed/docs/file.txt');
-    expect(await (await drive.request('/file/r2/published/file.txt', 200)).text()).toBe('pending rename content');
+    expect(await (await drive.request('/api/v1/public/files/r2/published/file.txt', 200)).text()).toBe('pending rename content');
   });
 
   it('recovers the source path from the object key when the rewrite was lost', async () => {
@@ -83,7 +83,7 @@ describe('publish queue mount renames', () => {
     const job = await enqueue('legacy', 'r2/fallback');
     expect((await jobView(job.id))?.status).toBe('queued');
 
-    await drive.request('/api/admin/storage/mounts/mount-fallback', 200, {
+    await drive.request('/api/v1/admin/storage/mounts/mount-fallback', 200, {
       method: 'PUT',
       cookie: owner,
       data: { name: 'moved' },
@@ -97,7 +97,7 @@ describe('publish queue mount renames', () => {
     const finished = await drive.waitForJob(owner, job.id);
     expect(finished.error).toBeNull();
     expect(finished.status).toBe('completed');
-    expect(await (await drive.request('/file/r2/fallback/file.txt', 200)).text()).toBe('fallback content');
+    expect(await (await drive.request('/api/v1/public/files/r2/fallback/file.txt', 200)).text()).toBe('fallback content');
   });
 
   it('reports a source mount that disappeared as SOURCE_UNAVAILABLE', async () => {
@@ -114,7 +114,7 @@ describe('publish queue mount renames', () => {
     const job = await enqueue('gone', 'r2/source-gone');
     expect((await jobView(job.id))?.status).toBe('queued');
 
-    const unmounted = await drive.request('/api/admin/storage/mounts/mount-gone', 200, {
+    const unmounted = await drive.request('/api/v1/admin/storage/mounts/mount-gone', 200, {
       method: 'DELETE',
       cookie: owner,
     });

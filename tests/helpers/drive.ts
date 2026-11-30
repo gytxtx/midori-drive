@@ -13,7 +13,7 @@ import { createMiniflare, type MiniflareInstance } from './miniflare';
  */
 
 const DRIVE_TEST_ORIGIN = 'http://localhost';
-export const PRIVATE_UPLOAD_ROUTE = '/api/private/upload';
+export const PRIVATE_UPLOAD_ROUTE = '/api/v1/private/uploads';
 
 /**
  * The test Worker lives in a plain ESM module so `scripts/drive-selftest.mjs`
@@ -282,7 +282,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
   }
 
   async function login(username = 'admin', loginPassword = password): Promise<string> {
-    const response = await request('/api/admin/login', 200, {
+    const response = await request('/api/v1/sessions', 200, {
       method: 'POST',
       data: { username, password: loginPassword },
     });
@@ -306,7 +306,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
   }
 
   async function storageSnapshot(cookie: string): Promise<StorageSnapshot> {
-    return (await request('/api/admin/storage', 200, { cookie })).json() as Promise<StorageSnapshot>;
+    return (await request('/api/v1/admin/storage', 200, { cookie })).json() as Promise<StorageSnapshot>;
   }
 
   async function createR2Backend(
@@ -316,7 +316,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     binding: string,
     mount?: { space: 'public' | 'private'; name: string; rootPrefix: string; writable?: boolean },
   ) {
-    const response = await request('/api/admin/storage/backends', status, {
+    const response = await request('/api/v1/admin/storage/backends', status, {
       method: 'POST',
       cookie,
       data: { kind: 'r2', name, config: { binding }, ...(mount ? { mount } : {}) },
@@ -350,7 +350,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     overwrite = false,
   ): Promise<PreparedUpload> {
     const bytes = Buffer.from(data);
-    const response = await request(PRIVATE_UPLOAD_ROUTE + '/init', 200, {
+    const response = await request(PRIVATE_UPLOAD_ROUTE, 200, {
       method: 'POST',
       cookie,
       data: {
@@ -365,7 +365,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     const parts: UploadPart[] = [];
     for (let offset = 0; offset < bytes.length; offset += partSize) {
       const partNumber = offset / partSize + 1;
-      const uploaded = await request(PRIVATE_UPLOAD_ROUTE + `/part?part=${partNumber}&token=${token}`, 200, {
+      const uploaded = await request(PRIVATE_UPLOAD_ROUTE + `/${encodeURIComponent(token)}/parts/${partNumber}`, 200, {
         method: 'PUT',
         cookie,
         data: bytes.subarray(offset, offset + partSize),
@@ -376,7 +376,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
   }
 
   async function finishUpload(cookie: string, upload: PreparedUpload, status: number | number[] = 200): Promise<DriveResponse> {
-    return request(PRIVATE_UPLOAD_ROUTE + '/complete?token=' + upload.token, status, {
+    return request(PRIVATE_UPLOAD_ROUTE + '/' + encodeURIComponent(upload.token) + '/completion', status, {
       method: 'POST',
       cookie,
       data: { parts: upload.parts },
@@ -410,7 +410,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     overwrite = false,
   ): Promise<string> {
     const bytes = Buffer.from(data);
-    const init = await request(PRIVATE_UPLOAD_ROUTE + '/init', 200, {
+    const init = await request(PRIVATE_UPLOAD_ROUTE, 200, {
       method: 'POST',
       cookie,
       data: {
@@ -425,7 +425,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     const parts: UploadPart[] = [];
     for (let offset = 0; offset < bytes.length; offset += partSize) {
       const partNumber = offset / partSize + 1;
-      const uploaded = await request(PRIVATE_UPLOAD_ROUTE + `/part?part=${partNumber}&token=${token}`, 200, {
+      const uploaded = await request(PRIVATE_UPLOAD_ROUTE + `/${encodeURIComponent(token)}/parts/${partNumber}`, 200, {
         method: 'PUT',
         cookie,
         data: bytes.subarray(offset, offset + partSize),
