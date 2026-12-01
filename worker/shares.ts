@@ -3,6 +3,7 @@ import type { Account } from './accounts';
 import type { StorageBackend } from './backends/types';
 import { bytesToHex, hexToBytes, hmac, sha256, signJson, timingSafeEqual, verifyJson } from './crypto';
 import { readBrowseCursor, writeBrowseCursor } from './cursors';
+import { privateDownloadUrl } from './direct-download';
 import { driveState, type ShareRecord } from './drive-state';
 import { getCookie, HttpError, serializeCookie } from './http';
 import { encoder } from './limits';
@@ -209,12 +210,13 @@ async function readableShare(env: Env, id: string, request: Request) {
     if (access?.typ !== 'share-access' || access.id !== id || access.exp * 1000 <= Date.now()) {
       throw new HttpError(401, 'SHARE_PASSWORD_REQUIRED', '此分享需要密码');
     }
+    return { share, accessExpiresAt: Math.min(access.exp * 1000, share.expiresAt) };
   }
-  return share;
+  return { share, accessExpiresAt: share.expiresAt };
 }
 
 export async function openShare(env: Env, id: string, request: Request): Promise<ShareLanding> {
-  const share = await readableShare(env, id, request);
+  const { share } = await readableShare(env, id, request);
   const landing = share.directoryPath ? { directory: { name: baseName(share.directoryPath) } } : await fileShareLanding(env, share);
   if (await countShareView(env, request, id)) await driveState(env).recordShareView(id);
   return landing;
@@ -230,7 +232,7 @@ async function fileShareLanding(env: Env, share: ShareRecord): Promise<ShareLand
 }
 
 export async function listDirectoryShare(env: Env, id: string, request: Request, params: URLSearchParams): Promise<SharedDirectoryPage> {
-  const share = await readableShare(env, id, request);
+  const { share } = await readableShare(env, id, request);
   if (!share.directoryId) throw unavailable();
   const relative = normalizeRel(params.get('path') ?? '');
   const scope = JSON.stringify(['directory-share', id, relative]);
@@ -244,7 +246,7 @@ export async function listDirectoryShare(env: Env, id: string, request: Request,
 }
 
 export async function downloadShare(env: Env, id: string, request: Request, relativePath: string | null) {
-  const share = await readableShare(env, id, request);
+  const { share, accessExpiresAt } = await readableShare(env, id, request);
   const state = driveState(env);
   const path = share.directoryId ? normalizeRel(relativePath ?? '') : share.path;
   const file = share.directoryId ? (path ? await state.sharedDirectoryFile(id, path) : null) : share;
@@ -252,7 +254,16 @@ export async function downloadShare(env: Env, id: string, request: Request, rela
   const mount = await state.mountById(share.mountId);
   if (!mount?.enabled || ('prefixRevision' in file && mount.prefixRevision !== file.prefixRevision)) throw unavailable();
   try {
-    return await serveObject(request, await backendForMount(env, mount), file.objectKey, path, 'private', file.version);
+    const backend = await backendForMount(env, mount);
+    return await serveObject(
+      request,
+      backend,
+      file.objectKey,
+      path,
+      'private',
+      file.version,
+      privateDownloadUrl(env, mount, backend, accessExpiresAt),
+    );
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) throw unavailable();
     throw error;

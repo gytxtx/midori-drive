@@ -3,6 +3,7 @@ import {
   canonicalizeS3Request,
   encodeS3Component,
   encodeS3Path,
+  presignS3Get,
   type S3Credentials,
   sha256Base64,
   sha256Hex,
@@ -203,4 +204,17 @@ describe('signS3Headers', () => {
       }),
     ).rejects.toThrow(TypeError);
   });
+});
+
+it('reproduces the AWS query-string signature for a presigned GET', async () => {
+  const url = new URL(
+    await presignS3Get(
+      'https://examplebucket.s3.amazonaws.com/test.txt',
+      'us-east-1',
+      AWS_CREDENTIALS,
+      86_400,
+      new Date('2013-05-24T00:00:00Z'),
+    ),
+  );
+  expect(url.searchParams.get('X-Amz-Signature')).toBe('aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404');
 });

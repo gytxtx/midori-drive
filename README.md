@@ -124,6 +124,14 @@ npm run deploy -- --secrets-file .tmp/deploy-secrets.json
 
 ## 使用要点
 
+### 大文件直连下载
+
+在「管理控制台 → 管理存储 → 大文件直连下载」中，可分别开启私有区和分享直连，并设置最小文件大小和链接有效期。两项直连默认关闭，文件大小阈值默认 512 MiB，链接有效期默认 120 秒。
+
+开启后，达到阈值的新上传文件使用独立的存储键。下载时 Worker 仍校验权限，通过后将浏览器重定向到预签名链接。已存在的普通存储键、预览、文件名与存储元数据不匹配的文件以及缺少签名凭证的请求，继续由 Worker 流式提供。分享撤销后立刻停止签发新链接，已签发的直链可能在到期前仍有效。
+
+S3 兼容挂载使用已配置的凭证，以及浏览器可以访问的 HTTPS 端点。原生 R2 私有挂载需要添加可选的 Worker secret `R2_PRIVATE_DOWNLOAD_SIGNING`。其值为 JSON 字符串，包含 `endpoint`、`bucket`、`accessKeyId` 和 `secretAccessKey`。`endpoint` 使用 R2 的 S3 API 地址，`bucket` 必须对应 `PRIVATE_BUCKET`，凭证使用仅限该桶的对象读取权限。可通过 Cloudflare 控制台配置该 secret，或将字符串值加入现有的部署凭证文件。 [R2 凭证与预签名文档](https://developers.cloudflare.com/r2/api/s3/presigned-urls/#prerequisites)
+
 ### 账号、邀请和限额
 
 - 管理员在 `/admin/users` 创建一次性邀请链接（7 天有效、可撤销），被邀请人通过 `/join?code=...` 设置用户名和密码。

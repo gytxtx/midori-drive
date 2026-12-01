@@ -175,6 +175,41 @@ function amzDate(date: Date): string {
   return date.toISOString().replace(/[:-]|\.\d{3}/g, '');
 }
 
+const SIGV4_ALGORITHM = 'AWS4-HMAC-SHA256';
+
+async function s3Signature(credentials: S3Credentials, region: string, date: string, scope: string, request: string): Promise<string> {
+  const stringToSign = [SIGV4_ALGORITHM, date, scope, await sha256Hex(request)].join('\n');
+  const dateKey = await hmac(encoder.encode(`AWS4${credentials.secretAccessKey}`), date.slice(0, 8));
+  const regionKey = await hmac(dateKey, region);
+  const serviceKey = await hmac(regionKey, 's3');
+  const signingKey = await hmac(serviceKey, 'aws4_request');
+  return toHex(await hmac(signingKey, stringToSign));
+}
+
+export async function presignS3Get(
+  url: string,
+  region: string,
+  credentials: S3Credentials,
+  expirySeconds: number,
+  now: Date,
+): Promise<string> {
+  const date = amzDate(now);
+  const scope = `${date.slice(0, 8)}/${region}/s3/aws4_request`;
+  const params = [
+    ['X-Amz-Algorithm', SIGV4_ALGORITHM],
+    ['X-Amz-Credential', `${credentials.accessKeyId}/${scope}`],
+    ['X-Amz-Date', date],
+    ['X-Amz-Expires', String(expirySeconds)],
+    ['X-Amz-SignedHeaders', 'host'],
+  ];
+  if (credentials.sessionToken) params.push(['X-Amz-Security-Token', credentials.sessionToken]);
+  const query = params.map(([name, value]) => `${name}=${encodeS3Component(value)}`).join('&');
+  const unsignedUrl = `${url}?${query}`;
+  const { canonicalRequest } = canonicalizeS3Request('GET', unsignedUrl, new Headers(), 'UNSIGNED-PAYLOAD');
+  const signature = await s3Signature(credentials, region, date, scope, canonicalRequest);
+  return `${unsignedUrl}&X-Amz-Signature=${signature}`;
+}
+
 export async function signS3Headers(options: SignS3HeadersOptions): Promise<Headers> {
   const { credentials, region } = options;
   const date = amzDate(options.now ?? new Date());
@@ -190,17 +225,11 @@ export async function signS3Headers(options: SignS3HeadersOptions): Promise<Head
 
   const { canonicalRequest, signedHeaders } = canonicalizeS3Request(options.method, options.url, headers, payloadHash);
   const scope = `${dateStamp}/${region}/s3/aws4_request`;
-  const stringToSign = ['AWS4-HMAC-SHA256', date, scope, await sha256Hex(canonicalRequest)].join('\n');
-
-  const dateKey = await hmac(encoder.encode(`AWS4${credentials.secretAccessKey}`), dateStamp);
-  const regionKey = await hmac(dateKey, region);
-  const serviceKey = await hmac(regionKey, 's3');
-  const signingKey = await hmac(serviceKey, 'aws4_request');
-  const signature = toHex(await hmac(signingKey, stringToSign));
+  const signature = await s3Signature(credentials, region, date, scope, canonicalRequest);
 
   headers.set(
     'authorization',
-    `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope},` + `SignedHeaders=${signedHeaders},Signature=${signature}`,
+    `${SIGV4_ALGORITHM} Credential=${credentials.accessKeyId}/${scope},` + `SignedHeaders=${signedHeaders},Signature=${signature}`,
   );
   return headers;
 }

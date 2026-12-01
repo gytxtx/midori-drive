@@ -251,6 +251,7 @@ const pathname = url.pathname;
 | `/api/v1/admin/invites` | GET/POST | `accounts:manage` + 写操作同源 | 无 | 邀请列表 / 创建邀请（固定 7 天） |
 | `/api/v1/admin/invites/:id` | DELETE | `accounts:manage` + 同源 | 无 | 撤销邀请 |
 | `/api/v1/admin/storage` | GET | `storage:manage` | 无 | 后端与挂载快照（含 `mountCount`，不含密钥） |
+| `/api/v1/admin/storage/download-settings` | GET/PUT | `storage:manage`，PUT 要求同源 | 无 | 读取或保存私有区与分享直连开关、文件大小阈值和链接有效期 |
 | `/api/v1/admin/storage/backends` | POST | `storage:manage` + 同源 | 无 | 同事务写入后端配置、加密凭证和可选挂载 |
 | `/api/v1/admin/storage/backends/:id` | PUT/DELETE | `storage:manage` + 同源 | 无 | 有挂载时锁定连接配置。删除要求挂载全部卸载、未完成上传和回收站文件均已处理，并级联清理私有索引与分享 |
 | `/api/v1/admin/storage/backends/:id/tests` | POST | `storage:manage` + 同源 | 无 | 列一次桶根验证连通性 |
@@ -613,6 +614,7 @@ verify  → 校验 clientDataJSON（type/challenge/origin）
 - 挂载卸载 → 分享状态显示 `invalid`，文件不可访问；恢复挂载后按原版本重新可用。
 - 目录分享用 `POST /api/v1/shares { kind: 'directory', path, days, password? }` 创建。`DriveState` 在写入分享时给目录分配稳定 `directoryId`，并保留成为空目录后的索引行。删除目录会移除 ID，重建的同名目录有自己的身份。
 - 目录打开返回 `{ directory: { name } }`。浏览和下载都校验密码、撤销状态、有效期和挂载状态，再将相对路径拼入由目录 ID 定位的当前子树。匿名访客只能读取当前目录索引中的条目。子目录列表和下载均禁止共享缓存，分页游标绑定分享 ID 与相对路径。
+- 私有区与分享直连分别配置，默认关闭。符合阈值的新上传文件使用一次性 `.versions/<writeId>` 对象键，并预先保存附件和 `no-store` 元数据。Worker 完成原有权限、挂载和版本校验后，才为满足条件的下载返回临时预签名重定向。分享直链的有效期受分享及密码解锁到期时间约束，撤销会停止签发新直链。
 - 分享里的内容随目录变化。新增、移入和覆盖的文件会出现在分享里，移出或软删除的文件立即离开分享。挂载前缀变更时目录 ID 随索引暂存，恢复原前缀后链接可继续访问原目录。
 
 ### 6.6 发布（私有 → 公开）

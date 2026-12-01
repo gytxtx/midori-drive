@@ -22,6 +22,8 @@ export interface ObjectMeta {
   /** HTTP entity tag as returned by the provider (R2 keeps its quotes). */
   etag: string;
   contentType: string | null;
+  contentDisposition?: string;
+  cacheControl?: string;
   uploaded: Date;
   /** Custom metadata with lower-cased keys. */
   customMetadata: Record<string, string>;
@@ -34,6 +36,8 @@ export interface ObjectBody {
 
 export interface PutOptions {
   contentType?: string;
+  contentDisposition?: string;
+  cacheControl?: string;
   customMetadata?: Record<string, string>;
 }
 
@@ -67,6 +71,7 @@ export interface StorageBackend {
 
   head(key: string): Promise<ObjectMeta | null>;
   get(key: string, range?: { offset: number; length: number }): Promise<ObjectBody | null>;
+  presignDownload?(key: string, expirySeconds: number, now: Date): Promise<string | null>;
   put(key: string, body: ReadableStream | Uint8Array, options?: PutOptions): Promise<ObjectMeta>;
   delete(keys: string | string[]): Promise<void>;
   list(options: ListOptions): Promise<ListPage>;

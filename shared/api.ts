@@ -27,6 +27,7 @@ export const apiRoutes = {
   adminAccounts: `${API_PREFIX}/admin/accounts`,
   adminInvites: `${API_PREFIX}/admin/invites`,
   adminStorage: `${API_PREFIX}/admin/storage`,
+  adminDownloadSettings: `${API_PREFIX}/admin/storage/download-settings`,
   adminBackends: `${API_PREFIX}/admin/storage/backends`,
   adminMounts: `${API_PREFIX}/admin/storage/mounts`,
   drive: (space: Space, resource: string) => `${API_PREFIX}/${space}/${resource}`,
@@ -239,6 +240,25 @@ export interface StorageSnapshot {
   backends: Backend[];
   mounts: Mount[];
 }
+
+export interface DownloadSettings {
+  privateDirect: boolean;
+  shareDirect: boolean;
+  minimumMiB: number;
+  expirySeconds: number;
+}
+
+export const DEFAULT_DOWNLOAD_SETTINGS: Readonly<DownloadSettings> = {
+  privateDirect: false,
+  shareDirect: false,
+  minimumMiB: 512,
+  expirySeconds: 120,
+};
+
+export const DOWNLOAD_SETTINGS_LIMITS = {
+  minimumMiB: { min: 1, max: 5 * 1024 * 1024 },
+  expirySeconds: { min: 30, max: 600 },
+} as const;
 
 export interface MutationResult {
   ok: true;

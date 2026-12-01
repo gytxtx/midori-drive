@@ -1,6 +1,7 @@
 import { apiRoutes, type Space } from '../shared/api';
 import type { Account } from './accounts';
 import { requirePermission } from './auth';
+import { privateDownloadUrl } from './direct-download';
 import { driveState } from './drive-state';
 import { errorResponse, HttpError, withSecurityHeaders } from './http';
 import { catalogMountPath } from './mounts';
@@ -75,7 +76,8 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
       const { mount, rel } = await requireLocatedPath(env, 'private', path);
       const file = rel ? await driveState(env).privateFile(owner.id, catalogMountPath(mount.name, rel)) : null;
       if (!file || file.mountId !== mount.id) throw new HttpError(404, 'FILE_NOT_FOUND');
-      return serveObject(request, await backendForMount(env, mount), file.objectKey, path, 'private', file.version);
+      const backend = await backendForMount(env, mount);
+      return serveObject(request, backend, file.objectKey, path, 'private', file.version, privateDownloadUrl(env, mount, backend));
     }
     if (!privateReadPaths.has(pathname)) throw new HttpError(404, 'NOT_FOUND');
   }

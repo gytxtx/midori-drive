@@ -26,6 +26,7 @@ export interface MiniflareWorkerOptions {
   script: string;
   compatibilityDate?: string;
   bindings?: Record<string, unknown>;
+  outboundService?: (request: Request) => Promise<Response>;
   kvNamespaces?: string[];
   r2Buckets?: string[];
   durableObjects?: Record<string, MiniflareDurableObject>;
@@ -51,6 +52,7 @@ export function createMiniflare(worker: MiniflareWorkerOptions): MiniflareInstan
           modules: true,
           script: worker.script,
           ...(worker.bindings ? { bindings: worker.bindings } : {}),
+          ...(worker.outboundService ? { outboundService: worker.outboundService } : {}),
           ...(worker.kvNamespaces ? { kvNamespaces: worker.kvNamespaces } : {}),
           ...(worker.r2Buckets ? { r2Buckets: worker.r2Buckets } : {}),
           ...(worker.durableObjects ? { durableObjects: worker.durableObjects } : {}),

@@ -10,6 +10,7 @@ import LoadingState from '../components/ui/LoadingState';
 import type { Space } from '../types';
 import BackendDialog from './storage/BackendDialog';
 import BackendSection from './storage/BackendSection';
+import DownloadSettingsSection from './storage/DownloadSettingsSection';
 import MountDialog from './storage/MountDialog';
 import MountSection from './storage/MountSection';
 import { type Backend, type Mount, supportsSpace, useStorageAdmin } from './storage/useStorageAdmin';
@@ -77,6 +78,8 @@ export default function StoragePage() {
         </>
       )}
 
+      <DownloadSettingsSection />
+
       <BackendDialog
         open={backendDialog.open}
         backend={backendDialog.backend}
@@ -107,7 +110,7 @@ export default function StoragePage() {
         description={
           confirmTarget?.kind === 'backend'
             ? '已卸载挂载的记录和私有目录索引会一并移除，桶内对象不会被删除；删除后无法在应用内恢复。'
-            : '分享与文件链接会立即失效，数据仍保留在存储后端，可随时恢复。'
+            : '卸载后网盘会停止提供此挂载的文件。已签发的直链可能在到期前仍有效。数据会保留，可恢复挂载。'
         }
         confirmLabel={confirmTarget?.kind === 'backend' ? '确认删除' : '确认卸载'}
         danger

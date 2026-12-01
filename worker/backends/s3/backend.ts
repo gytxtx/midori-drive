@@ -10,7 +10,7 @@ import {
   type UploadedPart,
   WRITE_ID_METADATA,
 } from '../types';
-import { type S3Client, S3Error } from './client';
+import { type PutMetadataOptions, type S3Client, S3Error } from './client';
 
 const WRITE_ID_KEY = WRITE_ID_METADATA.toLowerCase();
 const META_PREFIX = 'x-amz-meta-';
@@ -47,6 +47,8 @@ function objectMetaFromHeaders(key: string, headers: Headers): ObjectMeta {
   });
 
   const etag = headers.get('etag') ?? '';
+  const contentDisposition = headers.get('content-disposition');
+  const cacheControl = headers.get('cache-control');
   return {
     key,
     size: parseSize(headers.get('content-length')),
@@ -56,6 +58,8 @@ function objectMetaFromHeaders(key: string, headers: Headers): ObjectMeta {
     revision: customMetadata[WRITE_ID_KEY] ?? stripEtagQuotes(etag),
     etag,
     contentType: headers.get('content-type'),
+    ...(contentDisposition && { contentDisposition }),
+    ...(cacheControl && { cacheControl }),
     uploaded: parseDate(headers.get('last-modified')),
     customMetadata,
   };
@@ -70,6 +74,10 @@ export class S3Backend implements StorageBackend {
   async head(key: string): Promise<ObjectMeta | null> {
     const response = await this.client.headObject(key);
     return response ? objectMetaFromHeaders(key, response.headers) : null;
+  }
+
+  presignDownload(key: string, expirySeconds: number, now: Date): Promise<string | null> {
+    return this.client.presignDownload(key, expirySeconds, now);
   }
 
   async get(key: string, range?: { offset: number; length: number }): Promise<ObjectBody | null> {
@@ -168,9 +176,9 @@ export class S3Backend implements StorageBackend {
   }
 }
 
-function requestOptions(options?: PutOptions): { contentType?: string; customMetadata: Record<string, string> } {
+function requestOptions(options?: PutOptions): PutMetadataOptions {
   return {
-    ...(options?.contentType ? { contentType: options.contentType } : {}),
+    ...options,
     customMetadata: normalizeMetadata(options?.customMetadata),
   };
 }

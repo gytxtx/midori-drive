@@ -190,9 +190,11 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
     }
     if (kind === 'audio') {
       return (
-        <Box sx={{ py: 6, px: 2, width: '100%', maxWidth: 520, mx: 'auto', textAlign: 'center' }}>
+        <Box
+          sx={{ py: 6, px: 2, width: '100%', maxWidth: 520, mx: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+        >
           <EntryIcon kind="audio" size={56} />
-          <Typography variant="subtitle1" sx={{ mt: 1.5, mb: 3, overflowWrap: 'anywhere' }}>
+          <Typography variant="subtitle1" sx={{ mt: 1.5, mb: 3, overflowWrap: 'anywhere', textAlign: 'center', width: '100%' }}>
             {file.name}
           </Typography>
           <Box component="audio" src={inlineUrl} controls sx={{ width: '100%' }} />
@@ -311,9 +313,9 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
       );
     }
     return (
-      <Box sx={{ textAlign: 'center', py: 8 }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 8 }}>
         <EntryIcon kind={kind} size={64} />
-        <Typography sx={{ mt: 2 }} color="text.secondary">
+        <Typography color="text.secondary" sx={{ textAlign: 'center' }}>
           此类型无法在线预览，请下载后查看
         </Typography>
       </Box>

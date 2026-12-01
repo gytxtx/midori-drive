@@ -7,7 +7,7 @@
  * its SHA-256 can be signed; that costs memory proportional to the object (or
  * part) size but is required by some strict third-party S3 implementations.
  */
-import { encodeS3Component, encodeS3Path, type S3Credentials, sha256Base64, sha256Hex, signS3Headers } from './signing';
+import { encodeS3Component, encodeS3Path, presignS3Get, type S3Credentials, sha256Base64, sha256Hex, signS3Headers } from './signing';
 import {
   escapeXml,
   parseCompleteMultipartUploadResponseXml,
@@ -34,6 +34,8 @@ export interface S3ClientOptions {
 
 export interface PutMetadataOptions {
   contentType?: string;
+  contentDisposition?: string;
+  cacheControl?: string;
   customMetadata?: Record<string, string>;
 }
 
@@ -123,6 +125,8 @@ async function readStreamBytes(stream: ReadableStream): Promise<Uint8Array> {
 function metadataHeaders(options?: PutMetadataOptions): Headers {
   const headers = new Headers();
   if (options?.contentType) headers.set('content-type', options.contentType);
+  if (options?.contentDisposition) headers.set('content-disposition', options.contentDisposition);
+  if (options?.cacheControl) headers.set('cache-control', options.cacheControl);
   for (const [rawName, value] of Object.entries(options?.customMetadata ?? {})) {
     const name = rawName.toLowerCase().replace(/^x-amz-meta-/, '');
     if (!name) continue;
@@ -193,6 +197,11 @@ export class S3Client {
 
   headObject(key: string): Promise<Response | null> {
     return this.send('HEAD', this.requestUrl(key), { allowNotFound: true, retry: true });
+  }
+
+  async presignDownload(key: string, expirySeconds: number, now: Date): Promise<string | null> {
+    if (this.endpoint.protocol !== 'https:' || key.split('/').some((segment) => segment === '.' || segment === '..')) return null;
+    return presignS3Get(this.requestUrl(key), this.region, this.credentials, expirySeconds, now);
   }
 
   getObject(key: string, range?: { offset: number; length: number }): Promise<Response | null> {

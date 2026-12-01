@@ -79,7 +79,11 @@ export class R2Backend implements StorageBackend {
 
 function requestOptions(options?: PutOptions): R2PutOptions {
   return {
-    httpMetadata: { contentType: options?.contentType },
+    httpMetadata: {
+      contentType: options?.contentType,
+      contentDisposition: options?.contentDisposition,
+      cacheControl: options?.cacheControl,
+    },
     ...(options?.customMetadata ? { customMetadata: options.customMetadata } : {}),
   };
 }
@@ -94,6 +98,8 @@ function objectMeta(object: R2Object | R2ObjectBody): ObjectMeta {
     revision: object.version ?? customMetadata['midoriuploadid'] ?? object.httpEtag,
     etag: object.httpEtag,
     contentType: object.httpMetadata?.contentType ?? null,
+    ...(object.httpMetadata?.contentDisposition && { contentDisposition: object.httpMetadata.contentDisposition }),
+    ...(object.httpMetadata?.cacheControl && { cacheControl: object.httpMetadata.cacheControl }),
     uploaded: object.uploaded,
     customMetadata,
   };

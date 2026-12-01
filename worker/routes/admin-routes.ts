@@ -4,6 +4,8 @@ import {
   apiRoutes,
   type BackendConfig,
   type BackendKind,
+  DOWNLOAD_SETTINGS_LIMITS,
+  type DownloadSettings,
   type Space,
   type StorageSnapshot,
 } from '../../shared/api';
@@ -55,8 +57,37 @@ function assertInviteDays(value: unknown): number {
   return days;
 }
 
+function downloadSettings(input: Partial<DownloadSettings> | null): DownloadSettings {
+  const { privateDirect, shareDirect, minimumMiB, expirySeconds } = input ?? {};
+  const limits = DOWNLOAD_SETTINGS_LIMITS;
+  if (
+    typeof privateDirect !== 'boolean' ||
+    typeof shareDirect !== 'boolean' ||
+    typeof minimumMiB !== 'number' ||
+    !Number.isInteger(minimumMiB) ||
+    minimumMiB < limits.minimumMiB.min ||
+    minimumMiB > limits.minimumMiB.max ||
+    typeof expirySeconds !== 'number' ||
+    !Number.isInteger(expirySeconds) ||
+    expirySeconds < limits.expirySeconds.min ||
+    expirySeconds > limits.expirySeconds.max
+  ) {
+    throw new HttpError(400, 'BAD_DOWNLOAD_SETTINGS', '请输入有效的直连下载大小和链接有效期。');
+  }
+  return { privateDirect, shareDirect, minimumMiB, expirySeconds };
+}
+
 export async function handleAdminRoutes(c: RouteContext): Promise<Response | null> {
   const { request, env, pathname } = c;
+
+  if (pathname === apiRoutes.adminDownloadSettings) {
+    requireMethod(request, ['GET', 'PUT']);
+    await requirePermission(request, env, 'storage:manage');
+    const state = driveState(env);
+    if (request.method === 'GET') return json(await state.getDownloadSettings());
+    assertOrigin(request, env);
+    return json(await state.setDownloadSettings(downloadSettings(await readJson<Partial<DownloadSettings> | null>(request))));
+  }
 
   if (pathname === apiRoutes.adminAccounts) {
     requireMethod(request, ['GET']);

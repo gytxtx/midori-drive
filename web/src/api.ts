@@ -7,6 +7,7 @@ import {
   type BackendConfig,
   type BackendKind,
   type CreateShareInput,
+  type DownloadSettings,
   type FolderShortcut,
   type FolderShortcuts,
   type Invite,
@@ -130,6 +131,8 @@ export const adminApi = {
 
 export const storageApi = {
   snapshot: () => api<StorageSnapshot>(apiRoutes.adminStorage),
+  downloadSettings: (signal?: AbortSignal) => api<DownloadSettings>(apiRoutes.adminDownloadSettings, { signal }),
+  saveDownloadSettings: (body: DownloadSettings) => putJson<DownloadSettings>(apiRoutes.adminDownloadSettings, body),
   createBackend: (body: BackendWrite) => postJson<Backend>(apiRoutes.adminBackends, body),
   updateBackend: (id: string, body: Partial<BackendWrite>) => putJson<Backend>(apiRoutes.backendAdmin(id), body),
   deleteBackend: (id: string) => deleteJson<MutationResult>(apiRoutes.backendAdmin(id)),

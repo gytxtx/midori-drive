@@ -213,7 +213,9 @@ export function mountPath(path: string): string {
   return path ? `r2/${path}` : 'r2';
 }
 
-export async function createDriveHarness(options: { origin?: string } = {}): Promise<DriveHarness> {
+export async function createDriveHarness(
+  options: { origin?: string; r2DownloadSigning?: string; outboundService?: (request: Request) => Promise<Response> } = {},
+): Promise<DriveHarness> {
   const origin = options.origin ?? DRIVE_TEST_ORIGIN;
   const source = await bundleSource(readFileSync(DRIVE_TEST_WORKER_URL, 'utf8'), {
     resolveDir: DRIVE_TEST_WORKER_DIR,
@@ -233,7 +235,9 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
       SESSION_SECRET: secret,
       STORAGE_SECRET: storageSecret,
       ALLOWED_ORIGINS: origin,
+      ...(options.r2DownloadSigning && { R2_PRIVATE_DOWNLOAD_SIGNING: options.r2DownloadSigning }),
     },
+    ...(options.outboundService && { outboundService: options.outboundService }),
     kvNamespaces: ['AUTH'],
     r2Buckets: ['BUCKET', 'PRIVATE_BUCKET'],
     durableObjects: {
@@ -262,6 +266,7 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
 
     const response = await mf.dispatchFetch(origin + path, {
       method,
+      ...(allowedRedirect(expected) && { redirect: 'manual' as const }),
       ...(body === undefined ? {} : { body: body as BodyInit }),
       headers: requestHeaders,
     });
@@ -599,4 +604,8 @@ export async function createDriveHarness(options: { origin?: string } = {}): Pro
     },
     dispose: () => mf.dispose(),
   };
+}
+
+function allowedRedirect(expected: number | number[]) {
+  return Array.isArray(expected) ? expected.includes(302) : expected === 302;
 }

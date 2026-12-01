@@ -1,12 +1,13 @@
 import type { UploadSession as UploadSessionView } from '../shared/api';
 import { type Account, quotaExceeded } from './accounts';
+import { DIRECT_DOWNLOAD_CACHE_CONTROL, MEBIBYTE, PRIVATE_VERSIONS_PREFIX } from './direct-download';
 import { driveState } from './drive-state';
 import { HttpError, json, notADirectory } from './http';
 import { MAX_UPLOAD_BYTES, PART_SIZE, UPLOAD_LIMIT, UPLOAD_TTL_SECONDS } from './limits';
 import { catalogMountPath, logicalMountPath, mountKeyPrefix } from './mounts';
 import { assertObjectName, keyFor, normalizeRel } from './paths';
 import { PRIVATE_UPLOAD_ID } from './private-catalog';
-import { abortMultipart, hasFileAncestor, headFile, startMultipart } from './r2';
+import { abortMultipart, contentDisposition, hasFileAncestor, headFile, startMultipart } from './r2';
 import { enforceLimit } from './ratelimit';
 import { readJson } from './request';
 import type { RouteContext } from './routes/context';
@@ -85,7 +86,6 @@ export async function initUpload(c: RouteContext, account: Account): Promise<Res
   if (!body.overwrite && (target?.file || publicHead)) throw new HttpError(409, 'ALREADY_EXISTS');
   if (target?.exceedsQuota) throw quotaExceeded();
   const expectedVersion = target ? (target.file?.version ?? null) : (publicHead?.revision ?? null);
-  if (target?.inTrash || (target?.owner && target.owner !== catalogPath)) key = keyFor(prefix, `.versions/${crypto.randomUUID()}`);
   const privateUpload =
     space === 'private'
       ? {
@@ -99,8 +99,20 @@ export async function initUpload(c: RouteContext, account: Account): Promise<Res
         }
       : undefined;
   const writeId = privateUpload?.writeId ?? crypto.randomUUID();
+  const settings = privateUpload ? await state.getDownloadSettings() : null;
+  const direct = settings && (settings.privateDirect || settings.shareDirect) && size >= settings.minimumMiB * MEBIBYTE;
+  // Physical version keys are never reused, including when a user chooses the same logical path.
+  if (
+    direct ||
+    (privateUpload && rel.startsWith(PRIVATE_VERSIONS_PREFIX)) ||
+    target?.inTrash ||
+    (target?.owner && target.owner !== catalogPath)
+  ) {
+    key = keyFor(prefix, `${PRIVATE_VERSIONS_PREFIX}${writeId}`);
+  }
   const uploadId = await startMultipart(backend, key, rel, String(body.contentType ?? ''), {
-    [PRIVATE_UPLOAD_ID]: writeId,
+    customMetadata: { [PRIVATE_UPLOAD_ID]: writeId },
+    ...(direct && { contentDisposition: contentDisposition(name, false), cacheControl: DIRECT_DOWNLOAD_CACHE_CONTROL }),
   });
   const targetToken: UploadToken = {
     typ: 'upload',

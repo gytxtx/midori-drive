@@ -1,5 +1,5 @@
 import type { Entry, FileEntry, FolderEntry } from '../shared/browse';
-import type { ObjectBody, ObjectMeta, StorageBackend } from './backends/types';
+import type { ObjectBody, ObjectMeta, PutOptions, StorageBackend } from './backends/types';
 import { HttpError, notADirectory } from './http';
 import { baseName, keyFor, normalizeRel, parentRel } from './paths';
 
@@ -136,7 +136,7 @@ export function parseRange(header: string | null, size: number): { offset: numbe
   return { offset: start, length: end - start + 1 };
 }
 
-function contentDisposition(name: string, inline: boolean): string {
+export function contentDisposition(name: string, inline: boolean): string {
   const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
   return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
@@ -177,6 +177,7 @@ export async function serveObject(
   rel: string,
   space: Space,
   revision?: string,
+  downloadUrl?: (head: ObjectMeta, disposition: string) => Promise<string | null>,
 ): Promise<Response> {
   const head = await backend.head(key);
   if (!head || (revision !== undefined && head.revision !== revision)) throw new HttpError(404, 'FILE_NOT_FOUND');
@@ -186,7 +187,8 @@ export async function serveObject(
   const contentType = !metadataType || metadataType === 'application/octet-stream' ? guessContentType(rel) : metadataType;
   const mime = contentType.split(';')[0].trim().toLowerCase();
   const safeInline = /^(?:audio|video)\/[a-z0-9.+-]+$/.test(mime) || SAFE_INLINE_TYPES.has(mime);
-  const inline = safeInline && new URL(req.url).searchParams.get('inline') === '1';
+  const previewRequested = new URL(req.url).searchParams.get('inline') === '1';
+  const disposition = contentDisposition(name, safeInline && previewRequested);
   const framePolicy = "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
   const csp = mime === 'image/svg+xml' ? `sandbox; ${framePolicy}; style-src 'unsafe-inline'` : framePolicy;
 
@@ -195,7 +197,7 @@ export async function serveObject(
     'accept-ranges': 'bytes',
     etag: head.etag,
     'last-modified': head.uploaded.toUTCString(),
-    'content-disposition': contentDisposition(name, inline),
+    'content-disposition': disposition,
     'cache-control': space === 'public' ? 'public, max-age=300' : 'private, no-store',
     ...(space === 'private'
       ? {
@@ -217,13 +219,18 @@ export async function serveObject(
     return new Response(null, { status: 200, headers: baseHeaders });
   }
 
-  const range = parseRange(req.headers.get('range'), head.size);
+  const rangeHeader = req.headers.get('range');
+  const range = parseRange(rangeHeader, head.size);
+  if (range?.length === 0) {
+    throw new HttpError(416, 'RANGE_NOT_SATISFIABLE', undefined, {
+      'content-range': `bytes */${head.size}`,
+    });
+  }
+  if (downloadUrl && !previewRequested && (rangeHeader === null || range)) {
+    const url = await downloadUrl(head, disposition);
+    if (url) return new Response(null, { status: 302, headers: { location: url, 'cache-control': 'private, no-store' } });
+  }
   if (range) {
-    if (range.length === 0) {
-      throw new HttpError(416, 'RANGE_NOT_SATISFIABLE', undefined, {
-        'content-range': `bytes */${head.size}`,
-      });
-    }
     const object = await backend.get(key, { offset: range.offset, length: range.length });
     const versioned = ensureFileVersion(object, head.revision);
     baseHeaders.set('content-length', String(range.length));
@@ -325,11 +332,11 @@ export async function startMultipart(
   key: string,
   rel: string,
   contentType: string,
-  customMetadata?: Record<string, string>,
+  options?: Omit<PutOptions, 'contentType'>,
 ): Promise<string> {
   return backend.createMultipart(key, {
     contentType: contentType || guessContentType(rel),
-    ...(customMetadata ? { customMetadata } : {}),
+    ...options,
   });
 }
 

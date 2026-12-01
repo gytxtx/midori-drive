@@ -8,6 +8,7 @@ export interface RateLimitBinding {
 export interface Env {
   BUCKET?: R2Bucket;
   PRIVATE_BUCKET?: R2Bucket;
+  R2_PRIVATE_DOWNLOAD_SIGNING?: string;
   DRIVE_STATE: DurableObjectNamespace<DriveState>;
   PUBLISH_QUEUE: DurableObjectNamespace<PublishQueue>;
   AUTH: KVNamespace;

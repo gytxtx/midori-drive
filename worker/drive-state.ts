@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { AccountRole } from '../shared/access';
-import type { RestoreTrashInput, TrashPage } from '../shared/api';
+import { DEFAULT_DOWNLOAD_SETTINGS, type DownloadSettings, type RestoreTrashInput, type TrashPage } from '../shared/api';
 import type { BrowseOptions, EntryPosition } from '../shared/browse';
 import { type Account, type AccountStatus, type AccountWithSecret, ADMIN_ACCOUNT_ID, addAccountColumn } from './accounts';
 import { decryptBackendSecret, encryptBackendSecret } from './backend-secrets';
@@ -264,6 +264,15 @@ export class DriveState extends DurableObject<Env> {
   findUploadSession(resumeKey: string) {
     const session = this.uploads.find(resumeKey, Date.now());
     return this.currentUploadDirectory(session?.target.privateUpload) ? session : null;
+  }
+
+  getDownloadSettings(): DownloadSettings {
+    return this.ctx.storage.kv.get<DownloadSettings>('download-settings') ?? DEFAULT_DOWNLOAD_SETTINGS;
+  }
+
+  setDownloadSettings(settings: DownloadSettings): DownloadSettings {
+    this.ctx.storage.kv.put('download-settings', settings);
+    return settings;
   }
 
   private currentUploadDirectory(upload: Omit<PrivateUpload, 'objectKey'> | undefined): boolean {

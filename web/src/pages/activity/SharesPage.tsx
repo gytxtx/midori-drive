@@ -130,7 +130,7 @@ export default function SharesPage() {
       <ConfirmDialog
         open={pending !== null}
         title="撤销分享链接？"
-        description="撤销后，持有这条链接的人将失去访问权限。"
+        description="撤销后，分享入口会关闭。已签发的直链可能在到期前仍有效。"
         confirmLabel="确认撤销"
         danger
         busy={busy}
