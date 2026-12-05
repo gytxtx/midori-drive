@@ -849,7 +849,8 @@ test('drive authorization and background publishing', async (t) => {
     await request('/api/v1/session', 200, { cookie: reloginCookie }).then(async (response) => {
       assert.equal((await response.json()).authenticated, false);
     });
-    await request('/api/v1/sessions', 401, options(null, { username: 'newbie', password: nextPassword }));
+    const disabledLogin = await request('/api/v1/sessions', 403, options(null, { username: 'newbie', password: nextPassword }));
+    assert.equal((await disabledLogin.json()).error, 'ACCOUNT_DISABLED');
     await request(`/api/v1/admin/accounts/${newbie.id}/status`, 200, options(owner, { status: 'active' }, 'PUT'));
     await request('/api/v1/sessions', 200, options(null, { username: 'newbie', password: nextPassword }));
 
