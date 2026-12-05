@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { errorMessage } from '../errors';
-import { mdPageBottomOffset, mdRadius, mdSurface } from '../theme';
+import { mdPageBottomOffset, mdRadius, mdSafeArea, mdSurface } from '../theme';
 import type { FileEntry, Space } from '../types';
 import { browseUrl, driveApi, fileKind, fileUrl, formatBytes, parentPath, withAccount } from '../util';
 import Breadcrumbs from './Breadcrumbs';
@@ -84,6 +84,8 @@ export default function DirectorySearch({
         aria-labelledby="search-results-title"
         sx={{
           p: { xs: 2, sm: 3 },
+          pl: { xs: `max(16px, ${mdSafeArea.left})`, sm: `max(24px, ${mdSafeArea.left})` },
+          pr: { xs: `max(16px, ${mdSafeArea.right})`, sm: `max(24px, ${mdSafeArea.right})` },
           minHeight: { xs: 'calc(100dvh - 148px)', md: 'calc(100dvh - 96px)' },
           borderRadius: { xs: 0, md: mdRadius.panel },
           bgcolor: mdSurface.pane,

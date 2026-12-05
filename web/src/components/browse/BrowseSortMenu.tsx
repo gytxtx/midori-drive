@@ -32,7 +32,7 @@ function SortGroup<T extends string>({
   const labelId = useId();
   return (
     <Box component="li" role="presentation" sx={{ py: 0.5, '& + &': { borderTop: '1px solid var(--md-sys-color-outline-variant)' } }}>
-      <ListSubheader component="div" id={labelId} disableSticky sx={{ bgcolor: 'transparent', lineHeight: '32px', fontSize: 12 }}>
+      <ListSubheader component="div" id={labelId} disableSticky sx={{ bgcolor: 'transparent', typography: 'caption', py: 1 }}>
         {label}
       </ListSubheader>
       <Box component="ul" role="group" aria-labelledby={labelId} sx={{ m: 0, p: 0 }}>
@@ -77,7 +77,7 @@ export default function BrowseSortMenu({
       <Button
         size="small"
         variant={folders && anchor ? 'tonal' : 'text'}
-        startIcon={folders ? <SortRoundedIcon /> : undefined}
+        startIcon={folders ? <SortRoundedIcon fontSize="small" /> : undefined}
         endIcon={folders ? undefined : order === 'asc' ? <ArrowUpwardRoundedIcon /> : <ArrowDownwardRoundedIcon />}
         aria-label={`排序：${SORT_LABELS[sort]}，${ORDER_LABELS[sort][order]}`}
         aria-haspopup="menu"
@@ -94,7 +94,6 @@ export default function BrowseSortMenu({
               '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } },
             }),
           '@media (pointer: coarse)': { minHeight: 44 },
-          '& svg': { fontSize: 18 },
         }}
       >
         {folders ? '排序' : SORT_LABELS[sort]}

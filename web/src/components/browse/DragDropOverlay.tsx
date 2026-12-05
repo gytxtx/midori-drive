@@ -26,7 +26,7 @@ export default function DragDropOverlay({ active, targetLabel }: { active: boole
             sx={{
               width: 64,
               height: 64,
-              borderRadius: '20px',
+              borderRadius: mdRadius.tile,
               mx: 'auto',
               mb: 1.5,
               display: 'grid',
@@ -35,7 +35,7 @@ export default function DragDropOverlay({ active, targetLabel }: { active: boole
               color: 'var(--md-sys-color-on-primary)',
             }}
           >
-            <CloudUploadRoundedIcon sx={{ fontSize: 32 }} />
+            <CloudUploadRoundedIcon fontSize="large" />
           </Box>
           <Typography variant="h6" sx={{ fontWeight: 600, color: 'var(--md-sys-color-on-primary-container)' }}>
             松开即可上传到「{targetLabel}」

@@ -32,7 +32,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { accountApi } from '../api';
 import { useConfig } from '../config';
 import { announceLogout, hasPermission, useSession } from '../session';
-import { mdLayer, mdSafeArea, mdSurface, motionAllowed, type ThemePreference, useThemeMode } from '../theme';
+import { mdLayer, mdRadius, mdSafeArea, mdSurface, motionAllowed, type ThemePreference, useThemeMode } from '../theme';
 
 interface Props {
   onOpenNav: () => void;
@@ -154,13 +154,14 @@ export default function TopBar({ onOpenNav }: Props) {
                 flex: 1,
                 minWidth: 0,
                 maxWidth: 720,
-                borderRadius: 999,
-                bgcolor: mdSurface.elevated,
+                borderRadius: mdRadius.pill,
+                bgcolor: mdSurface.card,
                 color: 'var(--md-sys-color-on-surface-variant)',
                 cursor: 'text',
                 [motionAllowed]: {
                   transition: 'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)',
                 },
+                '@media (hover: hover)': { '&:hover': { bgcolor: mdSurface.elevated } },
                 '&:focus-within': {
                   bgcolor: mdSurface.highest,
                   outline: '2px solid var(--md-sys-color-primary)',
@@ -168,7 +169,7 @@ export default function TopBar({ onOpenNav }: Props) {
                 },
               }}
             >
-              <SearchRoundedIcon sx={{ flexShrink: 0, fontSize: 21 }} />
+              <SearchRoundedIcon fontSize="small" />
               <InputBase
                 id="global-search"
                 type="search"
@@ -179,7 +180,7 @@ export default function TopBar({ onOpenNav }: Props) {
                 sx={{
                   flex: 1,
                   minWidth: 0,
-                  fontSize: { xs: '1rem', md: '0.96875rem' },
+                  typography: 'body1',
                   color: 'var(--md-sys-color-on-surface)',
                   '& input::placeholder': { color: 'var(--md-sys-color-on-surface-variant)', opacity: 1 },
                   '& input::-webkit-search-cancel-button': { display: 'none' },
@@ -187,13 +188,13 @@ export default function TopBar({ onOpenNav }: Props) {
               />
               {query && (
                 <IconButton onClick={clearSearch} aria-label="清除搜索" size="small" sx={{ mr: -0.75 }}>
-                  <CloseRoundedIcon sx={{ fontSize: 18 }} />
+                  <CloseRoundedIcon fontSize="small" />
                 </IconButton>
               )}
             </Box>
           ) : (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: 1, minWidth: 0, pl: { xs: 0.5, md: 1 } }}>
-              <Typography component="span" variant="h6" sx={{ fontSize: { xs: '1.05rem', md: '1.15rem' }, fontWeight: 600 }} noWrap>
+              <Typography component="span" variant="subtitle1" sx={{ fontWeight: 600 }} noWrap>
                 {pageHeading(pathname, siteName)}
               </Typography>
             </Box>
@@ -212,15 +213,13 @@ export default function TopBar({ onOpenNav }: Props) {
                   sx={{
                     width: 36,
                     height: 36,
-                    fontSize: '0.9375rem',
+                    typography: 'subtitle2',
                     fontWeight: 600,
-                    bgcolor: session.authenticated
-                      ? 'var(--md-sys-color-primary-container)'
-                      : 'var(--md-sys-color-surface-container-highest)',
+                    bgcolor: session.authenticated ? 'var(--md-sys-color-primary-container)' : mdSurface.highest,
                     color: session.authenticated ? 'var(--md-sys-color-on-primary-container)' : 'var(--md-sys-color-on-surface-variant)',
                   }}
                 >
-                  {session.authenticated ? avatarText : <PersonOutlineRoundedIcon sx={{ fontSize: 20 }} />}
+                  {session.authenticated ? avatarText : <PersonOutlineRoundedIcon fontSize="small" />}
                 </Avatar>
               </IconButton>
             </Tooltip>
@@ -235,14 +234,14 @@ export default function TopBar({ onOpenNav }: Props) {
                 paper: { sx: { width: 272, maxWidth: `calc(100vw - 24px - ${mdSafeArea.left} - ${mdSafeArea.right})`, mt: 0.75 } },
               }}
             >
-              <Box sx={{ px: 2, py: 1.25 }}>
+              <Box sx={{ px: 1.5, py: 1.5, bgcolor: mdSurface.card, borderRadius: mdRadius.badge }}>
                 {session.authenticated ? (
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
                     <Avatar
                       sx={{
                         width: 38,
                         height: 38,
-                        fontSize: '0.95rem',
+                        typography: 'subtitle2',
                         fontWeight: 600,
                         bgcolor: 'var(--md-sys-color-primary-container)',
                         color: 'var(--md-sys-color-on-primary-container)',
@@ -287,16 +286,16 @@ export default function TopBar({ onOpenNav }: Props) {
                   }}
                   aria-label="选择外观主题"
                 >
-                  <ToggleButton value="light" aria-label="浅色模式" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
-                    <LightModeOutlinedIcon sx={{ fontSize: 16 }} />
+                  <ToggleButton value="light" aria-label="浅色模式" sx={{ gap: 0.5, typography: 'caption', px: 0.5 }}>
+                    <LightModeOutlinedIcon fontSize="inherit" />
                     浅色
                   </ToggleButton>
-                  <ToggleButton value="dark" aria-label="深色模式" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
-                    <DarkModeOutlinedIcon sx={{ fontSize: 16 }} />
+                  <ToggleButton value="dark" aria-label="深色模式" sx={{ gap: 0.5, typography: 'caption', px: 0.5 }}>
+                    <DarkModeOutlinedIcon fontSize="inherit" />
                     深色
                   </ToggleButton>
-                  <ToggleButton value="system" aria-label="跟随系统" sx={{ gap: 0.5, fontSize: '0.75rem' }}>
-                    <ContrastRoundedIcon sx={{ fontSize: 16 }} />
+                  <ToggleButton value="system" aria-label="跟随系统" sx={{ gap: 0.5, typography: 'caption', px: 0.5 }}>
+                    <ContrastRoundedIcon fontSize="inherit" />
                     系统
                   </ToggleButton>
                 </ToggleButtonGroup>

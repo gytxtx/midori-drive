@@ -3,6 +3,7 @@ import { Button, Card, CardContent, Stack } from '@mui/material';
 import type { ReactNode } from 'react';
 import ErrorAlert from '../../components/ui/ErrorAlert';
 import LoadingState from '../../components/ui/LoadingState';
+import { mdRadius, mdSurface } from '../../theme';
 import PageContainer from '../../components/ui/PageContainer';
 import PageHeader from '../../components/ui/PageHeader';
 
@@ -19,6 +20,36 @@ interface ActivityLayoutProps {
 }
 
 /** Shared shell for the shares and publish-job activity pages. */
+export const activityRecordSx = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'stretch',
+  gap: 1.5,
+  p: { xs: 1.5, sm: 2 },
+  minWidth: 0,
+  bgcolor: mdSurface.card,
+  borderRadius: mdRadius.control,
+} as const;
+
+export const activityMetaSx = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  columnGap: 2,
+  rowGap: 0.5,
+  color: 'text.secondary',
+  typography: 'body2',
+  overflowWrap: 'anywhere',
+} as const;
+
+export const activityHeadingSx = {
+  display: 'flex',
+  alignItems: 'baseline',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  columnGap: 2,
+  rowGap: 0.5,
+} as const;
+
 export default function ActivityLayout({ title, subtitle, loading, error, older, newer, refresh, actions, children }: ActivityLayoutProps) {
   return (
     <PageContainer maxWidth={980}>

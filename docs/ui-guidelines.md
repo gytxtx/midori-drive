@@ -13,7 +13,7 @@
 </PageContainer>
 ```
 
-- 默认 `maxWidth=1120`、`px={{ xs: 2, md: 3 }}`、`pt={{ xs: 1.5, md: 2.5 }}`、`pb={{ xs: 'calc(88px + env(safe-area-inset-bottom))', md: 5 }}`。
+- 默认最大宽度为 1120px，桌面左右留白 24px，移动端至少 16px 并考虑左右安全区。顶部留白为移动端 12px、桌面 20px，底部留白使用 `mdPageBottomOffset`。
 - `AdminShell`、`AccountPage`、`FolderShortcutsPage`、`SharesPage`、`PublishJobsPage` 已迁移；新页面直接复用。
 - `BrowsePage` 是特例：它自带面包屑与列表滚动区，容器参数由页面内部决定，不要强行套 `PageContainer`。
 - 管理页使用 `AdminShell`（内部已包含 `PageContainer` + `PageHeader` + 刷新/操作区）。
@@ -30,6 +30,9 @@
 | `ui/ConfirmDialog` | 危险/确认操作 | `danger` 用于删除/撤销；`busy` 时按钮内显示 spinner 并给 Dialog 加 `aria-busy` |
 | `ui/StatusChip` | 状态标签 | `tone` 映射到 M3 颜色角色 |
 | `ui/CopyField` | 只读链接/密码 | 默认内联复制按钮；无可见 `label` 时必须传 `ariaLabel` |
+| `ui/StandaloneCard` | 登录、邀请和公开分享 | 统一居中卡片、响应式留白及四边安全区，支持卡片上方的返回入口 |
+
+活动列表将路径、状态和元信息分开排版。元信息使用可换行的间距布局，日期、容量及计数使用 `md-tabular`。
 
 新增通用组件前先检查以上清单；只有被 2 个以上页面使用、且结构稳定时才放入 `ui/`。
 
@@ -57,8 +60,11 @@
 ## 5. 设计 token
 
 - **颜色**：唯一来源是 `m3.ts`；`theme.ts` 同时写入 MUI palette 与 `--md-sys-color-*` CSS 变量。
+  - `npm run gen:theme` 以 `#3daa6a` 生成运行时直接读取的 `theme.generated.json`，同时同步 `index.html` 的初始主题色。
   - 组件内优先用 MUI 语义：`color="primary"`、`bgcolor: 'background.paper'`、`color: 'text.secondary'`。
   - 需要 CSS 变量时用 `var(--md-sys-color-*)`，不要写死 hex。
+  - 成功状态使用 primary 角色，提示与警告使用 tertiary，错误使用 error。状态标签和提示同时使用文字或图标表达含义。
+- **表面**：`mdSurface` 将 Level 0–4 依次映射到画布、工作区、嵌套卡片、浮层及重点表面。浮动组件使用基于 shadow 角色的 `mdFloatingShadow`，交互容器通过 `mdStateLayer` 混合成对的内容角色。
 - **圆角**：`mdRadius` 为 `panel 28px / card 24px / tile 22px / control 14px / badge 12px / pill 999px`。新增代码优先使用主题默认值；需要字面量时从 `theme.ts` 的 `mdRadius` 取，不要新增散落数值。
 - **间距**：以 8px 网格为主；`0.5` 的倍数可接受。避免 `0.35`、`0.85`、`1.15` 这类一次性数值。
 - **字号**：优先使用 MUI 变体（`h6`、`subtitle1`、`body2`、`caption`），不要在 `sx` 里重复写 `fontSize`。
@@ -77,7 +83,7 @@
 - 触控目标最小 44×44；MUI 默认 38 的按钮在移动端场景需显式提高 `minHeight`（主题已为粗指针设备提供 `minHeight: 44`，包括顶栏主题切换用的 `MuiToggleButton`）。
 - 全屏预览在 `<md` 使用两行头部：文件名与关闭按钮固定首行，操作栏次行横向滚动；正文用弹性高度而非固定减去估算值，底部安全区加在正文而非头部。图片/视频/PDF 填满可用区域，文本、Markdown、CSV 在内部滚动，Markdown 表格与代码块允许横向滚动。
 - 网格在 `<md` 为 2 列；详情面板在 `<lg` 改为 Dialog。
-- 触控选择栏吸底时固定在底部导航上方，`<sm` 使用两行布局保证 320px 窄屏也能触达全部操作；内容区额外预留选择栏高度（Browse 为 108px），避免遮挡最后一项。
+- 触控选择栏固定在底部导航上方，`<sm` 使用两行布局，保证 320px 窄屏也能触达全部操作。浏览内容和上传面板用 `mdTouchSelectionClearance` 为选择栏留出空间。
 
 ## 7. 无障碍
 

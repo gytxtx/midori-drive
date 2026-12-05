@@ -1,6 +1,6 @@
 import { Box, Stack } from '@mui/material';
 import type { ReactNode } from 'react';
-import { mdPageBottomOffset } from '../../theme';
+import { mdPageBottomOffset, mdSafeArea } from '../../theme';
 
 interface PageContainerProps {
   children: ReactNode;
@@ -15,7 +15,8 @@ export default function PageContainer({ children, maxWidth = 1120 }: PageContain
       sx={{
         maxWidth,
         mx: 'auto',
-        px: { xs: 2, md: 3 },
+        pl: { xs: `max(16px, ${mdSafeArea.left})`, md: 3 },
+        pr: { xs: `max(16px, ${mdSafeArea.right})`, md: 3 },
         pt: { xs: 1.5, md: 2.5 },
         pb: { xs: mdPageBottomOffset, md: 5 },
       }}

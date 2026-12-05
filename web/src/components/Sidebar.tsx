@@ -16,7 +16,7 @@ import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import {
   Box,
-  Button,
+  Fab,
   IconButton,
   LinearProgress,
   Link,
@@ -35,7 +35,7 @@ import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'r
 import { adminApi } from '../api';
 import { useConfig } from '../config';
 import { hasPermission, useSession } from '../session';
-import { mdRadius, motionAllowed } from '../theme';
+import { mdRadius, mdStateLayer, mdSurface, motionAllowed } from '../theme';
 import type { AccountSummary, Stats } from '../types';
 import { useUploadQueue } from '../upload-queue';
 import { formatBytes, withAccount } from '../util';
@@ -60,15 +60,14 @@ const navSx = (active: boolean) => ({
   gap: 1.5,
   height: 44,
   px: 2,
-  borderRadius: 999,
+  borderRadius: mdRadius.pill,
   textDecoration: 'none',
   color: active ? 'var(--md-sys-color-on-secondary-container)' : 'var(--md-sys-color-on-surface-variant)',
   bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
   '& .MuiListItemIcon-root': { minWidth: 'auto', color: 'inherit' },
   '& .MuiListItemText-primary': {
     ...navLabelSx,
-    fontSize: '0.875rem',
-    lineHeight: 1.25,
+    typography: 'body2',
     fontWeight: active ? 600 : 500,
   },
   [motionAllowed]: {
@@ -77,8 +76,8 @@ const navSx = (active: boolean) => ({
   },
   '&:hover': {
     bgcolor: active
-      ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
-      : 'var(--md-sys-color-surface-container-high)',
+      ? mdStateLayer('var(--md-sys-color-secondary-container)', 'var(--md-sys-color-on-secondary-container)')
+      : mdSurface.elevated,
   },
   '&:focus-visible': {
     outline: '2px solid var(--md-sys-color-primary)',
@@ -88,7 +87,7 @@ const navSx = (active: boolean) => ({
 
 function SectionLabel({ children }: { children: string }) {
   return (
-    <Typography variant="overline" color="text.secondary" sx={{ display: 'block', px: 2, pt: 1.5, pb: 0.5, letterSpacing: '0.06em' }}>
+    <Typography variant="overline" color="text.secondary" sx={{ display: 'block', px: 2, pt: 2, pb: 0.5 }}>
       {children}
     </Typography>
   );
@@ -108,14 +107,14 @@ function StorageUsageCard({ label, usage, quotaBytes = null }: { label: string; 
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 0.5,
+        gap: 1,
         px: 2,
         py: 1.5,
-        borderRadius: mdRadius.tile,
-        bgcolor: 'var(--md-sys-color-surface-container)',
+        borderRadius: mdRadius.control,
+        bgcolor: mdSurface.card,
       }}
     >
-      <Typography component="p" variant="body2" sx={{ fontWeight: 700 }}>
+      <Typography component="p" variant="subtitle2">
         {label}
       </Typography>
       {hasQuota && usage && (
@@ -125,15 +124,14 @@ function StorageUsageCard({ label, usage, quotaBytes = null }: { label: string; 
           aria-label={`${label}容量使用`}
           aria-valuetext={usageSummary}
           sx={{
-            height: 10,
-            bgcolor: 'var(--md-sys-color-surface-container-highest)',
+            bgcolor: mdSurface.highest,
             '& .MuiLinearProgress-bar': {
               bgcolor: quotaWarning ? 'var(--md-sys-color-error)' : 'var(--md-sys-color-primary)',
             },
           }}
         />
       )}
-      <Typography component="p" variant="body2" color={quotaWarning ? 'error' : 'text.secondary'} className="md-tabular">
+      <Typography component="p" variant="caption" color={quotaWarning ? 'error' : 'text.secondary'} className="md-tabular">
         {usageSummary}
       </Typography>
     </Box>
@@ -216,11 +214,11 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
           height: 52,
           px: 1.5,
           mb: 1.5,
-          borderRadius: 999,
+          borderRadius: mdRadius.pill,
           textDecoration: 'none',
           color: 'inherit',
           [motionAllowed]: { transition: 'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)' },
-          '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
+          '&:hover': { bgcolor: mdSurface.elevated },
         }}
       >
         <Box
@@ -235,9 +233,9 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
             flexShrink: 0,
           }}
         >
-          <CloudQueueRoundedIcon sx={{ fontSize: 23 }} />
+          <CloudQueueRoundedIcon />
         </Box>
-        <Typography component="span" variant="h6" sx={{ fontSize: '1.15rem', fontWeight: 600, lineHeight: 1.2 }} noWrap>
+        <Typography component="span" variant="h6" sx={{ fontWeight: 600 }} noWrap>
           {siteName}
         </Typography>
       </Link>
@@ -245,34 +243,29 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
       <Box sx={{ px: 0.5, mb: 1.5 }}>
         <Tooltip title={canTriggerNew ? '' : '当前目录只读或需要登录'}>
           <span>
-            <Button
-              fullWidth
-              variant="contained"
-              startIcon={<AddRoundedIcon />}
+            <Fab
+              variant="extended"
+              aria-haspopup="menu"
+              aria-expanded={Boolean(newAnchor)}
               disabled={!canTriggerNew}
               onClick={(event) => setNewAnchor(event.currentTarget)}
               sx={{
                 justifyContent: 'flex-start',
-                px: 2.25,
-                height: 48,
+                width: '100%',
+                px: 2,
+                gap: 1.5,
+                height: 52,
                 borderRadius: mdRadius.tile,
-                fontWeight: 600,
-                bgcolor: 'var(--md-sys-color-primary-container)',
-                color: 'var(--md-sys-color-on-primary-container)',
-                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
-                '&:hover': {
-                  bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-primary-container) 8%, var(--md-sys-color-primary-container))',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.16)',
-                },
                 '&.Mui-disabled': {
-                  bgcolor: 'var(--md-sys-color-surface-container-high)',
+                  bgcolor: mdSurface.elevated,
                   color: 'var(--md-sys-color-on-surface-variant)',
                   boxShadow: 'none',
                 },
               }}
             >
+              <AddRoundedIcon />
               新建
-            </Button>
+            </Fab>
           </span>
         </Tooltip>
 
@@ -337,9 +330,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
             aria-current={onFiles ? 'page' : undefined}
             sx={navSx(onFiles)}
           >
-            <ListItemIcon>
-              {onFiles ? <FolderRoundedIcon sx={{ fontSize: 21 }} /> : <FolderOutlinedIcon sx={{ fontSize: 21 }} />}
-            </ListItemIcon>
+            <ListItemIcon>{onFiles ? <FolderRoundedIcon fontSize="small" /> : <FolderOutlinedIcon fontSize="small" />}</ListItemIcon>
             <ListItemText primary="公开区" />
           </ListItemButton>
 
@@ -351,9 +342,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
               aria-current={onPrivate && !selectedAccount ? 'page' : undefined}
               sx={navSx(onPrivate && !selectedAccount)}
             >
-              <ListItemIcon>
-                {onPrivate ? <LockRoundedIcon sx={{ fontSize: 21 }} /> : <LockOutlinedIcon sx={{ fontSize: 21 }} />}
-              </ListItemIcon>
+              <ListItemIcon>{onPrivate ? <LockRoundedIcon fontSize="small" /> : <LockOutlinedIcon fontSize="small" />}</ListItemIcon>
               <ListItemText primary="我的空间" />
             </ListItemButton>
           )}
@@ -370,7 +359,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
               inputProps={{ 'aria-label': '查看其他账号空间' }}
               sx={{
                 borderRadius: mdRadius.control,
-                bgcolor: 'var(--md-sys-color-surface-container)',
+                bgcolor: mdSurface.card,
                 typography: 'body2',
                 '& .MuiSelect-select': { py: 1 },
               }}
@@ -401,7 +390,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
                   sx={navSx(pathname === '/shortcuts')}
                 >
                   <ListItemIcon>
-                    <StarOutlineRoundedIcon sx={{ fontSize: 21 }} />
+                    <StarOutlineRoundedIcon fontSize="small" />
                   </ListItemIcon>
                   <ListItemText primary="收藏与最近" />
                 </ListItemButton>
@@ -415,7 +404,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
                   sx={navSx(pathname === '/trash')}
                 >
                   <ListItemIcon>
-                    <DeleteOutlineRoundedIcon sx={{ fontSize: 21 }} />
+                    <DeleteOutlineRoundedIcon fontSize="small" />
                   </ListItemIcon>
                   <ListItemText primary="回收站" />
                 </ListItemButton>
@@ -429,7 +418,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
                   sx={navSx(pathname === '/shares')}
                 >
                   <ListItemIcon>
-                    <ShareOutlinedIcon sx={{ fontSize: 21 }} />
+                    <ShareOutlinedIcon fontSize="small" />
                   </ListItemIcon>
                   <ListItemText primary="我的分享" />
                 </ListItemButton>
@@ -443,7 +432,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
                   sx={navSx(pathname === '/publish')}
                 >
                   <ListItemIcon>
-                    <PublishRoundedIcon sx={{ fontSize: 21 }} />
+                    <PublishRoundedIcon fontSize="small" />
                   </ListItemIcon>
                   <ListItemText primary="发布任务" />
                 </ListItemButton>
@@ -464,7 +453,7 @@ export default function Sidebar({ total, privateTotal = null, onNavigate, onClos
                 sx={navSx(onAdmin)}
               >
                 <ListItemIcon>
-                  {onAdmin ? <SettingsRoundedIcon sx={{ fontSize: 21 }} /> : <SettingsOutlinedIcon sx={{ fontSize: 21 }} />}
+                  {onAdmin ? <SettingsRoundedIcon fontSize="small" /> : <SettingsOutlinedIcon fontSize="small" />}
                 </ListItemIcon>
                 <ListItemText primary="管理控制台" />
               </ListItemButton>

@@ -1,3 +1,4 @@
+import Fade from '@mui/material/Fade';
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
 import { createContext, useContext } from 'react';
 import { type M3Scheme, m3 } from './m3';
@@ -90,6 +91,7 @@ export const mdSafeArea = {
 
 export const mdMobileNavOffset = `calc(88px + ${mdSafeArea.bottom})`;
 export const mdPageBottomOffset = `calc(88px + ${mdSafeArea.bottom})`;
+export const mdTouchSelectionClearance = { xs: '108px', sm: '64px' } as const;
 
 /** CSS lengths for use in sx, where numeric radii are scaled by theme.shape.borderRadius. */
 export const mdRadius = {
@@ -100,6 +102,20 @@ export const mdRadius = {
   badge: '12px',
   pill: '999px',
 } as const;
+
+/** Floating controls share one shadow derived from the scheme's shadow role. */
+export const mdFloatingShadow = '0 4px 12px color-mix(in srgb, var(--md-sys-color-shadow) 20%, transparent)';
+
+export const mdState = {
+  hover: 0.08,
+  focus: 0.1,
+  pressed: 0.1,
+} as const;
+
+/** Mix a component's paired content role into its container. */
+export function mdStateLayer(container: string, content: string, state: keyof typeof mdState = 'hover'): string {
+  return `color-mix(in srgb, ${content} ${mdState[state] * 100}%, ${container})`;
+}
 
 /**
  * M3 surface elevation hierarchy (Levels 0–4):
@@ -144,6 +160,16 @@ export function applyScheme(mode: ColorMode): void {
 }
 
 function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
+  const statusRoles = {
+    success: { main: c.primary, contrastText: c.onPrimary, container: c.primaryContainer, onContainer: c.onPrimaryContainer },
+    info: { main: c.tertiary, contrastText: c.onTertiary, container: c.tertiaryContainer, onContainer: c.onTertiaryContainer },
+    warning: { main: c.tertiary, contrastText: c.onTertiary, container: c.tertiaryContainer, onContainer: c.onTertiaryContainer },
+    error: { main: c.error, contrastText: c.onError, container: c.errorContainer, onContainer: c.onErrorContainer },
+  };
+  const tonalStatus = ({ container, onContainer }: (typeof statusRoles)[keyof typeof statusRoles]) => ({
+    backgroundColor: container,
+    color: onContainer,
+  });
   return createTheme({
     motion: { reducedMotion: 'system' },
     transitions: {
@@ -178,10 +204,12 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         dark: c.secondary,
       },
       error: {
-        main: c.error,
-        contrastText: c.onError,
+        ...statusRoles.error,
         dark: c.error,
       },
+      success: statusRoles.success,
+      info: statusRoles.info,
+      warning: statusRoles.warning,
       background: {
         default: mode === 'dark' ? c.surfaceContainerLowest : c.surface,
         paper: c.surfaceContainer,
@@ -193,13 +221,14 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       divider: c.outlineVariant,
       action: {
-        hover: alpha(c.onSurface, 0.08),
-        selected: alpha(c.primary, 0.12),
+        hover: alpha(c.onSurface, mdState.hover),
+        focus: alpha(c.onSurface, mdState.focus),
+        selected: alpha(c.primary, mdState.pressed),
         disabled: alpha(c.onSurface, 0.38),
         disabledBackground: alpha(c.onSurface, 0.12),
       },
     },
-    shape: { borderRadius: 14 },
+    shape: { borderRadius: Number.parseInt(mdRadius.control, 10) },
     typography: {
       fontFamily: FONT,
       h4: { fontSize: '2rem', lineHeight: 1.25, fontWeight: 400, letterSpacing: 0 },
@@ -215,23 +244,26 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
     },
     components: {
       MuiCssBaseline: {
-        styleOverrides: {
-          ':root': mdMotionCssVars,
+        styleOverrides: (theme) => ({
+          ':root': {
+            ...mdMotionCssVars,
+            ...Object.fromEntries(Object.entries(mdRadius).map(([name, value]) => [`--md-sys-shape-${name}`, value])),
+            '--md-sys-type-title-large-size': theme.typography.h6.fontSize,
+            '--md-sys-type-title-medium-size': theme.typography.subtitle1.fontSize,
+            '--md-sys-type-title-small-size': theme.typography.subtitle2.fontSize,
+            '--md-sys-type-body-medium-size': theme.typography.body2.fontSize,
+          },
           body: {
             backgroundColor: mode === 'dark' ? c.surfaceContainerLowest : c.surface,
             color: c.onSurface,
             margin: 0,
             fontFeatureSettings: '"cv02", "cv03", "cv04", "cv11"',
           },
-          '::selection': {
-            backgroundColor: c.primaryContainer,
-            color: c.onPrimaryContainer,
-          },
           'a:focus-visible, .MuiButtonBase-root.Mui-focusVisible': {
             outline: `2px solid ${c.primary}`,
             outlineOffset: -2,
           },
-        },
+        }),
       },
       MuiPaper: {
         defaultProps: { elevation: 0 },
@@ -250,6 +282,9 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           },
         },
       },
+      MuiBackdrop: {
+        styleOverrides: { root: { '&:not(.MuiBackdrop-invisible)': { backgroundColor: alpha(c.scrim, 0.48) } } },
+      },
       MuiSvgIcon: {
         styleOverrides: {
           root: {
@@ -262,6 +297,7 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: {
+            transition: 'none',
             borderRadius: mdRadius.pill,
             paddingInline: 20,
             minHeight: 40,
@@ -278,9 +314,9 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
                 style: {
                   backgroundColor: c.secondaryContainer,
                   color: c.onSecondaryContainer,
-                  '&:hover': {
-                    backgroundColor: `color-mix(in srgb, ${c.onSecondaryContainer} 8%, ${c.secondaryContainer})`,
-                  },
+                  '&:hover': { backgroundColor: mdStateLayer(c.secondaryContainer, c.onSecondaryContainer) },
+                  '&.Mui-focusVisible': { backgroundColor: mdStateLayer(c.secondaryContainer, c.onSecondaryContainer, 'focus') },
+                  '&:active': { backgroundColor: mdStateLayer(c.secondaryContainer, c.onSecondaryContainer, 'pressed') },
                   '&.Mui-disabled': { backgroundColor: alpha(c.onSurface, 0.12) },
                 },
               },
@@ -291,7 +327,6 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
             '@media (pointer: coarse)': { minHeight: 44 },
             paddingInline: 12,
             gap: 6,
-            fontSize: '0.8125rem',
           },
           startIcon: {
             margin: 0,
@@ -307,9 +342,13 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
             boxShadow: 'none',
             '&:hover': {
               boxShadow: 'none',
-              backgroundColor: 'color-mix(in srgb, currentColor 8%, var(--variant-containedBg))',
+              backgroundColor: mdStateLayer('var(--variant-containedBg)', 'currentColor'),
             },
-            '&.Mui-focusVisible': { outlineColor: 'currentColor' },
+            '&.Mui-focusVisible': {
+              outlineColor: 'currentColor',
+              backgroundColor: mdStateLayer('var(--variant-containedBg)', 'currentColor', 'focus'),
+            },
+            '&:active': { backgroundColor: mdStateLayer('var(--variant-containedBg)', 'currentColor', 'pressed') },
           },
           outlined: { borderColor: c.outline },
           text: { paddingInline: 12 },
@@ -341,13 +380,14 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         },
       },
       MuiDialog: {
+        defaultProps: { slotProps: { transition: mdFadeTransition } },
         styleOverrides: {
-          paper: ({ theme }) => ({
+          paper: {
             borderRadius: mdRadius.panel,
             backgroundColor: c.surfaceContainerHigh,
             backgroundImage: 'none',
-            boxShadow: theme.shadows[8],
-          }),
+            boxShadow: mdFloatingShadow,
+          },
           paperFullScreen: {
             borderRadius: 0,
             boxShadow: 'none',
@@ -356,13 +396,11 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiDialogTitle: {
         styleOverrides: {
-          root: {
-            fontSize: '1.5rem',
-            lineHeight: 4 / 3,
-            fontWeight: 400,
+          root: ({ theme }) => ({
+            ...theme.typography.h5,
             padding: '24px 24px 12px',
             overflowWrap: 'anywhere',
-          },
+          }),
         },
       },
       MuiDialogActions: {
@@ -377,40 +415,42 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
         styleOverrides: {
           root: {
             borderRadius: mdRadius.control,
+            '@media (pointer: coarse)': { fontSize: '1rem' }, // Prevent iOS from zooming on focus.
             '&:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': { borderColor: c.outline },
             '&:hover:not(.Mui-focused):not(.Mui-error):not(.Mui-disabled) .MuiOutlinedInput-notchedOutline': { borderColor: c.onSurface },
           },
         },
       },
       MuiTooltip: {
+        defaultProps: { slotProps: { transition: mdFadeTransition } },
         styleOverrides: {
-          tooltip: {
+          tooltip: ({ theme }) => ({
+            ...theme.typography.caption,
             backgroundColor: c.inverseSurface,
             color: c.inverseOnSurface,
-            borderRadius: 8,
-            fontSize: 12,
-          },
+            borderRadius: mdRadius.badge,
+          }),
         },
       },
       MuiMenu: {
+        defaultProps: { slots: { transition: Fade }, slotProps: { transition: mdFadeTransition } },
         styleOverrides: {
-          paper: ({ theme }) => ({
-            borderRadius: mdRadius.badge,
+          paper: {
+            borderRadius: mdRadius.control,
             backgroundColor: c.surfaceContainerHigh,
             backgroundImage: 'none',
-            boxShadow: theme.shadows[8],
-          }),
-          list: { padding: 6 },
+            boxShadow: mdFloatingShadow,
+          },
+          list: { padding: 8 },
         },
       },
       MuiMenuItem: {
         styleOverrides: {
-          root: {
-            borderRadius: 12,
+          root: ({ theme }) => ({
+            ...theme.typography.body2,
+            borderRadius: mdRadius.badge,
             minHeight: 44,
-            gap: 10,
-            fontSize: '0.875rem',
-            lineHeight: 1.25,
+            gap: 8,
             '& .MuiListItemIcon-root': {
               minWidth: 'auto',
               color: 'inherit',
@@ -422,15 +462,15 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
               color: c.onSecondaryContainer,
             },
             '&.Mui-selected:hover': {
-              backgroundColor: `color-mix(in srgb, ${c.onSecondaryContainer} 8%, ${c.secondaryContainer})`,
+              backgroundColor: mdStateLayer(c.secondaryContainer, c.onSecondaryContainer),
             },
-          },
+          }),
         },
       },
       MuiChip: {
         styleOverrides: {
           root: {
-            borderRadius: 999,
+            borderRadius: mdRadius.pill,
             fontWeight: 500,
           },
           label: {
@@ -453,9 +493,12 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
               backgroundColor: c.errorContainer,
               color: c.onErrorContainer,
             },
+            '&.MuiChip-colorSuccess': tonalStatus(statusRoles.success),
+            '&.MuiChip-colorWarning': tonalStatus(statusRoles.warning),
+            '&.MuiChip-colorInfo': tonalStatus(statusRoles.info),
           },
           outlined: {
-            borderColor: c.outlineVariant,
+            borderColor: c.outline,
           },
         },
       },
@@ -464,35 +507,32 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
           root: { minHeight: 48 },
           indicator: {
             height: 3,
-            borderRadius: '3px 3px 0 0',
+            borderRadius: `${mdRadius.pill} ${mdRadius.pill} 0 0`,
           },
         },
       },
       MuiTab: {
         styleOverrides: {
-          root: {
+          root: ({ theme }) => ({
+            ...theme.typography.button,
             minHeight: 48,
             minWidth: 'auto',
             gap: 8,
-            lineHeight: 1.25,
-            textTransform: 'none',
-            fontWeight: 500,
-            fontSize: '0.875rem',
-            borderRadius: '12px 12px 0 0',
+            borderRadius: `${mdRadius.badge} ${mdRadius.badge} 0 0`,
             '& .MuiTab-iconWrapper': {
               margin: 0,
             },
-          },
+          }),
         },
       },
       MuiTableCell: {
         styleOverrides: {
-          head: {
+          head: ({ theme }) => ({
+            ...theme.typography.caption,
             fontWeight: 600,
             color: c.onSurfaceVariant,
-            fontSize: '0.75rem',
             borderBottomColor: c.outlineVariant,
-          },
+          }),
           body: {
             borderBottomColor: alpha(c.outlineVariant, 0.55),
           },
@@ -500,20 +540,25 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiLinearProgress: {
         styleOverrides: {
-          root: { borderRadius: 999, height: 6, backgroundColor: alpha(c.primary, 0.16) },
-          bar: { borderRadius: 999 },
+          root: { borderRadius: mdRadius.pill, height: 6, backgroundColor: c.surfaceContainerHighest },
+          bar: { borderRadius: mdRadius.pill },
         },
       },
       MuiAlert: {
         styleOverrides: {
           root: {
-            borderRadius: 16,
+            borderRadius: mdRadius.control,
             alignItems: 'center',
+            '&.MuiAlert-standardSuccess': tonalStatus(statusRoles.success),
+            '&.MuiAlert-standardInfo': tonalStatus(statusRoles.info),
+            '&.MuiAlert-standardWarning': tonalStatus(statusRoles.warning),
+            '&.MuiAlert-standardError': tonalStatus(statusRoles.error),
           },
           icon: {
             padding: 0,
             marginRight: 12,
             alignSelf: 'center',
+            color: 'inherit',
           },
           message: {
             padding: '4px 0',
@@ -527,15 +572,14 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
       },
       MuiToggleButton: {
         styleOverrides: {
-          root: {
+          root: ({ theme }) => ({
+            ...theme.typography.button,
             minWidth: 44,
             minHeight: 38,
             gap: 6,
-            lineHeight: 1.25,
             borderRadius: mdRadius.pill,
             borderColor: c.outlineVariant,
             color: c.onSurfaceVariant,
-            textTransform: 'none',
             '@media (pointer: coarse)': {
               minHeight: 44,
             },
@@ -543,19 +587,22 @@ function buildThemeFromScheme(mode: ColorMode, c: M3Scheme): Theme {
               backgroundColor: c.secondaryContainer,
               color: c.onSecondaryContainer,
               '&:hover': {
-                backgroundColor: `color-mix(in srgb, ${c.onSecondaryContainer} 8%, ${c.secondaryContainer})`,
+                backgroundColor: mdStateLayer(c.secondaryContainer, c.onSecondaryContainer),
               },
             },
-          },
+          }),
         },
       },
       MuiFab: {
         styleOverrides: {
           root: {
-            borderRadius: 18,
+            borderRadius: mdRadius.control,
             backgroundColor: c.primaryContainer,
             color: c.onPrimaryContainer,
-            '&:hover': { backgroundColor: `color-mix(in srgb, ${c.onPrimaryContainer} 8%, ${c.primaryContainer})` },
+            boxShadow: mdFloatingShadow,
+            '&:hover': { backgroundColor: mdStateLayer(c.primaryContainer, c.onPrimaryContainer), boxShadow: mdFloatingShadow },
+            '&:active': { boxShadow: 'none' },
+            '&.Mui-disabled': { boxShadow: 'none' },
           },
         },
       },

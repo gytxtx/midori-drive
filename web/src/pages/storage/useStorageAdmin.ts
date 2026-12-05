@@ -7,7 +7,7 @@ export type { Backend, BackendConfig, BackendKind, Mount, StorageSnapshot as Sna
 
 export type StorageNotice = { severity: 'success' | 'error'; text: string };
 
-export const mono = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13 };
+export const mono = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' };
 
 export function kindLabel(kind: BackendKind) {
   return kind === 'r2' ? 'R2 原生绑定' : 'S3 兼容';

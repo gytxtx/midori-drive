@@ -107,18 +107,18 @@ export default function BrowseToolbar({
             flex: '1 1 280px',
             '&& .MuiToggleButtonGroup-grouped': {
               m: 0,
-              border: 0,
+              border: '1px solid transparent',
               borderRadius: mdRadius.badge,
               minHeight: 32,
               px: 1.5,
               py: 0.5,
-              fontSize: '0.875rem',
-              fontWeight: 500,
+              typography: 'button',
               whiteSpace: 'nowrap',
               '@media (pointer: coarse)': { minHeight: 44 },
               '&:not(.Mui-selected)': {
-                bgcolor: mdSurface.card,
-                '&:hover': { bgcolor: mdSurface.elevated },
+                borderColor: 'var(--md-sys-color-outline)',
+                bgcolor: 'transparent',
+                '&:hover': { bgcolor: mdSurface.card },
               },
             },
           }}
@@ -127,7 +127,7 @@ export default function BrowseToolbar({
             const active = filter === item.key;
             return (
               <ToggleButton key={item.key} value={item.key}>
-                {active && <CheckRoundedIcon sx={{ fontSize: 16 }} />}
+                {active && <CheckRoundedIcon fontSize="small" />}
                 {item.label}
               </ToggleButton>
             );
@@ -149,6 +149,8 @@ export default function BrowseToolbar({
               size="small"
               variant="contained"
               startIcon={<AddRoundedIcon />}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(mobileNewAnchor)}
               onClick={(event) => setMobileNewAnchor(event.currentTarget)}
               sx={{
                 bgcolor: 'var(--md-sys-color-primary-container)',
@@ -216,12 +218,12 @@ export default function BrowseToolbar({
             }}
           >
             <ToggleButton value="list" aria-label="列表视图">
-              {view === 'list' && <CheckRoundedIcon sx={{ fontSize: 15 }} />}
-              <ViewListRoundedIcon sx={{ fontSize: 18 }} />
+              {view === 'list' && <CheckRoundedIcon fontSize="inherit" />}
+              <ViewListRoundedIcon fontSize="small" />
             </ToggleButton>
             <ToggleButton value="grid" aria-label="网格视图">
-              {view === 'grid' && <CheckRoundedIcon sx={{ fontSize: 15 }} />}
-              <GridViewRoundedIcon sx={{ fontSize: 18 }} />
+              {view === 'grid' && <CheckRoundedIcon fontSize="inherit" />}
+              <GridViewRoundedIcon fontSize="small" />
             </ToggleButton>
           </ToggleButtonGroup>
 
@@ -234,13 +236,13 @@ export default function BrowseToolbar({
               onClick={(event) => setFolderOpenModeAnchor(event.currentTarget)}
               sx={{ '@media (pointer: coarse)': { display: 'none' } }}
             >
-              <MouseOutlinedIcon sx={{ fontSize: 20 }} />
+              <MouseOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
 
           <Tooltip title="刷新">
             <IconButton onClick={onRefresh} aria-label="刷新" size="small" sx={{ minHeight: { xs: 44, md: 36 } }}>
-              <RefreshRoundedIcon sx={{ fontSize: 20 }} />
+              <RefreshRoundedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
 
@@ -256,7 +258,7 @@ export default function BrowseToolbar({
                 color: infoOpen ? 'var(--md-sys-color-on-secondary-container)' : 'inherit',
               }}
             >
-              <InfoOutlinedIcon sx={{ fontSize: 20 }} />
+              <InfoOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
         </Box>

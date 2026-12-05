@@ -35,7 +35,14 @@ export default function ShareDialog({ entry, path, onClose }: { entry: Entry; pa
   };
 
   return (
-    <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="xs" aria-labelledby={titleId}>
+    <Dialog
+      open
+      onClose={() => !busy && onClose()}
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy } }}
+    >
       <DialogTitle id={titleId}>{directory ? '分享文件夹' : '分享文件'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
@@ -93,7 +100,7 @@ export default function ShareDialog({ entry, path, onClose }: { entry: Entry; pa
           {link ? '完成' : '取消'}
         </Button>
         {!link && (
-          <Button variant="contained" onClick={() => void create()} disabled={busy}>
+          <Button variant="contained" loading={busy} onClick={() => void create()} disabled={busy}>
             {busy ? '正在创建…' : '创建链接'}
           </Button>
         )}

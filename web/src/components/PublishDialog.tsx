@@ -1,5 +1,5 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ApiError, publishingApi } from '../api';
 import { errorMessage, publishErrorMessages } from '../errors';
 import type { FileEntry, PublishJob } from '../types';
@@ -18,6 +18,7 @@ export default function PublishDialog({
 }) {
   const [folder, setFolder] = useState('');
   const [name, setName] = useState(file.name);
+  const titleId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [overwriteVersion, setOverwriteVersion] = useState<string>();
@@ -57,8 +58,15 @@ export default function PublishDialog({
   };
 
   return (
-    <Dialog open onClose={() => !busy && onClose()} fullWidth maxWidth="sm" aria-labelledby="publish-dialog-title">
-      <DialogTitle id="publish-dialog-title">发布到公开区</DialogTitle>
+    <Dialog
+      open
+      onClose={() => !busy && onClose()}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy } }}
+    >
+      <DialogTitle id={titleId}>发布到公开区</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
           <Typography variant="body2" color="text.secondary">
@@ -83,7 +91,7 @@ export default function PublishDialog({
         <Button onClick={onClose} disabled={busy}>
           取消
         </Button>
-        <Button variant="contained" onClick={() => void submit()} disabled={busy || !name.trim()}>
+        <Button variant="contained" loading={busy} onClick={() => void submit()} disabled={busy || !name.trim()}>
           {busy ? '正在加入队列…' : overwriteVersion ? '确认覆盖并发布' : '发布到此目录'}
         </Button>
       </DialogActions>

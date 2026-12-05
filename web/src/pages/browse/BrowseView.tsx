@@ -13,7 +13,7 @@ import DragDropOverlay from '../../components/browse/DragDropOverlay';
 import SelectionBar from '../../components/browse/SelectionBar';
 import FavoriteFolderButton from '../../components/FavoriteFolderButton';
 import ErrorAlert from '../../components/ui/ErrorAlert';
-import { mdPageBottomOffset, mdRadius, mdSurface } from '../../theme';
+import { mdPageBottomOffset, mdRadius, mdSafeArea, mdSurface, mdTouchSelectionClearance } from '../../theme';
 import type { Entry, FileEntry, Space, Stats } from '../../types';
 import { MAX_BULK_ACTIONS } from './limits';
 import type { useBrowseActions } from './useBrowseActions';
@@ -186,8 +186,13 @@ export default function BrowseView({
       sx={{
         px: { xs: 0, md: 3 },
         pt: { xs: 0, md: 1.5 },
-        // The two-row touch selection bar is 104px tall with a 4px gap above the page offset.
-        pb: stickySelection ? { xs: `calc(${mdPageBottomOffset} + 108px)`, md: 2.5 } : { xs: mdPageBottomOffset, md: 2.5 },
+        pb: stickySelection
+          ? {
+              xs: `calc(${mdPageBottomOffset} + ${mdTouchSelectionClearance.xs})`,
+              sm: `calc(${mdPageBottomOffset} + ${mdTouchSelectionClearance.sm})`,
+              md: `calc(24px + ${mdTouchSelectionClearance.sm})`,
+            }
+          : { xs: mdPageBottomOffset, md: 2.5 },
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
@@ -205,6 +210,8 @@ export default function BrowseView({
             bgcolor: mdSurface.pane,
             borderRadius: { xs: 0, md: mdRadius.panel },
             p: { xs: 2, sm: 3 },
+            pl: { xs: `max(16px, ${mdSafeArea.left})`, sm: `max(24px, ${mdSafeArea.left})` },
+            pr: { xs: `max(16px, ${mdSafeArea.right})`, sm: `max(24px, ${mdSafeArea.right})` },
             minHeight: { xs: 'calc(100dvh - 148px)', md: 'calc(100dvh - 96px)' },
           }}
         >

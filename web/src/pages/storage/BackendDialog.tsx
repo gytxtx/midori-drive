@@ -125,7 +125,14 @@ export default function BackendDialog({ open, backend, onClose, onSaved }: Backe
   };
 
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+    <Dialog
+      open={open}
+      onClose={busy ? undefined : onClose}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy } }}
+    >
       <DialogTitle id={titleId}>{backend ? '编辑存储后端' : '添加存储后端'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -260,7 +267,7 @@ export default function BackendDialog({ open, backend, onClose, onSaved }: Backe
         <Button onClick={onClose} disabled={busy}>
           取消
         </Button>
-        <Button variant="contained" onClick={() => void save()} disabled={busy}>
+        <Button variant="contained" loading={busy} onClick={() => void save()} disabled={busy}>
           保存
         </Button>
       </DialogActions>

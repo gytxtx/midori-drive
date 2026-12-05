@@ -73,7 +73,14 @@ export default function MountDialog({ open, space, mount, backends, onClose, onS
   };
 
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+    <Dialog
+      open={open}
+      onClose={busy ? undefined : onClose}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy } }}
+    >
       <DialogTitle id={titleId}>{mount ? '编辑存储位置' : `添加${space === 'public' ? '公开区' : '私有区'}挂载`}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -119,8 +126,8 @@ export default function MountDialog({ open, space, mount, backends, onClose, onS
         <Button onClick={onClose} disabled={busy}>
           取消
         </Button>
-        <Button variant="contained" onClick={() => void save()} disabled={busy}>
-          保存
+        <Button variant="contained" loading={busy} onClick={() => void save()} disabled={busy}>
+          {busy ? '正在保存…' : '保存'}
         </Button>
       </DialogActions>
     </Dialog>

@@ -1,5 +1,17 @@
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
-import { useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  Stack,
+  TextField,
+} from '@mui/material';
+import { useId, useState } from 'react';
 import { TRASH_RETENTION_DAYS } from '../../../../shared/api';
 import type { BrowseOptions, FilterKey, FolderPlacement, SortKey, SortOrder } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
@@ -17,10 +29,11 @@ export function BrowseOptionsDialog({
   onClose: () => void;
   onApply: (options: BrowseOptions) => void;
 }) {
+  const titleId = useId();
   const [draft, setDraft] = useState(options);
   return (
-    <Dialog open fullWidth maxWidth="xs" onClose={onClose} aria-labelledby="browse-options-title">
-      <DialogTitle id="browse-options-title">筛选与排序</DialogTitle>
+    <Dialog open fullWidth maxWidth="xs" onClose={onClose} aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>筛选与排序</DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 2, '&&': { pt: 1 } }}>
         <TextField
           select
@@ -101,9 +114,17 @@ export function MkdirDialog({
   onClose: () => void;
   onCreate: () => void;
 }) {
+  const titleId = useId();
   return (
-    <Dialog open={open} onClose={() => !creating && onClose()} fullWidth maxWidth="xs" aria-labelledby="mkdir-dialog-title">
-      <DialogTitle id="mkdir-dialog-title">新建文件夹</DialogTitle>
+    <Dialog
+      open={open}
+      onClose={() => !creating && onClose()}
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': creating } }}
+    >
+      <DialogTitle id={titleId}>新建文件夹</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <TextField
@@ -127,6 +148,7 @@ export function MkdirDialog({
           取消
         </Button>
         <Button variant="contained" onClick={onCreate} disabled={creating || !value.trim()}>
+          {creating && <CircularProgress size={16} color="inherit" aria-label="正在创建文件夹" />}
           创建
         </Button>
       </DialogActions>
@@ -171,7 +193,7 @@ export function DeleteConfirmDialog({
       onConfirm={onConfirm}
     >
       {entries && entries.length > 1 && (
-        <Box sx={{ mt: 1.5, maxHeight: 160, overflowY: 'auto', fontSize: 13, color: 'text.secondary' }}>
+        <Box sx={{ mt: 1.5, maxHeight: 160, overflowY: 'auto', typography: 'body2', color: 'text.secondary' }}>
           {entries.map((entry) => (
             <Box key={entryKey(entry)} sx={{ overflowWrap: 'anywhere', py: 0.25 }}>
               {entry.name}

@@ -8,12 +8,13 @@ import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { useAccountScope } from '../account-scope';
-import { mdRadius } from '../theme';
+import { mdRadius, mdStateLayer, mdSurface } from '../theme';
 import type { Entry, FileEntry, FileKind, Space, Stats } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
 
 interface Props {
+  titleId: string;
   folderName: string;
   path: string;
   space: Space;
@@ -43,6 +44,14 @@ const kindLabels: Record<FileKind, string> = {
   other: '文件',
 };
 
+const detailListSx = {
+  m: 0,
+  px: 1.5,
+  borderRadius: mdRadius.control,
+  bgcolor: mdSurface.card,
+  '& > div + div': { borderTop: '1px solid', borderColor: 'divider' },
+} as const;
+
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <Box
@@ -53,10 +62,10 @@ function Row({ label, value }: { label: string; value: string }) {
         typography: 'body2',
       }}
     >
-      <Box component="span" sx={{ color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}>
+      <Box component="dt" sx={{ color: 'text.secondary', flexShrink: 0 }}>
         {label}
       </Box>
-      <Box component="span" className="md-tabular" sx={{ textAlign: 'right', wordBreak: 'break-word', minWidth: 0, ml: 'auto' }}>
+      <Box component="dd" className="md-tabular" sx={{ textAlign: 'right', overflowWrap: 'anywhere', minWidth: 0, ml: 'auto' }}>
         {value}
       </Box>
     </Box>
@@ -69,7 +78,7 @@ function PreviewBox({ kind, imageUrl }: { kind: FileKind; imageUrl?: string }) {
       sx={{
         height: 156,
         borderRadius: mdRadius.tile,
-        bgcolor: 'var(--md-sys-color-surface-container-high)',
+        bgcolor: mdSurface.elevated,
         display: 'grid',
         placeItems: 'center',
         overflow: 'hidden',
@@ -103,14 +112,14 @@ function ActionButton({
         bgcolor: 'var(--md-sys-color-error-container)',
         color: 'var(--md-sys-color-on-error-container)',
         '&:hover': {
-          bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-error-container) 8%, var(--md-sys-color-error-container))',
+          bgcolor: mdStateLayer('var(--md-sys-color-error-container)', 'var(--md-sys-color-on-error-container)'),
         },
       }
     : {
         bgcolor: 'var(--md-sys-color-secondary-container)',
         color: 'var(--md-sys-color-on-secondary-container)',
         '&:hover': {
-          bgcolor: 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))',
+          bgcolor: mdStateLayer('var(--md-sys-color-secondary-container)', 'var(--md-sys-color-on-secondary-container)'),
         },
       };
 
@@ -127,6 +136,7 @@ function ActionButton({
 
 /** Right-hand M3 inspector showing details and quick actions for the active directory or selection. */
 export default function DetailsPanel({
+  titleId,
   folderName,
   path,
   space,
@@ -177,7 +187,7 @@ export default function DetailsPanel({
         {admin && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
             <ActionButton danger onClick={() => onDelete(selected)}>
-              <DeleteOutlineRoundedIcon sx={{ fontSize: 17 }} />
+              <DeleteOutlineRoundedIcon fontSize="small" />
               删除所选
             </ActionButton>
           </Box>
@@ -199,24 +209,24 @@ export default function DetailsPanel({
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2.5 }}>
           <ActionButton onClick={() => onOpen(single)}>
-            <OpenInNewRoundedIcon sx={{ fontSize: 17 }} />
+            <OpenInNewRoundedIcon fontSize="small" />
             {single.type === 'folder' ? '打开' : '预览'}
           </ActionButton>
           {single.type === 'file' && (
             <>
               <ActionButton href={fileUrl(joinPath(path, single.name), false, space, accountId)} download>
-                <DownloadRoundedIcon sx={{ fontSize: 17 }} />
+                <DownloadRoundedIcon fontSize="small" />
                 下载
               </ActionButton>
               {onShare && (
                 <ActionButton onClick={() => onShare(single)}>
-                  <ShareOutlinedIcon sx={{ fontSize: 17 }} />
+                  <ShareOutlinedIcon fontSize="small" />
                   分享
                 </ActionButton>
               )}
               {onPublish && (
                 <ActionButton onClick={() => onPublish(single)}>
-                  <PublishRoundedIcon sx={{ fontSize: 17 }} />
+                  <PublishRoundedIcon fontSize="small" />
                   发布
                 </ActionButton>
               )}
@@ -227,11 +237,11 @@ export default function DetailsPanel({
                     onClick={() => onCopyLink(single)}
                     aria-label="复制链接"
                     sx={{
-                      bgcolor: 'var(--md-sys-color-surface-container-high)',
+                      bgcolor: mdSurface.elevated,
                       color: 'var(--md-sys-color-on-surface-variant)',
                     }}
                   >
-                    <ContentCopyRoundedIcon sx={{ fontSize: 17 }} />
+                    <ContentCopyRoundedIcon fontSize="small" />
                   </IconButton>
                 </Tooltip>
               )}
@@ -239,7 +249,7 @@ export default function DetailsPanel({
           )}
           {admin && (
             <ActionButton danger onClick={() => onDelete([single])}>
-              <DeleteOutlineRoundedIcon sx={{ fontSize: 17 }} />
+              <DeleteOutlineRoundedIcon fontSize="small" />
               删除
             </ActionButton>
           )}
@@ -247,7 +257,7 @@ export default function DetailsPanel({
         <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
           {kindLabels[kind]}详情
         </Typography>
-        <Box>
+        <Box component="dl" sx={detailListSx}>
           <Row label="类型" value={kindLabels[kind]} />
           {single.type === 'file' && <Row label="大小" value={formatBytes(single.size)} />}
           {single.type === 'file' && <Row label="修改时间" value={formatDate(single.modified)} />}
@@ -271,7 +281,7 @@ export default function DetailsPanel({
         <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
           文件夹详情
         </Typography>
-        <Box>
+        <Box component="dl" sx={detailListSx}>
           <Row label="类型" value="文件夹" />
           <Row label="当前页" value={`${folderCount} 个文件夹、${fileCount} 个文件`} />
           {stats && <Row label="含子目录" value={`${stats.folders} 个文件夹、${stats.files} 个文件`} />}
@@ -286,7 +296,7 @@ export default function DetailsPanel({
     <Box sx={{ p: 2.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography id="details-panel-title" component="h2" variant="subtitle1" sx={{ fontWeight: 600 }}>
+          <Typography id={titleId} component="h2" variant="subtitle1" sx={{ fontWeight: 600 }}>
             详情
           </Typography>
         </Box>

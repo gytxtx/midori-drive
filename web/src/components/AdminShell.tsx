@@ -5,6 +5,7 @@ import { Tab, Tabs } from '@mui/material';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { hasPermission, useSession } from '../session';
+import { mdRadius, mdSurface } from '../theme';
 import PageContainer from './ui/PageContainer';
 import PageHeader from './ui/PageHeader';
 
@@ -32,7 +33,13 @@ export default function AdminShell({ title, subtitle, actions, children }: Admin
     <PageContainer>
       <PageHeader title={title} subtitle={subtitle} actions={actions} />
 
-      <Tabs value={currentTab} variant="scrollable" scrollButtons="auto" aria-label="管理后台导航">
+      <Tabs
+        value={currentTab}
+        variant="scrollable"
+        scrollButtons="auto"
+        aria-label="管理后台导航"
+        sx={{ borderRadius: mdRadius.control, bgcolor: mdSurface.pane, px: { xs: 0.5, sm: 1 } }}
+      >
         <Tab
           value="/admin"
           label="概览"

@@ -2,13 +2,13 @@ import FolderRoundedIcon from '@mui/icons-material/FolderRounded';
 import GroupRoundedIcon from '@mui/icons-material/GroupRounded';
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded';
-import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
+import { Box, Button, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { adminApi, storageApi } from '../api';
 import AdminShell from '../components/AdminShell';
+import SectionCard from '../components/ui/SectionCard';
 import { hasPermission, useSession } from '../session';
-import { mdRadius } from '../theme';
 import { formatBytes } from '../util';
 
 export default function AdminPage() {
@@ -51,145 +51,68 @@ export default function AdminPage() {
     };
   }, [canAccounts, canStorage]);
 
+  const cardSx = {
+    display: 'flex',
+    '& .MuiCardContent-root': { display: 'flex', flexDirection: 'column', gap: 2, width: '100%' },
+  } as const;
+
   return (
     <AdminShell title="管理控制台" subtitle="管理账号权限、邀请链接、存储后端与空间挂载。">
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
         {canAccounts && (
-          <Card component="section">
-            <CardContent sx={{ p: 3 }}>
-              <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-                <Box
-                  sx={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: mdRadius.badge,
-                    display: 'grid',
-                    placeItems: 'center',
-                    bgcolor: 'var(--md-sys-color-primary-container)',
-                    color: 'var(--md-sys-color-on-primary-container)',
-                  }}
-                >
-                  <GroupRoundedIcon />
-                </Box>
-                <Box sx={{ flex: 1 }}>
-                  <Typography component="h2" variant="h6">
-                    账号与邀请
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" className="md-tabular">
-                    {userStats
-                      ? `${userStats.accounts} 个账号，${userStats.activeInvites} 条可用邀请，私有已用 ${formatBytes(userStats.bytes)}`
-                      : '创建邀请链接、管理成员角色与密码重置'}
-                  </Typography>
-                </Box>
-              </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-                创建一次性邀请链接，禁用账号、调整角色、重置密码或进入任意成员的私有空间协助整理文件。
+          <SectionCard title="账号与邀请" icon={<GroupRoundedIcon color="primary" />} sx={cardSx}>
+            <Typography variant="body2" color="text.secondary">
+              创建一次性邀请链接，禁用账号、调整角色、重置密码或协助成员整理私有空间。
+            </Typography>
+            {userStats && (
+              <Typography variant="caption" color="text.secondary" className="md-tabular">
+                {userStats.accounts} 个账号、{userStats.activeInvites} 条可用邀请，私有已用 {formatBytes(userStats.bytes)}
               </Typography>
-              <Button component={Link} to="/admin/users" variant="contained" sx={{ mt: 2.5 }}>
-                管理账号
-              </Button>
-            </CardContent>
-          </Card>
+            )}
+            <Button component={Link} to="/admin/users" variant="tonal" sx={{ mt: 'auto', alignSelf: 'flex-start' }}>
+              管理账号
+            </Button>
+          </SectionCard>
         )}
 
         {canStorage && (
-          <Card component="section">
-            <CardContent sx={{ p: 3 }}>
-              <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-                <Box
-                  sx={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: mdRadius.badge,
-                    display: 'grid',
-                    placeItems: 'center',
-                    bgcolor: 'var(--md-sys-color-secondary-container)',
-                    color: 'var(--md-sys-color-on-secondary-container)',
-                  }}
-                >
-                  <StorageRoundedIcon />
-                </Box>
-                <Box sx={{ flex: 1 }}>
-                  <Typography component="h2" variant="h6">
-                    存储与挂载
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" className="md-tabular">
-                    {storageStats
-                      ? `${storageStats.backends} 个后端，${storageStats.activeMounts}/${storageStats.mounts} 个挂载启用中`
-                      : '配置 R2 原生绑定与 S3 兼容存储后端'}
-                  </Typography>
-                </Box>
-              </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-                添加 R2 或 S3 兼容后端、管理公开区/私有区挂载前缀、设置只读策略、导入已有对象或卸载恢复。
+          <SectionCard title="存储与挂载" icon={<StorageRoundedIcon color="primary" />} sx={cardSx}>
+            <Typography variant="body2" color="text.secondary">
+              配置 R2 或 S3 后端，管理挂载前缀、只读策略和对象导入。
+            </Typography>
+            {storageStats && (
+              <Typography variant="caption" color="text.secondary" className="md-tabular">
+                {storageStats.backends} 个后端，{storageStats.activeMounts}/{storageStats.mounts} 个挂载启用中
               </Typography>
-              <Button component={Link} to="/admin/storage" variant="contained" sx={{ mt: 2.5 }}>
-                管理存储
-              </Button>
-            </CardContent>
-          </Card>
+            )}
+            <Button component={Link} to="/admin/storage" variant="tonal" sx={{ mt: 'auto', alignSelf: 'flex-start' }}>
+              管理存储
+            </Button>
+          </SectionCard>
         )}
 
-        <Card component="section">
-          <CardContent sx={{ p: 3 }}>
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-              <Box
-                sx={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: mdRadius.badge,
-                  display: 'grid',
-                  placeItems: 'center',
-                  bgcolor: 'var(--md-sys-color-surface-container-high)',
-                }}
-              >
-                <FolderRoundedIcon color="primary" />
-              </Box>
-              <Typography component="h2" variant="h6">
-                我的空间
-              </Typography>
-            </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              进入自己的私有空间管理文件；如需查看其他成员的目录，可在左侧栏「切换其他账号空间」快速切换。
-            </Typography>
-            <Button component={Link} to="/private" variant="outlined" sx={{ mt: 2.5 }}>
-              打开我的空间
-            </Button>
-          </CardContent>
-        </Card>
+        <SectionCard title="我的空间" icon={<FolderRoundedIcon color="primary" />} sx={cardSx}>
+          <Typography variant="body2" color="text.secondary">
+            管理自己的私有文件，或通过侧栏「查看其他账号空间」切换到成员目录。
+          </Typography>
+          <Button component={Link} to="/private" variant="outlined" sx={{ mt: 'auto', alignSelf: 'flex-start' }}>
+            打开我的空间
+          </Button>
+        </SectionCard>
 
-        <Card component="section">
-          <CardContent sx={{ p: 3 }}>
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-              <Box
-                sx={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: mdRadius.badge,
-                  display: 'grid',
-                  placeItems: 'center',
-                  bgcolor: 'var(--md-sys-color-surface-container-high)',
-                }}
-              >
-                <PublicRoundedIcon color="primary" />
-              </Box>
-              <Typography component="h2" variant="h6">
-                公开区与发布
-              </Typography>
-            </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              公开区对访客开放浏览与下载；私有文件可通过后台发布任务复制到公开区。
-            </Typography>
-            <Stack direction="row" spacing={1} sx={{ mt: 2.5 }}>
-              <Button component={Link} to="/" variant="outlined">
-                浏览公开区
-              </Button>
-              <Button component={Link} to="/publish" variant="outlined">
-                发布任务
-              </Button>
-            </Stack>
-          </CardContent>
-        </Card>
+        <SectionCard title="公开区与发布" icon={<PublicRoundedIcon color="primary" />} sx={cardSx}>
+          <Typography variant="body2" color="text.secondary">
+            浏览可供访客下载的文件，或查看私有文件复制到公开区的发布任务。
+          </Typography>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 'auto', flexWrap: 'wrap' }}>
+            <Button component={Link} to="/" variant="outlined">
+              浏览公开区
+            </Button>
+            <Button component={Link} to="/publish" variant="outlined">
+              发布任务
+            </Button>
+          </Stack>
+        </SectionCard>
       </Box>
     </AdminShell>
   );

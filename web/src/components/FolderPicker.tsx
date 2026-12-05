@@ -3,6 +3,7 @@ import { Box, Button, List, ListItemButton, ListItemIcon, ListItemText, Typograp
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { api } from '../api';
+import { mdRadius, mdSurface } from '../theme';
 import type { ListResponse, Space } from '../types';
 import { driveApi, joinPath, parentPath, withAccount } from '../util';
 import EmptyState from './ui/EmptyState';
@@ -82,10 +83,11 @@ export default function FolderPicker({
           maxHeight: 220,
           overflow: 'auto',
           mt: 1,
-          borderRadius: '14px',
-          bgcolor: 'var(--md-sys-color-surface-container)',
+          borderRadius: mdRadius.control,
+          bgcolor: mdSurface.card,
           '& .MuiListItemButton-root': {
-            borderRadius: '10px',
+            borderRadius: mdRadius.badge,
+            '@media (pointer: coarse)': { minHeight: 44 },
             mx: 0.5,
             my: 0.25,
           },

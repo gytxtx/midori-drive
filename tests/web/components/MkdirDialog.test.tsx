@@ -28,4 +28,12 @@ describe('MkdirDialog', () => {
     expect(screen.getByLabelText('文件夹名称')).not.toHaveAttribute('aria-invalid', 'true');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('announces progress while a folder is being created', () => {
+    render(<MkdirDialog open value="照片" creating onChange={vi.fn()} onClose={vi.fn()} onCreate={vi.fn()} />);
+
+    expect(screen.getByRole('dialog', { name: '新建文件夹' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('progressbar', { name: '正在创建文件夹' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
+  });
 });

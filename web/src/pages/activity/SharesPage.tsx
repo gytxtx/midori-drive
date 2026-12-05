@@ -1,6 +1,6 @@
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
-import { Alert, Button, List, ListItem, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, List, ListItem, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { apiRoutes } from '../../../../shared/api';
 import { sharingApi } from '../../api';
@@ -11,7 +11,7 @@ import StatusChip, { type StatusTone } from '../../components/ui/StatusChip';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
 import type { Share, SharePage } from '../../types';
 import { formatDate, shareUrl } from '../../util';
-import ActivityLayout from './ActivityLayout';
+import ActivityLayout, { activityHeadingSx, activityMetaSx, activityRecordSx } from './ActivityLayout';
 import { useRecordPage } from './useRecordPage';
 
 const shareStatus: Record<Share['status'], { label: string; tone: StatusTone }> = {
@@ -81,35 +81,38 @@ export default function SharesPage() {
           description="在私有空间中打开或右键点击文件，即可生成分享链接。"
         />
       ) : (
-        <List disablePadding sx={{ m: 0, p: 0 }}>
-          {page?.shares.map((share, index) => {
+        <List disablePadding sx={{ display: 'grid', gap: 1 }}>
+          {page?.shares.map((share) => {
             const status = share.status === 'active' && share.expiresAt <= Date.now() ? 'expired' : share.status;
             const statusInfo =
               status === 'invalid' && share.kind === 'directory' ? { ...shareStatus.invalid, label: '文件夹不可用' } : shareStatus[status];
             const canRevoke = status === 'active' || (share.kind === 'directory' && status === 'invalid');
             return (
-              <ListItem
-                key={share.id}
-                divider={page ? index < page.shares.length - 1 : false}
-                sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, py: 2, minWidth: 0 }}
-              >
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
+              <ListItem key={share.id} sx={activityRecordSx}>
+                <Box sx={activityHeadingSx}>
                   <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere', minWidth: 0, fontWeight: 600 }}>
                     {share.path}
                   </Typography>
                   <StatusChip label={statusInfo.label} tone={statusInfo.tone} />
-                </Stack>
-                <Typography variant="body2" color="text.secondary" className="md-tabular">
-                  {share.kind === 'directory' && '文件夹 · '}创建者：{share.owner || share.createdBy || '—'}，创建于{' '}
-                  {formatDate(share.createdAt)}，到期于 {formatDate(share.expiresAt)}，已打开 {share.views} 次
-                  {share.passwordProtected && '（已设密码）'}
-                </Typography>
+                </Box>
+                <Box className="md-tabular" sx={activityMetaSx}>
+                  <span>创建者：{share.owner || share.createdBy || '—'}</span>
+                  <span>创建于 {formatDate(share.createdAt)}</span>
+                  <span>到期于 {formatDate(share.expiresAt)}</span>
+                  <span>已打开 {share.views} 次</span>
+                </Box>
+                {(share.kind === 'directory' || share.passwordProtected) && (
+                  <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+                    {share.kind === 'directory' && <StatusChip label="文件夹" variant="outlined" />}
+                    {share.passwordProtected && <StatusChip label="已设密码" variant="outlined" />}
+                  </Stack>
+                )}
                 {canRevoke && (
-                  <Stack direction="row" spacing={1}>
+                  <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
                     {status === 'active' && (
                       <Button
                         size="small"
-                        variant="outlined"
+                        variant="tonal"
                         startIcon={<ContentCopyRoundedIcon fontSize="small" />}
                         onClick={() => void copyShare(share.id)}
                       >

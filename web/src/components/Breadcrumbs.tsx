@@ -2,7 +2,7 @@ import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import { Box, Link, Breadcrumbs as MuiBreadcrumbs } from '@mui/material';
 import { useEffect, useRef } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
-import { motionAllowed } from '../theme';
+import { mdRadius, mdSurface, motionAllowed } from '../theme';
 import type { Space } from '../types';
 import { browseUrl } from '../util';
 
@@ -12,15 +12,16 @@ const crumbSx = {
   maxWidth: { xs: 180, sm: 260, md: 320 },
   px: 1.5,
   py: 0.75,
-  borderRadius: 999,
+  borderRadius: mdRadius.pill,
   color: 'var(--md-sys-color-on-surface-variant)',
   typography: 'h6',
+  '@media (pointer: coarse)': { minHeight: 44, alignContent: 'center' },
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   textDecoration: 'none',
   [motionAllowed]: { transition: 'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)' },
-  '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-high)' },
+  '&:hover': { bgcolor: mdSurface.elevated },
 } as const;
 
 const currentCrumbSx = {
@@ -52,12 +53,7 @@ export default function Breadcrumbs({ path, space, accountId }: { path: string; 
       aria-label="目录路径"
       className="md-hscroll"
       maxItems={parts.length + 1}
-      separator={
-        <ChevronRightRoundedIcon
-          aria-hidden
-          sx={{ fontSize: { xs: 20, md: 22 }, color: 'var(--md-sys-color-on-surface-variant)', flexShrink: 0 }}
-        />
-      }
+      separator={<ChevronRightRoundedIcon aria-hidden fontSize="small" sx={{ color: 'text.secondary' }} />}
       sx={{
         display: 'flex',
         alignItems: 'center',

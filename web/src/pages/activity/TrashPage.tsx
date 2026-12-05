@@ -1,6 +1,7 @@
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import {
   Alert,
+  Box,
   Button,
   Dialog,
   DialogActions,
@@ -23,7 +24,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import { errorMessage } from '../../errors';
 import { hasPermission, useSession } from '../../session';
 import { formatBytes, formatDate, parentPath, withAccount } from '../../util';
-import ActivityLayout from './ActivityLayout';
+import ActivityLayout, { activityMetaSx, activityRecordSx } from './ActivityLayout';
 import { useRecordPage } from './useRecordPage';
 
 export default function TrashPage() {
@@ -91,21 +92,23 @@ function TrashActivity({ accountId }: { accountId?: string }) {
       )}
       {page && (
         <>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ mb: 2 }}>
             回收站占用 {formatBytes(page.bytes)}
             {page.purging > 0 && `，${page.purging} 个文件等待清理`}
           </Typography>
           {page.items.length ? (
-            <List disablePadding>
-              {page.items.map((item, index) => (
-                <ListItem key={item.id} disableGutters divider={index < page.items.length - 1} sx={{ gap: 2, alignItems: 'flex-start' }}>
-                  <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
+            <List disablePadding sx={{ display: 'grid', gap: 1 }}>
+              {page.items.map((item) => (
+                <ListItem key={item.id} sx={{ ...activityRecordSx, flexDirection: { xs: 'column', sm: 'row' } }}>
+                  <Stack spacing={0.5} sx={{ minWidth: 0, flex: 1 }}>
                     <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>
                       {item.path}
                     </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {formatBytes(item.size)} · 删除于 {formatDate(item.deletedAt)} · 到期于 {formatDate(item.expiresAt)}
-                    </Typography>
+                    <Box className="md-tabular" sx={activityMetaSx}>
+                      <span>{formatBytes(item.size)}</span>
+                      <span>删除于 {formatDate(item.deletedAt)}</span>
+                      <span>到期于 {formatDate(item.expiresAt)}</span>
+                    </Box>
                     {!item.canRestore && (
                       <Typography variant="body2" color="text.secondary">
                         恢复前请启用原存储位置并恢复原前缀和写入权限。
@@ -114,6 +117,8 @@ function TrashActivity({ accountId }: { accountId?: string }) {
                   </Stack>
                   <Button
                     size="small"
+                    variant="tonal"
+                    sx={{ alignSelf: 'flex-start' }}
                     aria-label={`恢复 ${item.path}`}
                     disabled={!item.canRestore || clearing}
                     onClick={() => setSelected(item)}
@@ -211,7 +216,7 @@ function RestoreDialog({
         <Button disabled={busy} onClick={onClose}>
           取消
         </Button>
-        <Button variant="contained" disabled={busy || !name.trim()} onClick={() => void restore()}>
+        <Button variant="contained" loading={busy} disabled={busy || !name.trim()} onClick={() => void restore()}>
           恢复
         </Button>
       </DialogActions>

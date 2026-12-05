@@ -12,12 +12,12 @@ import type { FileKind } from '../types';
 
 const styles: Record<FileKind, [typeof FolderRoundedIcon, string]> = {
   folder: [FolderRoundedIcon, 'var(--md-sys-color-primary)'],
-  image: [ImageRoundedIcon, 'var(--md-sys-color-error)'],
-  video: [MovieRoundedIcon, 'var(--md-sys-color-error)'],
+  image: [ImageRoundedIcon, 'var(--md-sys-color-tertiary)'],
+  video: [MovieRoundedIcon, 'var(--md-sys-color-tertiary)'],
   audio: [AudiotrackRoundedIcon, 'var(--md-sys-color-tertiary)'],
   markdown: [ArticleRoundedIcon, 'var(--md-sys-color-secondary)'],
   text: [DescriptionRoundedIcon, 'var(--md-sys-color-on-surface-variant)'],
-  pdf: [PictureAsPdfRoundedIcon, 'var(--md-sys-color-error)'],
+  pdf: [PictureAsPdfRoundedIcon, 'var(--md-sys-color-secondary)'],
   archive: [FolderZipRoundedIcon, 'var(--md-sys-color-secondary)'],
   apk: [AndroidRoundedIcon, 'var(--md-sys-color-primary)'],
   other: [InsertDriveFileRoundedIcon, 'var(--md-sys-color-on-surface-variant)'],
@@ -26,5 +26,6 @@ const styles: Record<FileKind, [typeof FolderRoundedIcon, string]> = {
 export default function EntryIcon({ kind, size = 26 }: { kind: FileKind; size?: number }) {
   const [Icon, color] = styles[kind];
 
+  // Entry glyphs scale to their list, thumbnail, or preview slot.
   return <Icon aria-hidden sx={{ fontSize: size, color, flexShrink: 0 }} />;
 }

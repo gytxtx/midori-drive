@@ -1,4 +1,5 @@
 import { Box, Dialog } from '@mui/material';
+import { useId } from 'react';
 import { mdRadius, mdSurface } from '../../theme';
 import type { Entry, FileEntry, Space, Stats } from '../../types';
 import DetailsPanel from '../DetailsPanel';
@@ -24,7 +25,8 @@ interface BrowseSidePanelProps {
 
 /** Desktop sticky inspector and mobile details dialog sharing one DetailsPanel instance. */
 export default function BrowseSidePanel({ open, stacked, ...details }: BrowseSidePanelProps) {
-  const panel = <DetailsPanel {...details} />;
+  const titleId = useId();
+  const panel = <DetailsPanel {...details} titleId={titleId} />;
 
   return (
     <>
@@ -50,7 +52,7 @@ export default function BrowseSidePanel({ open, stacked, ...details }: BrowseSid
         </Box>
       )}
 
-      <Dialog open={open && stacked} onClose={details.onClose} fullWidth maxWidth="xs" aria-labelledby="details-panel-title">
+      <Dialog open={open && stacked} onClose={details.onClose} fullWidth maxWidth="xs" aria-labelledby={titleId}>
         {panel}
       </Dialog>
     </>

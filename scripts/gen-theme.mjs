@@ -5,7 +5,7 @@
 // build imports `./dynamic_color` without a `.js` extension, so Node's ESM
 // loader cannot resolve the package (bundlers hide the bug).
 
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { argbFromHex, hexFromArgb, themeFromSourceColor } from '@material/material-color-utilities';
 
 const SEED = '#3daa6a';
@@ -104,5 +104,13 @@ const result = {
   },
 };
 
-writeFileSync(new URL('../theme.generated.json', import.meta.url), JSON.stringify(result, null, 2));
-console.log(JSON.stringify(result, null, 2));
+const rolesPath = new URL('../theme.generated.json', import.meta.url);
+writeFileSync(rolesPath, `${JSON.stringify(result, null, 2)}\n`);
+
+const indexPath = new URL('../web/index.html', import.meta.url);
+const index = readFileSync(indexPath, 'utf8');
+const themeColor = /(<meta name="theme-color" content=")[^"]*(")/;
+if (!themeColor.test(index)) throw new Error('web/index.html is missing the theme-color meta tag');
+const updatedIndex = index.replace(themeColor, (_match, start, end) => `${start}${result.light.surface}${end}`);
+if (index !== updatedIndex) writeFileSync(indexPath, updatedIndex);
+console.log('Wrote Material 3 roles and synchronized the initial theme color.');

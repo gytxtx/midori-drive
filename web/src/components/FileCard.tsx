@@ -2,7 +2,7 @@ import MoreVertRoundedIcon from '@mui/icons-material/MoreVert';
 import { Box, ButtonBase, Card, Checkbox, IconButton, TableCell, TableRow, Typography } from '@mui/material';
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { useAccountScope } from '../account-scope';
-import { mdRadius, mdSurface, motionAllowed } from '../theme';
+import { mdRadius, mdStateLayer, mdSurface, motionAllowed } from '../theme';
 import type { Entry, FolderOpenMode, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatFileModifiedDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
@@ -210,8 +210,8 @@ export default function FileCard({
           '& .MuiSvgIcon-root': {
             boxSizing: 'content-box',
             p: 0.5,
-            borderRadius: 1,
-            bgcolor: 'var(--md-sys-color-surface)',
+            borderRadius: mdRadius.badge,
+            bgcolor: mdSurface.pane,
           },
         }),
         ...(folderTile && { position: { xs: 'absolute', sm: 'static' }, top: 2, right: 48 }),
@@ -229,10 +229,12 @@ export default function FileCard({
       transition:
         'background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard), color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard)',
     },
-    '&:hover': {
-      bgcolor: selected
-        ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
-        : mdSurface.elevated,
+    '@media (hover: hover)': {
+      '&:hover': {
+        bgcolor: selected
+          ? mdStateLayer('var(--md-sys-color-secondary-container)', 'var(--md-sys-color-on-secondary-container)')
+          : mdSurface.elevated,
+      },
     },
   } as const;
 
@@ -242,10 +244,13 @@ export default function FileCard({
       aria-label={`${entry.name} 更多操作`}
       onClick={openMenu}
       sx={{
-        color: 'inherit',
-        opacity: 0.75,
-        '&:hover': { opacity: 1 },
+        color: selected ? 'inherit' : 'text.secondary',
         ...(view === 'list' && { width: 44, height: 44 }),
+        ...(fileTile && {
+          color: 'text.secondary',
+          bgcolor: mdSurface.pane,
+          '&:hover': { bgcolor: mdSurface.highest },
+        }),
         ...(view === 'grid' && {
           width: 44,
           height: 44,
@@ -266,7 +271,7 @@ export default function FileCard({
             <ButtonBase
               type="button"
               {...entryButtonProps}
-              sx={{ ...openButtonSx, flex: 1, justifyContent: 'flex-start', gap: 1.5, minHeight: 47, py: 0.5 }}
+              sx={{ ...openButtonSx, flex: 1, justifyContent: 'flex-start', gap: 1.5, minHeight: 52, py: 0.5 }}
             >
               <EntryIcon kind={kind} size={22} />
               <Box component="span" sx={{ minWidth: 0 }}>
@@ -277,7 +282,7 @@ export default function FileCard({
                   component="span"
                   variant="caption"
                   className="browse-list-subtitle md-tabular"
-                  sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 0.75, color: 'text.secondary' }}
+                  sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, color: selected ? 'inherit' : 'text.secondary' }}
                 >
                   {folder ? '文件夹' : <span>{size}</span>}
                   {modifiedTime}
@@ -314,7 +319,7 @@ export default function FileCard({
           display: 'flex',
           alignItems: 'center',
           gap: { xs: 0.5, md: 1 },
-          minHeight: 56,
+          minHeight: 64,
           pl: { xs: 0, sm: 1.5 },
           pr: { xs: 0, sm: 1 },
         }}
@@ -333,7 +338,21 @@ export default function FileCard({
             p: { xs: 1.5, sm: 0 },
           }}
         >
-          <EntryIcon kind="folder" size={24} />
+          <Box
+            component="span"
+            sx={{
+              display: 'grid',
+              placeItems: 'center',
+              width: 36,
+              height: 36,
+              flexShrink: 0,
+              borderRadius: mdRadius.badge,
+              bgcolor: 'var(--md-sys-color-primary-container)',
+              '& .MuiSvgIcon-root': { color: 'var(--md-sys-color-on-primary-container)' },
+            }}
+          >
+            <EntryIcon kind="folder" size={24} />
+          </Box>
           <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ flex: 1, minWidth: 0, fontWeight: 500 }}>
             {entry.name}
           </Typography>
@@ -363,10 +382,11 @@ export default function FileCard({
         <Box
           sx={{
             position: 'relative',
-            height: { xs: 112, sm: 128 },
+            aspectRatio: '4 / 3',
+            maxHeight: 176,
             m: 1,
             borderRadius: mdRadius.control,
-            bgcolor: mdSurface.elevated,
+            bgcolor: selected ? mdSurface.pane : mdSurface.elevated,
             display: 'grid',
             placeItems: 'center',
             overflow: 'hidden',
@@ -383,10 +403,10 @@ export default function FileCard({
               sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
           ) : (
-            <EntryIcon kind={kind} size={52} />
+            <EntryIcon kind={kind} size={44} />
           )}
         </Box>
-        <Box sx={{ pl: 1.5, pr: { xs: 6, md: 5 }, pt: 0.5, pb: 1.5 }}>
+        <Box sx={{ px: 1.5, pt: 0.5, pb: 1.5 }}>
           <Typography component="span" variant="body2" noWrap title={entry.name} sx={{ display: 'block', fontWeight: 500 }}>
             {entry.name}
           </Typography>
@@ -394,7 +414,7 @@ export default function FileCard({
             component="span"
             variant="caption"
             className="md-tabular"
-            sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 0.75, opacity: 0.72 }}
+            sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, color: selected ? 'inherit' : 'text.secondary' }}
           >
             <span>{size}</span>
             {modifiedTime}
@@ -402,7 +422,7 @@ export default function FileCard({
         </Box>
       </ButtonBase>
       {checkbox}
-      <Box sx={{ position: 'absolute', bottom: 8, right: 4 }}>{moreButton}</Box>
+      <Box sx={{ position: 'absolute', top: 12, right: 12 }}>{moreButton}</Box>
     </Card>
   );
 }

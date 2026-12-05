@@ -9,7 +9,7 @@ import { type ReactNode, Suspense, useEffect, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { hasPermission, useSession } from '../session';
-import { mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea, mdSurface, motionAllowed } from '../theme';
+import { mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea, mdStateLayer, mdSurface, motionAllowed } from '../theme';
 import type { Stats } from '../types';
 import { driveApi } from '../util';
 import Sidebar from './Sidebar';
@@ -47,13 +47,13 @@ function bottomSx(active: boolean) {
     color: active ? 'var(--md-sys-color-on-surface)' : 'var(--md-sys-color-on-surface-variant)',
     textDecoration: 'none',
     '& .MuiBottomNavigationAction-label, & .MuiBottomNavigationAction-label.Mui-selected': {
-      fontSize: 12,
+      typography: 'caption',
       fontWeight: active ? 700 : 500,
     },
     '&:hover .md-bottom-indicator': {
       bgcolor: active
-        ? 'color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container))'
-        : 'color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent)',
+        ? mdStateLayer('var(--md-sys-color-secondary-container)', 'var(--md-sys-color-on-secondary-container)')
+        : mdStateLayer('transparent', 'var(--md-sys-color-on-surface)'),
     },
     '&:focus-visible': {
       outline: '2px solid var(--md-sys-color-primary)',
@@ -70,7 +70,7 @@ function BottomIcon({ active, children }: { active: boolean; children: ReactNode
         height: 32,
         minWidth: 64,
         px: 2.5,
-        borderRadius: 999,
+        borderRadius: mdRadius.pill,
         display: 'grid',
         placeItems: 'center',
         bgcolor: active ? 'var(--md-sys-color-secondary-container)' : 'transparent',
@@ -154,7 +154,7 @@ export default function Layout() {
   }, [session.authenticated]);
 
   return (
-    <Box sx={{ minHeight: '100dvh', display: 'flex', bgcolor: 'var(--md-app-bg)' }}>
+    <Box sx={{ minHeight: '100dvh', display: 'flex', bgcolor: mdSurface.canvas }}>
       <Box component="a" href="#main-content" className="skip-link">
         跳到主要内容
       </Box>
@@ -212,11 +212,7 @@ export default function Layout() {
           value="files"
           aria-current={onFiles ? 'page' : undefined}
           label="公开区"
-          icon={
-            <BottomIcon active={onFiles}>
-              {onFiles ? <FolderRoundedIcon sx={{ fontSize: 22 }} /> : <FolderOutlinedIcon sx={{ fontSize: 22 }} />}
-            </BottomIcon>
-          }
+          icon={<BottomIcon active={onFiles}>{onFiles ? <FolderRoundedIcon /> : <FolderOutlinedIcon />}</BottomIcon>}
           sx={bottomSx(onFiles)}
         />
         {hasPermission(session, 'private:read') && (
@@ -226,11 +222,7 @@ export default function Layout() {
             value="private"
             aria-current={onPrivate ? 'page' : undefined}
             label="我的空间"
-            icon={
-              <BottomIcon active={onPrivate}>
-                {onPrivate ? <LockRoundedIcon sx={{ fontSize: 22 }} /> : <LockOutlinedIcon sx={{ fontSize: 22 }} />}
-              </BottomIcon>
-            }
+            icon={<BottomIcon active={onPrivate}>{onPrivate ? <LockRoundedIcon /> : <LockOutlinedIcon />}</BottomIcon>}
             sx={bottomSx(onPrivate)}
           />
         )}
@@ -240,11 +232,7 @@ export default function Layout() {
           value="account"
           aria-current={onAccount ? 'page' : undefined}
           label={session.authenticated ? '账号' : '登录'}
-          icon={
-            <BottomIcon active={onAccount}>
-              {onAccount ? <PersonRoundedIcon sx={{ fontSize: 22 }} /> : <PersonOutlineRoundedIcon sx={{ fontSize: 22 }} />}
-            </BottomIcon>
-          }
+          icon={<BottomIcon active={onAccount}>{onAccount ? <PersonRoundedIcon /> : <PersonOutlineRoundedIcon />}</BottomIcon>}
           sx={bottomSx(onAccount)}
         />
       </BottomNavigation>

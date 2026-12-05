@@ -1,5 +1,6 @@
 import { Box, Card, CardContent, Stack, type SxProps, type Theme, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
+import { mdRadius, mdSurface } from '../../theme';
 
 export type SectionCardPadding = 'default' | 'compact' | 'roomy';
 
@@ -25,16 +26,29 @@ interface SectionCardProps {
 
 /** Section card with a consistent icon + h2 header row and optional trailing actions. */
 export default function SectionCard({ title, icon, actions, padding = 'default', headerSx, sx, children }: SectionCardProps) {
-  const headerStackSx: SxProps<Theme> = [{ alignItems: 'center' }, headerSx ?? {}];
+  const headerStackSx: SxProps<Theme> = [{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.5 }, headerSx ?? {}];
   return (
     <Card component="section" sx={sx}>
       <CardContent sx={paddingSx[padding]}>
-        <Stack direction="row" spacing={1} sx={headerStackSx}>
-          {icon}
-          <Typography component="h2" variant="h6">
+        <Stack direction="row" sx={headerStackSx}>
+          {icon && (
+            <Box
+              sx={{
+                width: 40,
+                height: 40,
+                flexShrink: 0,
+                display: 'grid',
+                placeItems: 'center',
+                borderRadius: mdRadius.badge,
+                bgcolor: mdSurface.card,
+              }}
+            >
+              {icon}
+            </Box>
+          )}
+          <Typography component="h2" variant="h6" sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>
             {title}
           </Typography>
-          <Box sx={{ flex: 1 }} />
           {actions}
         </Stack>
         {children}

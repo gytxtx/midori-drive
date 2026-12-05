@@ -12,7 +12,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ApiError, adminApi, storageApi } from '../../api';
 import { errorMessage } from '../../errors';
 import { useSession } from '../../session';
@@ -33,6 +33,7 @@ export default function ImportFilesDialog({
   const [accountId, setAccountId] = useState(session.id ?? '');
   const [cursor, setCursor] = useState<string | null>(null);
   const [counts, setCounts] = useState<Counts>();
+  const titleId = useId();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
@@ -93,8 +94,15 @@ export default function ImportFilesDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} aria-labelledby="import-files-title" fullWidth maxWidth="sm">
-      <DialogTitle id="import-files-title">导入私有文件</DialogTitle>
+    <Dialog
+      open
+      onClose={onClose}
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy || (!accounts && !error) } }}
+      fullWidth
+      maxWidth="sm"
+    >
+      <DialogTitle id={titleId}>导入私有文件</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
           <DialogContentText>

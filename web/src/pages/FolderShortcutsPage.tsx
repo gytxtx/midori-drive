@@ -14,6 +14,7 @@ import PageContainer from '../components/ui/PageContainer';
 import PageHeader from '../components/ui/PageHeader';
 import SectionCard from '../components/ui/SectionCard';
 import StatusChip from '../components/ui/StatusChip';
+import { mdRadius, mdSurface } from '../theme';
 import type { FolderShortcut, FolderShortcuts } from '../types';
 import { browseUrl } from '../util';
 
@@ -61,20 +62,22 @@ export default function FolderShortcutsPage() {
   };
 
   const renderRows = (items: FolderShortcut[], editable = false) => (
-    <List disablePadding sx={{ mt: 1.5 }}>
-      {items.map((folder, index) => (
+    <List disablePadding sx={{ mt: 2, display: 'grid', gap: 1 }}>
+      {items.map((folder) => (
         <ListItem
           key={`${folder.space}:${folder.path}`}
-          divider={index < items.length - 1}
-          sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1, minWidth: 0 }}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1, minWidth: 0, borderRadius: mdRadius.control, bgcolor: mdSurface.card }}
         >
-          <FolderRoundedIcon sx={{ color: 'var(--md-sys-color-primary)', fontSize: 22, flexShrink: 0 }} />
+          <FolderRoundedIcon color="primary" fontSize="small" />
           <Link
             component={RouterLink}
             to={browseUrl(folder.path, folder.space)}
             sx={{
               flex: 1,
               minWidth: 0,
+              minHeight: 44,
+              display: 'flex',
+              alignItems: 'center',
               textDecoration: 'none',
               color: 'inherit',
               '&:hover': { textDecoration: 'underline' },

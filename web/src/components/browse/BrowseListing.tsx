@@ -3,7 +3,7 @@ import { Box, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableRow
 import type { ReactNode } from 'react';
 import type { FolderPlacement, SortKey, SortOrder } from '../../../../shared/browse';
 import { entryKey } from '../../browse-directory';
-import { mdRadius } from '../../theme';
+import { mdRadius, mdSurface } from '../../theme';
 import type { Entry, FolderOpenMode, Space } from '../../types';
 import FileCard, { type ViewMode } from '../FileCard';
 import { BrowseEmptyState } from './BrowseEmptyState';
@@ -119,7 +119,7 @@ export default function BrowseListing({
   return (
     <>
       {view === 'list' && (loading || (!error && entries.length > 0)) ? (
-        <Box sx={{ containerType: 'inline-size' }}>
+        <Box sx={{ containerType: 'inline-size', overflow: 'hidden', borderRadius: mdRadius.control }}>
           <Table
             aria-label="文件列表"
             aria-busy={loading || loadingMore}
@@ -131,9 +131,9 @@ export default function BrowseListing({
                 px: 1.5,
                 borderBottom: '1px solid var(--md-sys-color-outline-variant)',
               },
-              '& .MuiTableCell-head': { height: 44, px: 0, color: 'text.secondary', fontSize: '0.875rem' },
+              '& .MuiTableCell-head': { height: 44, px: 0, bgcolor: mdSurface.card, typography: 'subtitle2', color: 'text.secondary' },
               '& .browse-list-date, & .browse-list-size': { display: 'none' },
-              '& .browse-list-actions': { width: 92, px: 0 },
+              '& .browse-list-actions': { width: { xs: 52, md: 92 }, px: 0 },
               '@container (min-width: 560px)': {
                 '& .browse-list-date': { display: 'table-cell', width: 168 },
                 '& .browse-list-size': { display: 'table-cell', width: 120 },
@@ -153,7 +153,7 @@ export default function BrowseListing({
                       onClick={() => onSortChange(key)}
                       sx={{
                         width: '100%',
-                        minHeight: 43,
+                        minHeight: 44,
                         px: 1.5,
                         '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } },
                         '&.Mui-active .MuiTableSortLabel-icon': {
@@ -161,9 +161,9 @@ export default function BrowseListing({
                           mr: 0,
                           color: 'var(--md-sys-color-on-primary-container)',
                           bgcolor: 'var(--md-sys-color-primary-container)',
-                          borderRadius: '50%',
+                          borderRadius: mdRadius.pill,
                           p: '2px',
-                          fontSize: 20,
+                          fontSize: 20, // 16px glyph plus two pixels of padding per side.
                         },
                         '&.Mui-focusVisible': { outline: '2px solid var(--md-sys-color-primary)', outlineOffset: -2 },
                       }}
@@ -214,7 +214,7 @@ export default function BrowseListing({
               height={182}
               sx={{
                 borderRadius: mdRadius.tile,
-                bgcolor: 'var(--md-sys-color-surface-container-high)',
+                bgcolor: mdSurface.elevated,
               }}
             />
           ))}
@@ -235,9 +235,9 @@ export default function BrowseListing({
             <Box component="section" aria-labelledby="folders-title">
               <Typography
                 component="h2"
-                variant="overline"
+                variant="subtitle2"
                 id="folders-title"
-                sx={{ display: 'block', mb: 1.25, color: 'var(--md-sys-color-on-surface-variant)' }}
+                sx={{ display: 'block', mb: 1.5, color: 'var(--md-sys-color-on-surface-variant)' }}
               >
                 文件夹
               </Typography>
@@ -249,9 +249,9 @@ export default function BrowseListing({
             <Box component="section" aria-labelledby="files-title">
               <Typography
                 component="h2"
-                variant="overline"
+                variant="subtitle2"
                 id="files-title"
-                sx={{ display: 'block', mb: 1.25, color: 'var(--md-sys-color-on-surface-variant)' }}
+                sx={{ display: 'block', mb: 1.5, color: 'var(--md-sys-color-on-surface-variant)' }}
               >
                 文件
               </Typography>

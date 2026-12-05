@@ -6,7 +6,16 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded';
 import { Alert, Box, Button, Collapse, Fade, IconButton, LinearProgress, Paper, Tooltip, Typography } from '@mui/material';
 import { useEffect, useId, useState } from 'react';
-import { mdFadeTransition, mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea, mdSurface } from '../theme';
+import {
+  mdFadeTransition,
+  mdFloatingShadow,
+  mdLayer,
+  mdMobileNavOffset,
+  mdRadius,
+  mdSafeArea,
+  mdSurface,
+  mdTouchSelectionClearance,
+} from '../theme';
 import { type UploadItem, useUploadQueue } from '../upload-queue';
 import { formatBytes } from '../util';
 
@@ -66,18 +75,25 @@ export default function UploadDock() {
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !busy) setHidden(true);
         }}
-        elevation={8}
         sx={{
           pointerEvents: visible ? 'auto' : 'none',
           position: 'fixed',
           right: { xs: `calc(12px + ${mdSafeArea.right})`, sm: 24 },
           bottom: { xs: mdMobileNavOffset, md: 20 },
+          '#root:has(.md-touch-selection:not([inert])) &': {
+            bottom: {
+              xs: `calc(${mdMobileNavOffset} + ${mdTouchSelectionClearance.xs})`,
+              sm: `calc(${mdMobileNavOffset} + ${mdTouchSelectionClearance.sm})`,
+              md: `calc(24px + ${mdTouchSelectionClearance.sm})`,
+            },
+          },
           width: { xs: `calc(100vw - 24px - ${mdSafeArea.left} - ${mdSafeArea.right})`, sm: 380 },
           maxWidth: `calc(100vw - 24px - ${mdSafeArea.left} - ${mdSafeArea.right})`,
           zIndex: mdLayer.uploadDock,
           borderRadius: mdRadius.card,
           overflow: 'hidden',
           bgcolor: mdSurface.elevated,
+          boxShadow: mdFloatingShadow,
         }}
       >
         <Box
@@ -90,7 +106,7 @@ export default function UploadDock() {
             bgcolor: mdSurface.highest,
           }}
         >
-          <CloudUploadRoundedIcon sx={{ fontSize: 20, color: 'var(--md-sys-color-primary)', flexShrink: 0 }} />
+          <CloudUploadRoundedIcon fontSize="small" color="primary" />
           <Typography role={busy ? undefined : 'status'} variant="subtitle2" noWrap className="md-tabular" sx={{ flex: 1, minWidth: 0 }}>
             {headerTitle}
           </Typography>
@@ -129,7 +145,7 @@ export default function UploadDock() {
 
           {items.length > 0 && (
             <>
-              <Box sx={{ maxHeight: 280, overflowY: 'auto', px: 2, py: 1 }}>
+              <Box sx={{ maxHeight: 'min(280px, 40dvh)', overflowY: 'auto', px: 2, py: 0.5 }}>
                 {items.map((item) => (
                   <Box
                     key={item.id}
@@ -138,6 +154,7 @@ export default function UploadDock() {
                       alignItems: 'center',
                       gap: 1,
                       py: 1,
+                      '& + &': { borderTop: '1px solid', borderColor: 'divider' },
                     }}
                   >
                     <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -182,7 +199,7 @@ export default function UploadDock() {
                         </IconButton>
                       </Tooltip>
                     )}
-                    {item.status === 'done' && <CheckCircleRoundedIcon color="success" sx={{ fontSize: 18 }} />}
+                    {item.status === 'done' && <CheckCircleRoundedIcon color="success" fontSize="small" />}
                     {(item.status === 'done' || item.status === 'canceled' || item.status === 'error') && (
                       <Tooltip title="移除">
                         <IconButton size="small" onClick={() => removeItem(item.id)} aria-label="移除">

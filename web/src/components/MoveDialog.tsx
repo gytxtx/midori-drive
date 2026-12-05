@@ -53,7 +53,14 @@ export default function MoveDialog({
   };
 
   return (
-    <Dialog open fullWidth maxWidth="sm" aria-labelledby={titleId} onClose={() => !busy && onClose()}>
+    <Dialog
+      open
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy } }}
+      onClose={() => !busy && onClose()}
+    >
       <DialogTitle id={titleId}>{single ? `移动或重命名${directory ? '文件夹' : '文件'}` : `移动 ${entries.length} 个文件`}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
@@ -76,6 +83,7 @@ export default function MoveDialog({
         <Button
           variant="contained"
           onClick={() => void submit()}
+          loading={busy}
           disabled={busy || (single !== null && !name.trim()) || (path === folder && name === (single?.name ?? ''))}
         >
           {busy ? '正在保存…' : '保存'}

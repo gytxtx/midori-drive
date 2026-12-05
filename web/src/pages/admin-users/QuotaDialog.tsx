@@ -1,4 +1,5 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField } from '@mui/material';
+import { useId } from 'react';
 import { formatBytes } from '../../util';
 import type { QuotaEdit } from './useAccountsAdmin';
 
@@ -12,13 +13,15 @@ interface QuotaDialogProps {
 
 /** MiB-based private-space quota editor. */
 export default function QuotaDialog({ state, busy, onChange, onClose, onSave }: QuotaDialogProps) {
+  const titleId = useId();
   return (
     <Dialog
       open={state !== null}
       onClose={() => {
         if (busy === null) onClose();
       }}
-      aria-labelledby="account-quota-title"
+      aria-labelledby={titleId}
+      slotProps={{ paper: { 'aria-busy': busy !== null } }}
       fullWidth
       maxWidth="xs"
     >
@@ -29,7 +32,7 @@ export default function QuotaDialog({ state, busy, onChange, onClose, onSave }: 
           onSave();
         }}
       >
-        <DialogTitle id="account-quota-title">设置容量限额</DialogTitle>
+        <DialogTitle id={titleId}>设置容量限额</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>
             「{state?.account.username}」的私有空间已用 {formatBytes(state?.account.usage.bytes)}。
@@ -51,8 +54,8 @@ export default function QuotaDialog({ state, busy, onChange, onClose, onSave }: 
           <Button onClick={onClose} disabled={busy !== null}>
             取消
           </Button>
-          <Button type="submit" variant="contained" disabled={busy !== null}>
-            保存
+          <Button type="submit" variant="contained" loading={busy !== null} disabled={busy !== null}>
+            {busy !== null ? '正在保存…' : '保存'}
           </Button>
         </DialogActions>
       </Box>

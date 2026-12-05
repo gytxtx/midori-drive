@@ -4,7 +4,7 @@ import FingerprintRoundedIcon from '@mui/icons-material/FingerprintRounded';
 import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
-import { Alert, Box, Button, Divider, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRoutes } from '../../../shared/api';
@@ -20,6 +20,7 @@ import { useConfig } from '../config';
 import { errorMessage } from '../errors';
 import { passkeysSupported, registerPasskey } from '../passkeys';
 import { announceLogout, useSession } from '../session';
+import { mdRadius, mdSurface } from '../theme';
 import type { PasskeyInfo } from '../types';
 import { formatDate } from '../util';
 
@@ -177,7 +178,14 @@ export default function AccountPage() {
         </Alert>
       )}
 
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
+      <Box
+        sx={{
+          display: 'grid',
+          gap: 2,
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' },
+          alignItems: 'start',
+        }}
+      >
         <SectionCard title="基本资料" icon={<PersonOutlineRoundedIcon color="primary" />}>
           <Stack spacing={2} sx={{ mt: 2 }}>
             <TextField
@@ -193,7 +201,7 @@ export default function AccountPage() {
               helperText="留空则显示用户名"
             />
             <Box>
-              <Button variant="contained" onClick={() => void saveProfile()} disabled={busy !== null}>
+              <Button variant="tonal" onClick={() => void saveProfile()} disabled={busy !== null} aria-busy={busy === 'profile'}>
                 保存资料
               </Button>
             </Box>
@@ -242,15 +250,26 @@ export default function AccountPage() {
         icon={<FingerprintRoundedIcon color="primary" />}
         actions={<StatusChip label={`${passkeys.length} 把`} tone={passkeys.length > 0 ? 'primary' : 'neutral'} />}
       >
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           使用系统指纹、面容、PIN 或硬件安全密钥登录。密码始终保留，作为恢复手段。
         </Typography>
         {passkeys.length === 0 ? (
           <EmptyState compact icon={<FingerprintRoundedIcon />} title="还没有注册通行密钥" description="建议在手机或电脑上添加一把。" />
         ) : (
-          <Stack divider={<Divider flexItem />} sx={{ mt: 2 }}>
+          <Stack spacing={1} sx={{ mt: 2 }}>
             {passkeys.map((item) => (
-              <Box key={item.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
+              <Box
+                key={item.id}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1.5,
+                  px: 1.5,
+                  py: 0.5,
+                  borderRadius: mdRadius.control,
+                  bgcolor: mdSurface.card,
+                }}
+              >
                 <FingerprintRoundedIcon color="primary" fontSize="small" />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
@@ -278,7 +297,8 @@ export default function AccountPage() {
             sx={{ flex: '1 1 200px', maxWidth: 320 }}
           />
           <Button
-            variant="contained"
+            variant="tonal"
+            aria-busy={busy === 'passkey-add'}
             startIcon={<FingerprintRoundedIcon />}
             onClick={() => void addPasskey()}
             disabled={busy !== null || !passkeysSupported()}
@@ -294,7 +314,7 @@ export default function AccountPage() {
       </SectionCard>
 
       <SectionCard title="设备会话" icon={<DevicesRoundedIcon color="primary" />}>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           如果怀疑密码泄露，可以退出除当前设备以外的所有会话。修改密码也会自动执行。
         </Typography>
         <Button sx={{ mt: 2 }} variant="outlined" onClick={() => void revokeOthers()} disabled={busy !== null}>

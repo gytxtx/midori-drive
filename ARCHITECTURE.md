@@ -813,7 +813,7 @@ PUBLISH_QUEUE.cleanup(now)
 
 ### 7.5 设计系统与界面规范
 
-- **颜色**：`m3.ts` 提供 light/dark 两套 M3 角色；`theme.ts` 映射到 MUI `palette`，同时把角色写成 `--md-sys-color-*` CSS 变量供内联 `sx` 使用。
+- **颜色**：`npm run gen:theme` 生成 `theme.generated.json` 并同步 HTML 的初始主题色。`m3.ts` 直接读取生成的 light/dark 角色，`theme.ts` 映射到 MUI `palette` 和 `--md-sys-color-*` CSS 变量，并通过 `mdSurface` 统一表面层级。
 - **形状**：`mdRadius` 为 `panel 28 / card 24 / tile 22 / control 14 / badge 12 / pill 999`。
 - **字体**：system-ui + 中文回退（PingFang / Microsoft YaHei / Noto Sans SC）。
 - **布局**：

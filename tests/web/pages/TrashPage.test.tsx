@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@/api';
 import TrashPage from '@/pages/activity/TrashPage';
+import { formatBytes, formatDate } from '@/util';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), restore: vi.fn(), clear: vi.fn() }));
 
@@ -27,7 +28,11 @@ it('lets the user pick another name after a restore conflict and confirms perman
     </MemoryRouter>,
   );
 
-  await user.click(await screen.findByRole('button', { name: '恢复 r2/report.txt' }));
+  const record = within(await screen.findByRole('listitem'));
+  expect(record.getByText(formatBytes(item.size))).toBeVisible();
+  expect(record.getByText(`删除于 ${formatDate(item.deletedAt)}`)).toBeVisible();
+  expect(record.getByText(`到期于 ${formatDate(item.expiresAt)}`)).toBeVisible();
+  await user.click(record.getByRole('button', { name: '恢复 r2/report.txt' }));
   const dialog = within(screen.getByRole('dialog', { name: '恢复文件' }));
   await user.click(dialog.getByRole('button', { name: '恢复' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('同名');

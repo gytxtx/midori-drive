@@ -13,7 +13,7 @@ import { errorCodeMessage, publishErrorMessages } from '../../errors';
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard';
 import type { PublishJob, PublishPage } from '../../types';
 import { browseUrl, fileUrl, formatBytes, formatDate, parentPath } from '../../util';
-import ActivityLayout from './ActivityLayout';
+import ActivityLayout, { activityHeadingSx, activityMetaSx, activityRecordSx } from './ActivityLayout';
 import { useRecordPage } from './useRecordPage';
 
 const jobStatus: Record<PublishJob['status'], { label: string; tone: StatusTone }> = {
@@ -79,26 +79,23 @@ export default function PublishJobsPage() {
           description="将私有文件发布到公开区时，后台复制任务会显示在这里。"
         />
       ) : (
-        <List disablePadding sx={{ m: 0, p: 0 }}>
-          {page?.jobs.map((job, index) => {
+        <List disablePadding sx={{ display: 'grid', gap: 1 }}>
+          {page?.jobs.map((job) => {
             const active = job.status === 'queued' || job.status === 'copying';
             const progress = job.size > 0 ? Math.min(100, (job.copied / job.size) * 100) : 0;
             const statusInfo = jobStatus[job.status];
             return (
-              <ListItem
-                key={job.id}
-                divider={page ? index < page.jobs.length - 1 : false}
-                sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, py: 2, minWidth: 0 }}
-              >
-                <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
+              <ListItem key={job.id} sx={activityRecordSx}>
+                <Box sx={activityHeadingSx}>
                   <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere', minWidth: 0, fontWeight: 600 }}>
                     /{job.destination}
                   </Typography>
                   <StatusChip label={statusInfo.label} tone={statusInfo.tone} />
-                </Stack>
-                <Typography variant="body2" color="text.secondary" className="md-tabular" sx={{ overflowWrap: 'anywhere' }}>
-                  来源 /{job.source}，创建于 {formatDate(job.createdAt)}
-                </Typography>
+                </Box>
+                <Box className="md-tabular" sx={activityMetaSx}>
+                  <span>来源 /{job.source}</span>
+                  <span>创建于 {formatDate(job.createdAt)}</span>
+                </Box>
                 {active && (
                   <>
                     <LinearProgress variant="determinate" value={progress} aria-label="发布进度" />
@@ -116,7 +113,7 @@ export default function PublishJobsPage() {
                   <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                     <Button
                       size="small"
-                      variant="outlined"
+                      variant="tonal"
                       startIcon={<ContentCopyRoundedIcon fontSize="small" />}
                       onClick={() => void copyLink(job.destination)}
                     >

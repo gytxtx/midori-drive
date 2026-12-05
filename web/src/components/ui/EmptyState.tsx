@@ -34,7 +34,7 @@ export default function EmptyState({ icon, title, description, actions, compact 
           bgcolor: 'var(--md-sys-color-primary-container)',
           color: 'var(--md-sys-color-on-primary-container)',
           mb: compact ? 1.5 : 2,
-          '& .MuiSvgIcon-root': { fontSize: compact ? 22 : 36 },
+          '& .MuiSvgIcon-root': { fontSize: compact ? 22 : 36 }, // Keep the glyph at half of its badge width.
         }}
       >
         {icon}

@@ -23,13 +23,13 @@ import {
 } from '@mui/material';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { useAccountScope } from '../account-scope';
 import { ApiError } from '../api';
 import { errorMessage } from '../errors';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { csvPreview, readPreviewText } from '../preview-text';
-import { mdRadius, mdSafeArea } from '../theme';
+import { mdFloatingShadow, mdRadius, mdSafeArea, mdSurface } from '../theme';
 import type { FileEntry, Space } from '../types';
 import { fileExtension, fileKind, fileUrl, formatBytes, formatDate, joinPath } from '../util';
 import EntryIcon from './EntryIcon';
@@ -64,6 +64,7 @@ interface Props {
 
 /** Immersive lightbox previewer with unified header bar, keyboard arrows, and edge navigation. */
 export default function PreviewDialog({ file, path = '', space = 'public', links, actions, navigation, onClose }: Props) {
+  const titleId = useId();
   const accountId = useAccountScope();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
@@ -164,7 +165,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
             maxHeight: fullScreen ? '100%' : 'calc(90dvh - 130px)',
             objectFit: 'contain',
             mx: 'auto',
-            borderRadius: 2,
+            borderRadius: mdRadius.control,
           }}
         />
       );
@@ -182,8 +183,8 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
             width: '100%',
             maxHeight: fullScreen ? '100%' : 'calc(90dvh - 130px)',
             objectFit: 'contain',
-            bgcolor: 'black',
-            borderRadius: 2,
+            bgcolor: 'var(--md-sys-color-scrim)',
+            borderRadius: mdRadius.control,
           }}
         />
       );
@@ -211,8 +212,8 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
             width: '100%',
             height: fullScreen ? '100%' : 'calc(90dvh - 120px)',
             border: 0,
-            borderRadius: 2,
-            bgcolor: '#fff',
+            borderRadius: mdRadius.control,
+            bgcolor: mdSurface.pane,
           }}
         />
       );
@@ -299,7 +300,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
             m: 0,
             p: 2.5,
             borderRadius: mdRadius.control,
-            bgcolor: 'var(--md-sys-color-surface-container)',
+            bgcolor: mdSurface.card,
             typography: 'body2',
             lineHeight: 1.65,
             overflow: 'auto',
@@ -329,9 +330,9 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
     zIndex: 4,
     width: 44,
     height: 44,
-    bgcolor: 'var(--md-sys-color-surface-container-high)',
-    boxShadow: 1,
-    '&:hover': { bgcolor: 'var(--md-sys-color-surface-container-highest)' },
+    bgcolor: mdSurface.elevated,
+    boxShadow: mdFloatingShadow,
+    '&:hover': { bgcolor: mdSurface.highest },
   } as const;
 
   return (
@@ -340,10 +341,11 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
       onClose={onClose}
       fullScreen={fullScreen}
       maxWidth={false}
-      aria-labelledby="preview-title"
+      aria-labelledby={titleId}
       slotProps={{
-        backdrop: { sx: { bgcolor: 'rgba(0, 0, 0, 0.72)', backdropFilter: 'blur(4px)' } },
+        backdrop: { sx: { bgcolor: 'color-mix(in srgb, var(--md-sys-color-scrim) 72%, transparent)', backdropFilter: 'blur(4px)' } },
         paper: {
+          'aria-busy': loading,
           sx: fullScreen
             ? { bgcolor: 'var(--md-sys-color-surface)' }
             : {
@@ -351,7 +353,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
                 height: 'min(840px, 90dvh)',
                 maxWidth: 'none',
                 borderRadius: mdRadius.panel,
-                bgcolor: 'var(--md-sys-color-surface-container-low)',
+                bgcolor: mdSurface.pane,
               },
         },
       }}
@@ -366,14 +368,14 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
           ...(fullScreen && { pl: `calc(12px + ${mdSafeArea.left})`, pr: `calc(12px + ${mdSafeArea.right})` }),
           pt: fullScreen ? `calc(12px + ${mdSafeArea.top})` : 1.5,
           pb: 1.5,
-          bgcolor: 'var(--md-sys-color-surface-container)',
+          bgcolor: mdSurface.card,
           flexWrap: 'wrap',
           flexShrink: 0,
         }}
       >
         <EntryIcon kind={kind} size={30} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography id="preview-title" component="h2" variant="subtitle1" noWrap title={file?.name} sx={{ fontWeight: 600 }}>
+          <Typography id={titleId} component="h2" variant="subtitle1" noWrap title={file?.name} sx={{ fontWeight: 600 }}>
             {file?.name}
           </Typography>
           <Typography variant="caption" color="text.secondary" className="md-tabular">
@@ -432,7 +434,7 @@ export default function PreviewDialog({ file, path = '', space = 'public', links
             pr: `calc(12px + ${mdSafeArea.right})`,
             pb: `calc(12px + ${mdSafeArea.bottom})`,
           }),
-          bgcolor: 'var(--md-sys-color-surface-container-lowest)',
+          bgcolor: mdSurface.canvas,
         }}
       >
         {navigation?.previous && (

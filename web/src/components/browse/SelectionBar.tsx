@@ -6,7 +6,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import SelectAllRoundedIcon from '@mui/icons-material/SelectAllRounded';
 import { Box, Button, Fade, IconButton, Tooltip, Typography } from '@mui/material';
-import { mdFadeTransition, mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea } from '../../theme';
+import { mdFadeTransition, mdFloatingShadow, mdLayer, mdMobileNavOffset, mdRadius, mdSafeArea } from '../../theme';
 import type { Entry } from '../../types';
 
 interface SelectionBarProps {
@@ -49,14 +49,15 @@ export default function SelectionBar({
       <Box
         role="toolbar"
         aria-label="已选项目操作"
+        className={sticky ? 'md-touch-selection' : undefined}
         aria-hidden={!hasSelection}
         inert={!hasSelection}
         sx={{
           pointerEvents: hasSelection ? 'auto' : 'none',
           position: sticky ? 'fixed' : 'static',
           ...(sticky && {
-            left: { xs: 12, sm: 24 },
-            right: { xs: 12, sm: 24 },
+            left: { xs: `calc(12px + ${mdSafeArea.left})`, sm: 24 },
+            right: { xs: `calc(12px + ${mdSafeArea.right})`, sm: 24 },
             bottom: { xs: mdMobileNavOffset, md: 24 },
             mx: 'auto',
             maxWidth: 720,
@@ -71,10 +72,10 @@ export default function SelectionBar({
           px: { xs: 0.75, sm: 1.5 },
           py: { xs: 0.5, sm: 0.5 },
           mb: sticky ? 0 : 2,
-          borderRadius: { xs: mdRadius.control, sm: 999 },
+          borderRadius: { xs: mdRadius.control, sm: mdRadius.pill },
           bgcolor: 'var(--md-sys-color-secondary-container)',
           color: 'var(--md-sys-color-on-secondary-container)',
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.08)',
+          boxShadow: sticky ? mdFloatingShadow : 'none',
         }}
       >
         <Box
@@ -92,18 +93,13 @@ export default function SelectionBar({
             </IconButton>
           </Tooltip>
 
-          <Typography
-            role="status"
-            aria-live="polite"
-            className="md-tabular"
-            sx={{ fontSize: '0.875rem', fontWeight: 600, px: 0.5, whiteSpace: 'nowrap' }}
-          >
+          <Typography role="status" aria-live="polite" className="md-tabular" variant="subtitle2" sx={{ px: 0.5, whiteSpace: 'nowrap' }}>
             {selectedEntries.length} 项已选
           </Typography>
 
           <Button
             size="small"
-            startIcon={<SelectAllRoundedIcon sx={{ fontSize: 16 }} />}
+            startIcon={<SelectAllRoundedIcon fontSize="small" />}
             onClick={onToggleSelectAll}
             sx={{ color: 'inherit', ml: sticky ? 'auto' : 0.5, minHeight: 44, whiteSpace: 'nowrap' }}
           >
